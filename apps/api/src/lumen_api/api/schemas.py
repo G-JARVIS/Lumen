@@ -1,0 +1,637 @@
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
+
+from lumen_api.domain.entities import (
+    BudgetPeriod,
+    GoalStatus,
+    ImportBatchStatus,
+    TransactionSource,
+    TransactionType,
+    TransferDirection,
+    WalletType,
+)
+
+
+class ErrorDetail(BaseModel):
+    code: str
+    message: str
+    details: dict[str, Any] | list[Any] | None = None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorDetail
+
+
+class RegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    full_name: str | None = Field(default=None, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    email: str
+    full_name: str | None
+    is_active: bool
+    created_at: datetime
+
+
+class AuthResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    user: UserResponse
+
+
+class MessageResponse(BaseModel):
+    message: str
+
+
+# --- Wallets & Transfers ---
+
+
+class WalletCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    type: WalletType
+    currency: str = Field(default="INR", min_length=3, max_length=3)
+    opening_balance_minor: int = 0
+    credit_limit_minor: int | None = Field(default=None, ge=0)
+
+
+class WalletUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    credit_limit_minor: int | None = Field(default=None, ge=0)
+    clear_credit_limit: bool = False
+    is_archived: bool | None = None
+
+
+class WalletResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    name: str
+    type: WalletType
+    currency: str
+    opening_balance_minor: int
+    credit_limit_minor: int | None
+    is_archived: bool
+    balance_minor: int
+    available_credit_minor: int | None = None
+    credit_utilization_percent: float | None = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class TransferRequest(BaseModel):
+    to_wallet_id: UUID
+    amount_minor: int = Field(gt=0)
+    occurred_at: datetime | None = None
+    description: str | None = Field(default=None, max_length=500)
+
+
+class TransferPreviewResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    from_wallet_id: UUID
+    to_wallet_id: UUID
+    amount_minor: int
+    currency: str
+    from_balance_before_minor: int
+    from_balance_after_minor: int
+    to_balance_before_minor: int
+    to_balance_after_minor: int
+
+
+# --- Categories ---
+
+
+class CategoryCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    parent_id: UUID | None = None
+    icon: str | None = Field(default=None, max_length=64)
+    colour: str | None = Field(default=None, max_length=32)
+
+
+class CategoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID | None
+    parent_id: UUID | None
+    name: str
+    is_system: bool
+    icon: str | None
+    colour: str | None
+    created_at: datetime
+
+
+# --- Transactions ---
+
+
+class TransactionSplitRequest(BaseModel):
+    category_id: UUID | None = None
+    amount_minor: int = Field(gt=0)
+    note: str | None = Field(default=None, max_length=500)
+
+
+class TransactionSplitResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    category_id: UUID | None
+    amount_minor: int
+    note: str | None
+    created_at: datetime
+
+
+class TransactionCreateRequest(BaseModel):
+    wallet_id: UUID
+    amount_minor: int = Field(gt=0)
+    type: TransactionType
+    category_id: UUID | None = None
+    merchant_raw: str | None = Field(default=None, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    occurred_at: datetime | None = None
+    source: TransactionSource = TransactionSource.MANUAL
+    tags: list[str] = Field(default_factory=list, max_length=20)
+    splits: list[TransactionSplitRequest] = Field(default_factory=list, max_length=50)
+
+
+class TransactionUpdateRequest(BaseModel):
+    wallet_id: UUID | None = None
+    amount_minor: int | None = Field(default=None, gt=0)
+    type: TransactionType | None = None
+    category_id: UUID | None = None
+    clear_category: bool = False
+    merchant_raw: str | None = Field(default=None, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    occurred_at: datetime | None = None
+    tags: list[str] | None = Field(default=None, max_length=20)
+    splits: list[TransactionSplitRequest] | None = Field(default=None, max_length=50)
+
+
+class TransactionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    wallet_id: UUID
+    amount_minor: int
+    type: TransactionType
+    direction: TransferDirection | None
+    category_id: UUID | None
+    merchant_raw: str | None
+    merchant_norm: str | None
+    description: str | None
+    occurred_at: datetime
+    transfer_group_id: UUID | None
+    source: TransactionSource
+    needs_review: bool = False
+    tags: list[str]
+    splits: list[TransactionSplitResponse]
+    created_at: datetime
+    updated_at: datetime
+
+
+class TransactionPageResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    items: list[TransactionResponse]
+    next_cursor: str | None
+    has_more: bool
+
+
+class TransferResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    transfer_group_id: UUID
+    outflow_transaction: TransactionResponse
+    inflow_transaction: TransactionResponse
+    from_balance_after_minor: int
+    to_balance_after_minor: int
+
+
+# --- Budgets ---
+
+
+class BudgetCreateRequest(BaseModel):
+    category_id: UUID
+    month: str = Field(pattern=r"^\d{4}-\d{2}$", description="Month in YYYY-MM format")
+    amount_minor: int = Field(gt=0)
+    rollover_enabled: bool = False
+
+
+class BudgetUpdateRequest(BaseModel):
+    amount_minor: int | None = Field(default=None, gt=0)
+    rollover_enabled: bool | None = None
+
+
+class BudgetStatusResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    category_id: UUID
+    category_name: str | None
+    month: str
+    amount_minor: int
+    rollover_enabled: bool
+    rollover_minor: int
+    effective_amount_minor: int
+    spent_minor: int
+    remaining_minor: int
+    percentage_used: float
+    alert_level: str
+    period: BudgetPeriod
+    start_date: date
+    end_date: date | None
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- Goals ---
+
+
+class GoalCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=160)
+    target_amount_minor: int = Field(gt=0)
+    target_date: date | None = None
+
+
+class GoalUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=160)
+    target_amount_minor: int | None = Field(default=None, gt=0)
+    target_date: date | None = None
+    clear_target_date: bool = False
+    status: GoalStatus | None = None
+
+
+class GoalResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    name: str
+    target_amount_minor: int
+    target_date: date | None
+    status: GoalStatus
+    current_amount_minor: int
+    remaining_minor: int
+    progress_percent: float
+    contributions_count: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class GoalContributionCreateRequest(BaseModel):
+    wallet_id: UUID | None = None
+    amount_minor: int = Field(gt=0)
+    contributed_at: datetime | None = None
+    note: str | None = Field(default=None, max_length=500)
+
+
+class GoalContributionResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    goal_id: UUID
+    wallet_id: UUID | None
+    amount_minor: int
+    contributed_at: datetime
+    note: str | None
+    created_at: datetime
+
+
+# --- Analytics ---
+
+
+class AnalyticsSummaryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    total_income_minor: int
+    total_expense_minor: int
+    net_savings_minor: int
+    savings_rate_percent: float
+    net_worth_minor: int
+
+
+class CategoryBreakdownItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    category_id: UUID | None
+    category_name: str
+    total_amount_minor: int
+    percentage: float
+
+
+class MonthlyTrendItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    month: str
+    income_minor: int
+    expense_minor: int
+    net_savings_minor: int
+
+
+# --- Notifications ---
+
+
+class NotificationResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    type: str
+    title: str
+    body: str
+    reference_key: str | None
+    is_read: bool
+    read_at: datetime | None
+    created_at: datetime
+
+
+# --- Ingestion & Demo ---
+
+
+class CsvColumnMappingSchema(BaseModel):
+    date_column: str = Field(min_length=1, max_length=120)
+    description_column: str = Field(min_length=1, max_length=120)
+    amount_column: str | None = Field(default=None, max_length=120)
+    debit_column: str | None = Field(default=None, max_length=120)
+    credit_column: str | None = Field(default=None, max_length=120)
+    type_column: str | None = Field(default=None, max_length=120)
+    merchant_column: str | None = Field(default=None, max_length=120)
+    reference_column: str | None = Field(default=None, max_length=120)
+
+
+class CsvUploadResponse(BaseModel):
+    upload_id: UUID
+    filename: str | None
+    detected_delimiter: str
+    detected_date_format: str
+    headers: list[str]
+    suggested_mapping: CsvColumnMappingSchema
+    total_rows: int
+
+
+class CsvPreviewRequest(BaseModel):
+    upload_id: UUID | None = None
+    csv_content: str | None = None
+    wallet_id: UUID
+    mapping: CsvColumnMappingSchema
+    delimiter: str | None = Field(default=None, max_length=4)
+    date_format: str | None = Field(default=None, max_length=40)
+
+
+class CsvPreviewRowResponse(BaseModel):
+    occurred_at: datetime
+    amount_minor: int
+    type: TransactionType
+    merchant_raw: str | None
+    merchant_norm: str | None
+    description: str | None
+    row_hash: str
+    is_duplicate: bool
+
+
+class CsvPreviewResponse(BaseModel):
+    rows: list[CsvPreviewRowResponse]
+    total_rows: int
+    duplicate_count: int
+
+
+class CsvConfirmRequest(BaseModel):
+    upload_id: UUID | None = None
+    csv_content: str | None = None
+    filename: str | None = Field(default=None, max_length=255)
+    wallet_id: UUID
+    mapping: CsvColumnMappingSchema
+    delimiter: str | None = Field(default=None, max_length=4)
+    date_format: str | None = Field(default=None, max_length=40)
+
+
+class ImportBatchResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    source: TransactionSource
+    filename: str | None
+    status: ImportBatchStatus
+    total_rows: int
+    imported_rows: int
+    error_message: str | None
+    created_at: datetime
+    completed_at: datetime | None
+
+
+class IngestionResultResponse(BaseModel):
+    batch: ImportBatchResponse
+    total_rows: int
+    imported_rows: int
+    duplicates_skipped: int
+    message: str
+
+
+class SmsIngestRequest(BaseModel):
+    wallet_id: UUID
+    text: str = Field(min_length=5, max_length=1000)
+
+
+class DemoSimulateRequest(BaseModel):
+    days: int = Field(default=7, ge=1, le=365)
+    persona: str = Field(default="salaried", pattern="^(student|salaried|freelancer)$")
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+    start_date: date | None = None
+    wallet_id: UUID | None = None
+
+
+# --- ML Categorization & Active Learning ---
+
+
+class MlCategorizeRequest(BaseModel):
+    merchant_raw: str | None = Field(default=None, max_length=255)
+    description: str | None = Field(default=None, max_length=2000)
+    amount_minor: int | None = Field(default=None, gt=0)
+
+
+class MlCategorizeResponse(BaseModel):
+    merchant_norm: str | None
+    predicted_label: str
+    category_id: UUID | None
+    confidence: float
+    margin: float
+    band: str
+    needs_review: bool
+    is_ambiguous: bool
+    unseen_score: float
+    model_name: str
+    model_version: str
+    explanation: list[str]
+    source: str
+
+
+class MlFeedbackRequest(BaseModel):
+    transaction_id: UUID
+    prediction_id: UUID | None = None
+    category_id: UUID | None = None
+    user_label: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class MlFeedbackResponse(BaseModel):
+    feedback_id: UUID
+    transaction_id: UUID
+    prediction_id: UUID
+    user_label: str
+    category_id: UUID
+    merchant_norm: str | None
+    override_saved: bool
+    seen_merchant_saved: bool
+
+
+class MlReviewQueueItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    transaction_id: UUID
+    prediction_id: UUID
+    merchant_raw: str | None
+    merchant_norm: str | None
+    description: str | None
+    amount_minor: int
+    occurred_at: datetime
+    predicted_label: str
+    confidence: float
+    margin: float | None
+    band: str
+    is_ambiguous: bool
+    unseen_score: float | None
+    uncertainty: float
+    explanation: list[str]
+    model_version: str
+
+
+class MlReviewQueueResponse(BaseModel):
+    items: list[MlReviewQueueItemResponse]
+    total: int
+
+
+# --- ML Forecasting & Budget Risk ---
+
+
+class ForecastDayResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    day: date
+    point_minor: int
+    p10_minor: int
+    p50_minor: int
+    p90_minor: int
+
+
+class CategoryForecastResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    category_id: UUID | None
+    category_name: str
+    total_point_minor: int
+    total_p10_minor: int
+    total_p50_minor: int
+    total_p90_minor: int
+    low_data_confidence: bool
+
+
+class MlForecastResponse(BaseModel):
+    horizon: int
+    history_days: int
+    low_data_confidence: bool
+    model_name: str
+    total_point_minor: int
+    total_p10_minor: int
+    total_p50_minor: int
+    total_p90_minor: int
+    daily: list[ForecastDayResponse]
+    by_category: list[CategoryForecastResponse]
+    cached: bool
+
+
+class BudgetRiskItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    budget_id: UUID
+    category_id: UUID
+    category_name: str | None
+    month: str
+    effective_budget_minor: int
+    spent_so_far_minor: int
+    remaining_days: int
+    projected_p10_minor: int
+    projected_p50_minor: int
+    projected_p90_minor: int
+    exceed_probability: float
+    risk_level: str
+    low_data_confidence: bool
+
+
+class MlBudgetRiskResponse(BaseModel):
+    month: str
+    items: list[BudgetRiskItemResponse]
+    cached: bool
+
+
+# --- Insights & Recurring Detection ---
+
+
+class InsightResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    txn_id: UUID | None
+    type: str
+    severity: str
+    payload: dict[str, object]
+    status: str
+    created_at: datetime
+
+
+class InsightFeedbackRequest(BaseModel):
+    feedback: str = Field(pattern="^(correct|not_useful|dismiss)$")
+
+
+class InsightFeedbackResponse(BaseModel):
+    insight: InsightResponse
+    feedback_id: UUID
+    feedback: str
+    updated_weight_multiplier: float
+
+
+class RecurringCandidateResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    user_id: UUID
+    merchant_norm: str
+    interval: str
+    amount_minor: int
+    annualised_cost_minor: int
+    expected_next_date: date
+    confidence: float
+    is_variable: bool
+    occurrence_count: int
+    reason: str
+    config_version: str
+    status: str
+    created_at: datetime
+    updated_at: datetime

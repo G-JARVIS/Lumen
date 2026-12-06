@@ -1,0 +1,162 @@
+from functools import lru_cache
+from typing import Annotated, Any
+
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from lumen_api.core.config import Settings, get_settings
+from lumen_api.core.database import get_db_session
+from lumen_api.domain.entities import User
+from lumen_api.domain.errors import AuthenticationError
+from lumen_api.services.analytics_service import AnalyticsService
+from lumen_api.services.auth_service import AuthService
+from lumen_api.services.budget_service import BudgetService
+from lumen_api.services.category_service import CategoryService
+from lumen_api.services.factories import (
+    build_analytics_service,
+    build_auth_service,
+    build_budget_service,
+    build_category_service,
+    build_forecast_service,
+    build_goal_service,
+    build_ingestion_service,
+    build_insight_service,
+    build_ml_service,
+    build_notification_service,
+    build_transaction_service,
+    build_wallet_service,
+)
+from lumen_api.services.forecast_service import ForecastService
+from lumen_api.services.goal_service import GoalService
+from lumen_api.services.ingestion_service import (
+    IngestionService,
+    InMemoryCsvUploadStore,
+)
+from lumen_api.services.insight_service import InsightService
+from lumen_api.services.ml_service import MlService
+from lumen_api.services.notification_service import NotificationService
+from lumen_api.services.rate_limit import RateLimiter, RedisWithFallbackRateLimiter
+from lumen_api.services.transaction_service import TransactionService
+from lumen_api.services.wallet_service import WalletService
+
+_bearer_scheme = HTTPBearer(auto_error=False)
+
+
+@lru_cache
+def _cached_rate_limiter(redis_url: str) -> RedisWithFallbackRateLimiter:
+    return RedisWithFallbackRateLimiter(redis_url)
+
+
+def get_rate_limiter(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RateLimiter:
+    return _cached_rate_limiter(settings.redis_url)
+
+
+async def rate_limit_auth(
+    request: Request,
+    settings: Annotated[Settings, Depends(get_settings)],
+    limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
+) -> None:
+    client_host = request.client.host if request.client else "unknown"
+    key = f"auth:{request.url.path}:{client_host}"
+    await limiter.check(
+        key=key,
+        limit=settings.auth_rate_limit_requests,
+        window_seconds=settings.auth_rate_limit_window_seconds,
+    )
+
+
+def get_auth_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> AuthService:
+    return build_auth_service(session, settings)
+
+
+def get_wallet_service(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> WalletService:
+    return build_wallet_service(session)
+
+
+def get_category_service(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> CategoryService:
+    return build_category_service(session)
+
+
+def get_transaction_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> TransactionService:
+    return build_transaction_service(session, settings)
+
+
+def get_budget_service(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> BudgetService:
+    return build_budget_service(session)
+
+
+def get_goal_service(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> GoalService:
+    return build_goal_service(session)
+
+
+def get_analytics_service(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> AnalyticsService:
+    return build_analytics_service(session)
+
+
+def get_notification_service(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> NotificationService:
+    return build_notification_service(session)
+
+
+def get_ingestion_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> IngestionService:
+    return build_ingestion_service(session, settings)
+
+
+def get_ml_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> MlService:
+    return build_ml_service(session, settings)
+
+
+def get_forecast_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ForecastService:
+    return build_forecast_service(session, settings)
+
+
+def get_insight_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> InsightService:
+    return build_insight_service(session, settings)
+
+
+@lru_cache
+def get_csv_upload_store() -> InMemoryCsvUploadStore:
+    return InMemoryCsvUploadStore()
+
+
+async def get_current_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise AuthenticationError(
+            code="AUTH_MISSING_TOKEN",
+            message="Bearer access token is required.",
+        )
+    return await auth_service.get_current_user(access_token=credentials.credentials)
