@@ -1,0 +1,60 @@
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol, TypeVar
+from uuid import UUID
+
+from lumen_api.domain.entities import TransactionType
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionCreated:
+    user_id: UUID
+    transaction_id: UUID
+    wallet_id: UUID
+    amount_minor: int
+    type: TransactionType
+    category_id: UUID | None
+    occurred_at: datetime
+    split_category_ids: tuple[UUID, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionUpdated:
+    user_id: UUID
+    transaction_id: UUID
+    wallet_id: UUID
+    amount_minor: int
+    type: TransactionType
+    category_id: UUID | None
+    occurred_at: datetime
+    split_category_ids: tuple[UUID, ...] = ()
+    previous_category_id: UUID | None = None
+    previous_occurred_at: datetime | None = None
+    previous_split_category_ids: tuple[UUID, ...] = ()
+    description_changed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class TransactionDeleted:
+    user_id: UUID
+    transaction_id: UUID
+    wallet_id: UUID
+    amount_minor: int
+    type: TransactionType
+    category_id: UUID | None
+    occurred_at: datetime
+    split_category_ids: tuple[UUID, ...] = ()
+
+
+E = TypeVar("E")
+
+
+class EventBus(Protocol):
+    def subscribe(
+        self,
+        event_type: type[E],
+        handler: Callable[[E], Awaitable[None]],
+    ) -> None: ...
+
+    async def publish(self, event: object) -> None: ...

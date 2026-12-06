@@ -1,0 +1,569 @@
+from collections.abc import Sequence
+from datetime import date, datetime
+from typing import Protocol
+from uuid import UUID
+
+from lumen_api.domain.entities import (
+    Budget,
+    BudgetPeriod,
+    Category,
+    CategoryBreakdownItem,
+    Goal,
+    GoalContribution,
+    GoalStatus,
+    ImportBatch,
+    IngestedTransactionInput,
+    Insight,
+    InsightFeedback,
+    MlFeedback,
+    MlPrediction,
+    MlReviewQueueItem,
+    ModelVersion,
+    MonthlyTrendItem,
+    Notification,
+    RecurringCandidateEntity,
+    RefreshToken,
+    Transaction,
+    TransactionFilter,
+    TransactionSource,
+    TransactionSplitInput,
+    TransactionType,
+    User,
+    UserMerchantOverride,
+    UserSeenMerchant,
+    Wallet,
+    WalletType,
+)
+
+
+class UserRepository(Protocol):
+    async def get_by_id(self, user_id: UUID) -> User | None: ...
+
+    async def get_by_email(self, email: str) -> User | None: ...
+
+    async def create(
+        self,
+        *,
+        email: str,
+        password_hash: str,
+        full_name: str | None,
+    ) -> User: ...
+
+
+class RefreshTokenRepository(Protocol):
+    async def create(
+        self,
+        *,
+        user_id: UUID,
+        token_hash: str,
+        family_id: UUID,
+        expires_at: datetime,
+    ) -> RefreshToken: ...
+
+    async def get_by_token_hash(self, token_hash: str) -> RefreshToken | None: ...
+
+    async def revoke(
+        self,
+        token_id: UUID,
+        *,
+        revoked_at: datetime,
+        replaced_by_id: UUID | None = None,
+    ) -> None: ...
+
+    async def revoke_family(self, family_id: UUID, *, revoked_at: datetime) -> None: ...
+
+
+class WalletRepository(Protocol):
+    async def list_for_user(self, user_id: UUID) -> list[Wallet]: ...
+
+    async def get_for_user(self, user_id: UUID, wallet_id: UUID) -> Wallet | None: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        name: str,
+        wallet_type: WalletType,
+        currency: str,
+        opening_balance_minor: int,
+        credit_limit_minor: int | None,
+    ) -> Wallet: ...
+
+    async def update_for_user(
+        self,
+        *,
+        user_id: UUID,
+        wallet_id: UUID,
+        name: str | None = None,
+        credit_limit_minor: int | None = None,
+        clear_credit_limit: bool = False,
+        is_archived: bool | None = None,
+    ) -> Wallet | None: ...
+
+    async def delete_for_user(self, user_id: UUID, wallet_id: UUID) -> bool: ...
+
+    async def get_signed_ledger_sums(self, user_id: UUID) -> dict[UUID, int]: ...
+
+    async def get_signed_ledger_sum(self, user_id: UUID, wallet_id: UUID) -> int: ...
+
+
+class CategoryRepository(Protocol):
+    async def list_for_user(self, user_id: UUID) -> list[Category]: ...
+
+    async def get_accessible(
+        self, user_id: UUID, category_id: UUID
+    ) -> Category | None: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        name: str,
+        parent_id: UUID | None = None,
+        icon: str | None = None,
+        colour: str | None = None,
+    ) -> Category: ...
+
+
+class TransactionRepository(Protocol):
+    async def list_for_user(
+        self,
+        *,
+        user_id: UUID,
+        filters: TransactionFilter,
+        cursor_occurred_at: datetime | None = None,
+        cursor_id: UUID | None = None,
+        limit: int = 20,
+    ) -> tuple[list[Transaction], bool]: ...
+
+    async def get_for_user(
+        self, user_id: UUID, transaction_id: UUID
+    ) -> Transaction | None: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        wallet_id: UUID,
+        amount_minor: int,
+        txn_type: TransactionType,
+        category_id: UUID | None,
+        merchant_raw: str | None,
+        merchant_norm: str | None,
+        description: str | None,
+        occurred_at: datetime,
+        source: TransactionSource,
+        tags: list[str],
+        splits: list[TransactionSplitInput],
+    ) -> Transaction: ...
+
+    async def update_for_user(
+        self,
+        *,
+        user_id: UUID,
+        transaction_id: UUID,
+        wallet_id: UUID | None = None,
+        amount_minor: int | None = None,
+        txn_type: TransactionType | None = None,
+        category_id: UUID | None = None,
+        clear_category: bool = False,
+        merchant_raw: str | None = None,
+        description: str | None = None,
+        occurred_at: datetime | None = None,
+        tags: list[str] | None = None,
+        splits: list[TransactionSplitInput] | None = None,
+    ) -> Transaction | None: ...
+
+    async def delete_for_user(self, user_id: UUID, transaction_id: UUID) -> bool: ...
+
+    async def delete_by_transfer_group(
+        self, user_id: UUID, transfer_group_id: UUID
+    ) -> int: ...
+
+    async def get_by_transfer_group(
+        self, user_id: UUID, transfer_group_id: UUID
+    ) -> list[Transaction]: ...
+
+    async def create_transfer(
+        self,
+        *,
+        user_id: UUID,
+        from_wallet_id: UUID,
+        to_wallet_id: UUID,
+        amount_minor: int,
+        occurred_at: datetime,
+        description: str | None,
+    ) -> tuple[UUID, Transaction, Transaction]: ...
+
+    async def get_existing_row_hashes(
+        self, user_id: UUID, row_hashes: Sequence[str]
+    ) -> set[str]: ...
+
+    async def create_many_for_user(
+        self,
+        *,
+        user_id: UUID,
+        items: Sequence[IngestedTransactionInput],
+    ) -> list[Transaction]: ...
+
+
+class BudgetRepository(Protocol):
+    async def list_for_user(
+        self, user_id: UUID, *, start_date: date | None = None
+    ) -> list[Budget]: ...
+
+    async def get_for_user(self, user_id: UUID, budget_id: UUID) -> Budget | None: ...
+
+    async def get_for_user_category_month(
+        self, user_id: UUID, category_id: UUID, start_date: date
+    ) -> Budget | None: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        category_id: UUID,
+        amount_minor: int,
+        period: BudgetPeriod,
+        start_date: date,
+        end_date: date | None,
+        rollover_enabled: bool,
+    ) -> Budget: ...
+
+    async def update_for_user(
+        self,
+        *,
+        user_id: UUID,
+        budget_id: UUID,
+        amount_minor: int | None = None,
+        rollover_enabled: bool | None = None,
+    ) -> Budget | None: ...
+
+    async def delete_for_user(self, user_id: UUID, budget_id: UUID) -> bool: ...
+
+
+class GoalRepository(Protocol):
+    async def list_for_user(self, user_id: UUID) -> list[Goal]: ...
+
+    async def get_for_user(self, user_id: UUID, goal_id: UUID) -> Goal | None: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        name: str,
+        target_amount_minor: int,
+        target_date: date | None,
+    ) -> Goal: ...
+
+    async def update_for_user(
+        self,
+        *,
+        user_id: UUID,
+        goal_id: UUID,
+        name: str | None = None,
+        target_amount_minor: int | None = None,
+        target_date: date | None = None,
+        clear_target_date: bool = False,
+        status: GoalStatus | None = None,
+    ) -> Goal | None: ...
+
+    async def delete_for_user(self, user_id: UUID, goal_id: UUID) -> bool: ...
+
+    async def list_contributions(
+        self, user_id: UUID, goal_id: UUID
+    ) -> list[GoalContribution]: ...
+
+    async def get_contribution_totals(
+        self, user_id: UUID
+    ) -> dict[UUID, tuple[int, int]]: ...
+
+    async def get_goal_contribution_total(
+        self, user_id: UUID, goal_id: UUID
+    ) -> tuple[int, int]: ...
+
+    async def add_contribution(
+        self,
+        *,
+        user_id: UUID,
+        goal_id: UUID,
+        wallet_id: UUID | None,
+        amount_minor: int,
+        contributed_at: datetime,
+        note: str | None,
+    ) -> GoalContribution: ...
+
+    async def delete_contribution(
+        self, user_id: UUID, goal_id: UUID, contribution_id: UUID
+    ) -> bool: ...
+
+
+class NotificationRepository(Protocol):
+    async def list_for_user(self, user_id: UUID) -> list[Notification]: ...
+
+    async def exists_by_reference_key(
+        self, user_id: UUID, reference_key: str
+    ) -> bool: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        notification_type: str,
+        title: str,
+        body: str,
+        reference_key: str | None = None,
+    ) -> Notification: ...
+
+    async def mark_read(
+        self, user_id: UUID, notification_id: UUID, *, read_at: datetime
+    ) -> Notification | None: ...
+
+
+class AnalyticsRepository(Protocol):
+    async def get_income_expense_totals(
+        self,
+        user_id: UUID,
+        *,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+    ) -> tuple[int, int]: ...
+
+    async def get_category_breakdown(
+        self,
+        user_id: UUID,
+        *,
+        txn_type: TransactionType,
+        start_date: datetime | None = None,
+        end_date: datetime | None = None,
+    ) -> list[CategoryBreakdownItem]: ...
+
+    async def get_monthly_trend(
+        self,
+        user_id: UUID,
+        *,
+        start_date: datetime,
+        end_date: datetime,
+    ) -> list[MonthlyTrendItem]: ...
+
+    async def get_category_spent_for_range(
+        self,
+        user_id: UUID,
+        *,
+        category_id: UUID,
+        start_date: datetime,
+        end_date: datetime,
+    ) -> int: ...
+
+    async def get_daily_expense_series(
+        self,
+        user_id: UUID,
+        *,
+        start_date: datetime | None = None,
+    ) -> tuple[list[tuple[date, int]], dict[UUID | None, list[tuple[date, int]]]]: ...
+
+
+class ImportBatchRepository(Protocol):
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        source: TransactionSource,
+        filename: str | None,
+        total_rows: int,
+    ) -> ImportBatch: ...
+
+    async def mark_completed(
+        self,
+        *,
+        user_id: UUID,
+        batch_id: UUID,
+        imported_rows: int,
+        completed_at: datetime,
+    ) -> ImportBatch | None: ...
+
+    async def mark_failed(
+        self,
+        *,
+        user_id: UUID,
+        batch_id: UUID,
+        error_message: str,
+        completed_at: datetime,
+    ) -> ImportBatch | None: ...
+
+    async def get_for_user(
+        self, user_id: UUID, batch_id: UUID
+    ) -> ImportBatch | None: ...
+
+    async def list_for_user(
+        self, user_id: UUID, *, limit: int = 20
+    ) -> list[ImportBatch]: ...
+
+
+class MlRepository(Protocol):
+    async def get_active_model_version(self, name: str) -> ModelVersion | None: ...
+
+    async def promote_model_version(
+        self,
+        *,
+        name: str,
+        version: str,
+        metrics: dict[str, object],
+        artifact_path: str | None,
+    ) -> ModelVersion: ...
+
+    async def create_prediction(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        model_name: str,
+        model_version: str,
+        predicted_label: str,
+        confidence: float,
+        band: str,
+        margin: float | None,
+        is_ambiguous: bool,
+        unseen_score: float | None,
+        explanation: dict[str, object],
+    ) -> MlPrediction: ...
+
+    async def get_prediction_for_user(
+        self, user_id: UUID, prediction_id: UUID
+    ) -> MlPrediction | None: ...
+
+    async def get_latest_prediction_for_txn(
+        self, user_id: UUID, txn_id: UUID
+    ) -> MlPrediction | None: ...
+
+    async def create_feedback(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        prediction_id: UUID,
+        merchant_norm: str | None,
+        description: str | None,
+        predicted_label: str,
+        user_label: str,
+        band: str,
+    ) -> MlFeedback: ...
+
+    async def list_all_feedback(self) -> list[MlFeedback]: ...
+
+    async def get_override_for_user(
+        self, user_id: UUID, merchant_norm: str
+    ) -> UserMerchantOverride | None: ...
+
+    async def upsert_override_for_user(
+        self,
+        *,
+        user_id: UUID,
+        merchant_norm: str,
+        category_id: UUID,
+        category_name: str,
+    ) -> UserMerchantOverride: ...
+
+    async def list_seen_merchants_for_user(self, user_id: UUID) -> set[str]: ...
+
+    async def mark_merchant_seen_for_user(
+        self, user_id: UUID, merchant_norm: str
+    ) -> UserSeenMerchant: ...
+
+    async def set_transaction_classification(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        category_id: UUID | None,
+        needs_review: bool,
+        merchant_norm: str | None = None,
+    ) -> None: ...
+
+    async def list_review_queue_for_user(
+        self, user_id: UUID, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[MlReviewQueueItem], int]: ...
+
+
+class InsightRepository(Protocol):
+    async def get_for_user(self, user_id: UUID, insight_id: UUID) -> Insight | None: ...
+
+    async def exists_for_txn_type(
+        self, user_id: UUID, txn_id: UUID, insight_type: str
+    ) -> bool: ...
+
+    async def count_for_user_day(self, user_id: UUID, day: date) -> int: ...
+
+    async def create_for_user(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID | None,
+        insight_type: str,
+        severity: str,
+        payload: dict[str, object],
+        created_at: datetime | None = None,
+    ) -> Insight: ...
+
+    async def list_for_user(
+        self,
+        user_id: UUID,
+        *,
+        insight_type: str | None = None,
+        status: str | None = None,
+        severity: str | None = None,
+        limit: int = 50,
+    ) -> list[Insight]: ...
+
+    async def update_status_for_user(
+        self, user_id: UUID, insight_id: UUID, status: str
+    ) -> Insight | None: ...
+
+    async def create_feedback(
+        self,
+        *,
+        user_id: UUID,
+        insight_id: UUID,
+        feedback: str,
+        anomaly_type: str,
+    ) -> InsightFeedback: ...
+
+    async def get_anomaly_weight(self, user_id: UUID, anomaly_type: str) -> float: ...
+
+    async def downweight_anomaly_type(
+        self, user_id: UUID, anomaly_type: str, factor: float = 0.80
+    ) -> float: ...
+
+
+class RecurringRepository(Protocol):
+    async def list_for_user(
+        self, user_id: UUID, *, status: str | None = None
+    ) -> list[RecurringCandidateEntity]: ...
+
+    async def get_for_user(
+        self, user_id: UUID, candidate_id: UUID
+    ) -> RecurringCandidateEntity | None: ...
+
+    async def get_by_merchant_for_user(
+        self, user_id: UUID, merchant_norm: str
+    ) -> RecurringCandidateEntity | None: ...
+
+    async def upsert_detected_for_user(
+        self,
+        *,
+        user_id: UUID,
+        merchant_norm: str,
+        interval: str,
+        amount_minor: int,
+        annualised_cost_minor: int,
+        expected_next_date: date,
+        confidence: float,
+        is_variable: bool,
+        occurrence_count: int,
+        reason: str,
+        config_version: str,
+    ) -> RecurringCandidateEntity | None: ...
+
+    async def update_status_for_user(
+        self, user_id: UUID, candidate_id: UUID, status: str
+    ) -> RecurringCandidateEntity | None: ...
