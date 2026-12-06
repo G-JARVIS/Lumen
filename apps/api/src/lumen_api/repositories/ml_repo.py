@@ -1,0 +1,424 @@
+from datetime import UTC, datetime
+from decimal import Decimal
+from uuid import UUID
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lumen_api.domain.entities import (
+    MlFeedback,
+    MlPrediction,
+    MlReviewQueueItem,
+    ModelVersion,
+    ModelVersionStatus,
+    UserMerchantOverride,
+    UserSeenMerchant,
+)
+from lumen_api.repositories.models import (
+    MlFeedbackModel,
+    MlPredictionModel,
+    ModelVersionModel,
+    TransactionModel,
+    UserMerchantOverrideModel,
+    UserSeenMerchantModel,
+)
+
+
+def _to_model_version(m: ModelVersionModel) -> ModelVersion:
+    return ModelVersion(
+        id=m.id,
+        name=m.name,
+        version=m.version,
+        metrics=dict(m.metrics),
+        artifact_path=m.artifact_path,
+        status=ModelVersionStatus(m.status),
+        created_at=m.created_at,
+    )
+
+
+def _to_prediction(m: MlPredictionModel) -> MlPrediction:
+    return MlPrediction(
+        id=m.id,
+        user_id=m.user_id,
+        txn_id=m.txn_id,
+        model_name=m.model_name,
+        model_version=m.model_version,
+        predicted_label=m.predicted_label,
+        confidence=float(m.confidence),
+        band=m.band,
+        margin=float(m.margin) if m.margin is not None else None,
+        is_ambiguous=m.is_ambiguous,
+        unseen_score=float(m.unseen_score) if m.unseen_score is not None else None,
+        explanation=dict(m.explanation),
+        created_at=m.created_at,
+    )
+
+
+def _to_feedback(m: MlFeedbackModel) -> MlFeedback:
+    return MlFeedback(
+        id=m.id,
+        user_id=m.user_id,
+        txn_id=m.txn_id,
+        prediction_id=m.prediction_id,
+        merchant_norm=m.merchant_norm,
+        description=m.description,
+        predicted_label=m.predicted_label,
+        user_label=m.user_label,
+        band=m.band,
+        created_at=m.created_at,
+    )
+
+
+def _to_override(m: UserMerchantOverrideModel) -> UserMerchantOverride:
+    return UserMerchantOverride(
+        id=m.id,
+        user_id=m.user_id,
+        merchant_norm=m.merchant_norm,
+        category_id=m.category_id,
+        category_name=m.category_name,
+        created_at=m.created_at,
+        updated_at=m.updated_at,
+    )
+
+
+def _to_seen_merchant(m: UserSeenMerchantModel) -> UserSeenMerchant:
+    return UserSeenMerchant(
+        id=m.id,
+        user_id=m.user_id,
+        merchant_norm=m.merchant_norm,
+        first_seen_at=m.first_seen_at,
+        last_seen_at=m.last_seen_at,
+    )
+
+
+class SqlAlchemyMlRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def get_active_model_version(self, name: str) -> ModelVersion | None:
+        stmt = (
+            select(ModelVersionModel)
+            .where(
+                ModelVersionModel.name == name,
+                ModelVersionModel.status == ModelVersionStatus.ACTIVE.value,
+            )
+            .order_by(ModelVersionModel.created_at.desc())
+            .limit(1)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_model_version(row) if row is not None else None
+
+    async def promote_model_version(
+        self,
+        *,
+        name: str,
+        version: str,
+        metrics: dict[str, object],
+        artifact_path: str | None,
+    ) -> ModelVersion:
+        await self._session.execute(
+            update(ModelVersionModel)
+            .where(
+                ModelVersionModel.name == name,
+                ModelVersionModel.status == ModelVersionStatus.ACTIVE.value,
+            )
+            .values(status=ModelVersionStatus.RETIRED.value)
+        )
+        existing_stmt = select(ModelVersionModel).where(
+            ModelVersionModel.name == name,
+            ModelVersionModel.version == version,
+        )
+        existing = (await self._session.execute(existing_stmt)).scalar_one_or_none()
+        if existing is not None:
+            existing.metrics = dict(metrics)
+            existing.artifact_path = artifact_path
+            existing.status = ModelVersionStatus.ACTIVE.value
+            await self._session.commit()
+            await self._session.refresh(existing)
+            return _to_model_version(existing)
+
+        model = ModelVersionModel(
+            name=name,
+            version=version,
+            metrics=dict(metrics),
+            artifact_path=artifact_path,
+            status=ModelVersionStatus.ACTIVE.value,
+        )
+        self._session.add(model)
+        await self._session.commit()
+        await self._session.refresh(model)
+        return _to_model_version(model)
+
+    async def create_prediction(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        model_name: str,
+        model_version: str,
+        predicted_label: str,
+        confidence: float,
+        band: str,
+        margin: float | None,
+        is_ambiguous: bool,
+        unseen_score: float | None,
+        explanation: dict[str, object],
+    ) -> MlPrediction:
+        clamped_conf = max(0.0, min(1.0, float(confidence)))
+        model = MlPredictionModel(
+            user_id=user_id,
+            txn_id=txn_id,
+            model_name=model_name,
+            model_version=model_version,
+            predicted_label=predicted_label,
+            confidence=Decimal(f"{clamped_conf:.4f}"),
+            band=band,
+            margin=Decimal(f"{max(0.0, min(1.0, margin)):.4f}") if margin is not None else None,
+            is_ambiguous=is_ambiguous,
+            unseen_score=(
+                Decimal(f"{max(0.0, min(1.0, unseen_score)):.4f}")
+                if unseen_score is not None
+                else None
+            ),
+            explanation=dict(explanation),
+        )
+        self._session.add(model)
+        await self._session.commit()
+        await self._session.refresh(model)
+        return _to_prediction(model)
+
+    async def get_prediction_for_user(
+        self, user_id: UUID, prediction_id: UUID
+    ) -> MlPrediction | None:
+        stmt = select(MlPredictionModel).where(
+            MlPredictionModel.id == prediction_id,
+            MlPredictionModel.user_id == user_id,
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_prediction(row) if row is not None else None
+
+    async def get_latest_prediction_for_txn(
+        self, user_id: UUID, txn_id: UUID
+    ) -> MlPrediction | None:
+        stmt = (
+            select(MlPredictionModel)
+            .where(
+                MlPredictionModel.user_id == user_id,
+                MlPredictionModel.txn_id == txn_id,
+            )
+            .order_by(MlPredictionModel.created_at.desc())
+            .limit(1)
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_prediction(row) if row is not None else None
+
+    async def create_feedback(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        prediction_id: UUID,
+        merchant_norm: str | None,
+        description: str | None,
+        predicted_label: str,
+        user_label: str,
+        band: str,
+    ) -> MlFeedback:
+        model = MlFeedbackModel(
+            user_id=user_id,
+            txn_id=txn_id,
+            prediction_id=prediction_id,
+            merchant_norm=merchant_norm,
+            description=description,
+            predicted_label=predicted_label,
+            user_label=user_label,
+            band=band,
+        )
+        self._session.add(model)
+        await self._session.commit()
+        await self._session.refresh(model)
+        return _to_feedback(model)
+
+    async def list_all_feedback(self) -> list[MlFeedback]:
+        stmt = select(MlFeedbackModel).order_by(MlFeedbackModel.created_at.asc())
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [_to_feedback(r) for r in rows]
+
+    async def get_override_for_user(
+        self, user_id: UUID, merchant_norm: str
+    ) -> UserMerchantOverride | None:
+        stmt = select(UserMerchantOverrideModel).where(
+            UserMerchantOverrideModel.user_id == user_id,
+            UserMerchantOverrideModel.merchant_norm == merchant_norm,
+        )
+        row = (await self._session.execute(stmt)).scalar_one_or_none()
+        return _to_override(row) if row is not None else None
+
+    async def upsert_override_for_user(
+        self,
+        *,
+        user_id: UUID,
+        merchant_norm: str,
+        category_id: UUID,
+        category_name: str,
+    ) -> UserMerchantOverride:
+        stmt = select(UserMerchantOverrideModel).where(
+            UserMerchantOverrideModel.user_id == user_id,
+            UserMerchantOverrideModel.merchant_norm == merchant_norm,
+        )
+        existing = (await self._session.execute(stmt)).scalar_one_or_none()
+        now = datetime.now(UTC)
+        if existing is not None:
+            existing.category_id = category_id
+            existing.category_name = category_name
+            existing.updated_at = now
+            await self._session.commit()
+            await self._session.refresh(existing)
+            return _to_override(existing)
+
+        model = UserMerchantOverrideModel(
+            user_id=user_id,
+            merchant_norm=merchant_norm,
+            category_id=category_id,
+            category_name=category_name,
+            created_at=now,
+            updated_at=now,
+        )
+        self._session.add(model)
+        await self._session.commit()
+        await self._session.refresh(model)
+        return _to_override(model)
+
+    async def list_seen_merchants_for_user(self, user_id: UUID) -> set[str]:
+        stmt = select(UserSeenMerchantModel.merchant_norm).where(
+            UserSeenMerchantModel.user_id == user_id
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return {str(r) for r in rows}
+
+    async def mark_merchant_seen_for_user(
+        self, user_id: UUID, merchant_norm: str
+    ) -> UserSeenMerchant:
+        stmt = select(UserSeenMerchantModel).where(
+            UserSeenMerchantModel.user_id == user_id,
+            UserSeenMerchantModel.merchant_norm == merchant_norm,
+        )
+        existing = (await self._session.execute(stmt)).scalar_one_or_none()
+        now = datetime.now(UTC)
+        if existing is not None:
+            existing.last_seen_at = now
+            await self._session.commit()
+            await self._session.refresh(existing)
+            return _to_seen_merchant(existing)
+
+        model = UserSeenMerchantModel(
+            user_id=user_id,
+            merchant_norm=merchant_norm,
+            first_seen_at=now,
+            last_seen_at=now,
+        )
+        self._session.add(model)
+        await self._session.commit()
+        await self._session.refresh(model)
+        return _to_seen_merchant(model)
+
+    async def set_transaction_classification(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        category_id: UUID | None,
+        needs_review: bool,
+        merchant_norm: str | None = None,
+    ) -> None:
+        values: dict[str, object] = {
+            "needs_review": needs_review,
+            "updated_at": datetime.now(UTC),
+        }
+        if category_id is not None:
+            values["category_id"] = category_id
+        if merchant_norm is not None:
+            values["merchant_norm"] = merchant_norm
+        stmt = (
+            update(TransactionModel)
+            .where(
+                TransactionModel.id == txn_id,
+                TransactionModel.user_id == user_id,
+            )
+            .values(**values)
+        )
+        await self._session.execute(stmt)
+        await self._session.commit()
+
+    async def list_review_queue_for_user(
+        self, user_id: UUID, *, limit: int = 20, offset: int = 0
+    ) -> tuple[list[MlReviewQueueItem], int]:
+        latest_pred_subq = (
+            select(
+                MlPredictionModel.txn_id,
+                func.max(MlPredictionModel.created_at).label("max_created_at"),
+            )
+            .where(MlPredictionModel.user_id == user_id)
+            .group_by(MlPredictionModel.txn_id)
+            .subquery()
+        )
+
+        base_join = (
+            select(TransactionModel, MlPredictionModel)
+            .join(
+                latest_pred_subq,
+                TransactionModel.id == latest_pred_subq.c.txn_id,
+            )
+            .join(
+                MlPredictionModel,
+                (MlPredictionModel.txn_id == latest_pred_subq.c.txn_id)
+                & (MlPredictionModel.created_at == latest_pred_subq.c.max_created_at)
+                & (MlPredictionModel.user_id == user_id),
+            )
+            .where(
+                TransactionModel.user_id == user_id,
+                TransactionModel.needs_review.is_(True),
+            )
+        )
+
+        count_stmt = select(func.count()).select_from(base_join.subquery())
+        total = int((await self._session.execute(count_stmt)).scalar_one())
+
+        ranked_stmt = (
+            base_join.order_by(
+                MlPredictionModel.confidence.asc(),
+                MlPredictionModel.margin.asc(),
+                TransactionModel.occurred_at.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+        rows = (await self._session.execute(ranked_stmt)).all()
+        items: list[MlReviewQueueItem] = []
+        for txn, pred in rows:
+            conf = float(pred.confidence)
+            features_raw = pred.explanation.get("top_features", [])
+            features = [str(f) for f in features_raw] if isinstance(features_raw, list) else []
+            items.append(
+                MlReviewQueueItem(
+                    transaction_id=txn.id,
+                    prediction_id=pred.id,
+                    merchant_raw=txn.merchant_raw,
+                    merchant_norm=txn.merchant_norm,
+                    description=txn.description,
+                    amount_minor=txn.amount_minor,
+                    occurred_at=txn.occurred_at,
+                    predicted_label=pred.predicted_label,
+                    confidence=conf,
+                    margin=float(pred.margin) if pred.margin is not None else None,
+                    band=pred.band,
+                    is_ambiguous=pred.is_ambiguous,
+                    unseen_score=(
+                        float(pred.unseen_score) if pred.unseen_score is not None else None
+                    ),
+                    uncertainty=round(1.0 - conf, 4),
+                    explanation=features,
+                    model_version=pred.model_version,
+                )
+            )
+        return items, total
