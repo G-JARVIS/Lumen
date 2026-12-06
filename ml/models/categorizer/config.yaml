@@ -1,0 +1,40 @@
+data:
+  train_path: ml/data/processed/train_rebalanced.parquet
+  val_path: ml/data/processed/val_rebalanced.parquet
+  test_path: ml/data/processed/test_rebalanced.parquet
+  heldout_path: ml/data/processed/test_merchant_heldout.parquet
+  text_col: description
+  label_col: category
+  india_like_col: is_india_like
+  source_col: source_dataset
+  simulator_source_value: lumen_simulator
+
+training:
+  random_state: 42
+  india_simulator_weight: 2.0
+  others_cap_ratio: 0.25
+
+model_a:
+  char_ngram_range: [2, 5]
+  word_ngram_range: [1, 2]
+  max_features_char: 50000
+  max_features_word: 25000
+  c_value: 1.0
+  calibration_method: isotonic
+  use_rules: true
+
+model_b:
+  model_name: sentence-transformers/all-MiniLM-L6-v2
+  max_seq_length: 32
+  batch_size: 128
+  cache_dir: ml/artifacts/categorizer/embeddings
+
+mlflow:
+  tracking_uri: sqlite:///ml/mlflow.db
+  experiment_name: lumen-categorizer-phase5
+  registered_model_name: lumen-categorizer-model-a
+
+outputs:
+  model_dir: ml/artifacts/categorizer
+  report_path: ml/reports/categorizer_comparison.md
+  figures_dir: ml/reports/figures

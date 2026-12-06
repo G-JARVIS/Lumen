@@ -1,0 +1,26 @@
+# Model Card: Lumen Spending Forecaster (`lightgbm_quantile`)
+
+- **Model**: `LightGBMForecaster` (3 LightGBM quantile regressors `alpha ∈ {0.10, 0.50, 0.90}` + Conformalized Quantile Regression (CQR) interval calibration on trailing 25% temporal holdout)
+- **Fallback / Cold-Start**: `MovingAverageForecaster(window=28)` when user history has fewer than `60` days (`low_data_confidence = true`)
+- **Interface**: `Forecaster.forecast(user_series, horizon) -> ForecastResult` (all monetary values in integer minor units `*_minor`, paise)
+
+## Features
+- **Calendar**: `day_of_week`, `is_weekend`, `day_of_month`, `is_month_end`, `salary_day_proximity`, `is_salary_window`, `festival_flag` (Indian festival/sale calendar windows)
+- **Lag & Rolling**: `lag_1`, `lag_7`, `lag_14`, `lag_28`, `rolling_mean_7`, `rolling_std_7`, `rolling_mean_28`, `rolling_std_28` (computed recursively across the forecast horizon)
+
+## Rolling-Origin Cross-Validation Results
+Evaluated across 3 held-out simulator personas (`student=101`, `salaried=202`, `freelancer=303`), `initial_train=90d`, `step=14d`, `horizon=30d` (`21` folds total). See [forecaster_comparison.md](file:///C:/Users/Gandharva/Desktop/Lumen/ml/reports/forecaster_comparison.md).
+
+| Model | sMAPE (%) | MASE | P10–P90 Coverage | Avg Latency (ms) |
+| :--- | :---: | :---: | :---: | :---: |
+| `seasonal_naive_7d` | 70.86% | 0.6891 | 87.8% | 3.0 |
+| `moving_average_28d` | 76.58% | 0.6376 | 82.4% | 1.9 |
+| **`lightgbm_quantile` (Selected)** | **69.66%** | **0.5674** | **81.6%** | 165.8 |
+| `sarimax_weekly` | 81.46% | 0.7183 | 95.6% | 412.5 |
+
+## Intended Use & Limitations
+- **Intended Use**: 1–90 day total and per-category expense forecasting + Monte Carlo month-end budget exceedance probability (`GET /api/v1/ml/forecast`, `GET /api/v1/ml/budget-risk`).
+- **Limitations**:
+  - Users with `< 60` days of history receive `low_data_confidence=true` and baseline moving-average intervals.
+  - Sparse categories (e.g. one-off Rent/Travel) have high zero-inflation, which increases sMAPE at category level.
+  - Simulator-derived CV metrics are indicative; production accuracy should be monitored per user cohort.

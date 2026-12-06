@@ -1,0 +1,9 @@
+version: '3.0'
+tuned_on: val_rebalanced_only
+auto_confidence_min: 0.92
+auto_margin_min: 0.7
+unseen_score_max: 0.5
+require_ab_agreement: false
+block_ambiguous_auto: true
+suggest_floor: 0.55
+target_auto_precision: 0.98

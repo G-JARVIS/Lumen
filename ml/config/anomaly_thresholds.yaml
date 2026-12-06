@@ -1,0 +1,12 @@
+version: '1.0'
+tuned_on: validation_users_only
+cold_start_min_category_txns: 20
+min_merchant_txns: 5
+alert_budget_pct: 0.02
+daily_alert_cap_per_user: 2
+target_fp_per_user_month: 3.0
+duplicate_window_minutes: 120
+zscore_threshold: 11.23
+isolation_forest_threshold: 0.6055
+velocity_threshold: 3.0
+combined_threshold: 0.5

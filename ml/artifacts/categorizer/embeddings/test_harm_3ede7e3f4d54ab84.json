@@ -1,0 +1,14 @@
+{
+  "split": "test_harm",
+  "key": "3ede7e3f4d54ab84",
+  "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "max_seq_length": 32,
+  "shape": [
+    15710,
+    384
+  ],
+  "dtype": "float16",
+  "unique_texts": 10890,
+  "total_texts": 15710,
+  "timestamp_utc": "2026-12-05T17:24:21.591657+00:00"
+}

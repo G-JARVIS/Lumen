@@ -1,0 +1,14 @@
+{
+  "split": "train_v3",
+  "key": "9fe247783d2b2821",
+  "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "max_seq_length": 32,
+  "shape": [
+    55431,
+    384
+  ],
+  "dtype": "float16",
+  "unique_texts": 42235,
+  "total_texts": 55431,
+  "timestamp_utc": "2026-12-06T07:07:18.041145+00:00"
+}

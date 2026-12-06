@@ -1,0 +1,34 @@
+# Documented label convention harmonisation across all data sources.
+# Applied consistently to train, val, and evaluation splits.
+
+merchant_conventions:
+  blinkit: Groceries
+  grofers: Groceries
+  zepto: Groceries
+  kiranakart: Groceries
+  instamart: Groceries
+  swiggy instamart: Groceries
+  bigbasket: Groceries
+  dmart: Groceries
+  swiggy: Food & Dining
+  zomato: Food & Dining
+  ola: Transport
+  uber: Transport
+  rapido: Transport
+  irctc: Travel
+  redbus: Travel
+  netflix: Entertainment
+  spotify: Entertainment
+  youtube: Entertainment
+  hotstar: Entertainment
+  bookmyshow: Entertainment
+
+# Genuinely multi-category merchants: do NOT force via deterministic rules;
+# flag as ambiguous=true so the review policy routes them for human review.
+ambiguous_merchants:
+  - amazon
+  - amazon prime
+  - flipkart
+  - apple
+  - target
+  - walmart
