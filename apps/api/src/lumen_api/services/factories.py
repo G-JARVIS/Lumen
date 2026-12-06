@@ -1,0 +1,275 @@
+from collections.abc import Callable
+from uuid import UUID
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from lumen_api.core.config import Settings, get_settings
+from lumen_api.domain.events import (
+    TransactionCreated,
+    TransactionDeleted,
+    TransactionUpdated,
+)
+from lumen_api.repositories.analytics_repo import SqlAlchemyAnalyticsRepository
+from lumen_api.repositories.budget_repo import SqlAlchemyBudgetRepository
+from lumen_api.repositories.category_repo import SqlAlchemyCategoryRepository
+from lumen_api.repositories.goal_repo import SqlAlchemyGoalRepository
+from lumen_api.repositories.import_batch_repo import SqlAlchemyImportBatchRepository
+from lumen_api.repositories.insight_repo import (
+    SqlAlchemyInsightRepository,
+    SqlAlchemyRecurringRepository,
+)
+from lumen_api.repositories.ml_repo import SqlAlchemyMlRepository
+from lumen_api.repositories.notification_repo import SqlAlchemyNotificationRepository
+from lumen_api.repositories.transaction_repo import SqlAlchemyTransactionRepository
+from lumen_api.repositories.user_repo import (
+    SqlAlchemyRefreshTokenRepository,
+    SqlAlchemyUserRepository,
+)
+from lumen_api.repositories.wallet_repo import SqlAlchemyWalletRepository
+from lumen_api.services.analytics_service import AnalyticsService
+from lumen_api.services.auth_service import AuthService
+from lumen_api.services.budget_service import BudgetService
+from lumen_api.services.category_service import CategoryService
+from lumen_api.services.event_bus import InProcessEventBus
+from lumen_api.services.forecast_service import (
+    ForecastCache,
+    ForecastService,
+    RedisWithFallbackForecastCache,
+)
+from lumen_api.services.goal_service import GoalService
+from lumen_api.services.ingestion_service import IngestionService
+from lumen_api.services.insight_service import InsightService
+from lumen_api.services.ml_service import (
+    LoadedCategorizerBundle,
+    MlService,
+    load_categorizer_bundle,
+)
+from lumen_api.services.notification_service import NotificationService
+from lumen_api.services.transaction_service import TransactionService
+from lumen_api.services.wallet_service import WalletService
+
+_BUNDLE_CACHE: dict[tuple[str, str], LoadedCategorizerBundle] = {}
+_FORECAST_CACHE: dict[str, ForecastCache] = {}
+
+
+def clear_categorizer_cache() -> None:
+    """Clear cached categorizer bundles (used after retraining or in tests)."""
+    _BUNDLE_CACHE.clear()
+
+
+def _get_forecast_cache(redis_url: str) -> ForecastCache:
+    cached = _FORECAST_CACHE.get(redis_url)
+    if cached is not None:
+        return cached
+    cache = RedisWithFallbackForecastCache(redis_url)
+    _FORECAST_CACHE[redis_url] = cache
+    return cache
+
+
+def build_forecast_service(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    cache: ForecastCache | None = None,
+) -> ForecastService:
+    """Construct ForecastService with Redis/fallback cache and repositories."""
+    cfg = settings or get_settings()
+    return ForecastService(
+        analytics_repo=SqlAlchemyAnalyticsRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        budget_service=build_budget_service(session),
+        cache=cache or _get_forecast_cache(cfg.redis_url),
+    )
+
+
+def _get_or_load_categorizer_bundle(settings: Settings) -> LoadedCategorizerBundle:
+    key = (settings.ml_model_name, settings.ml_model_artifact_path)
+    cached = _BUNDLE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    bundle = load_categorizer_bundle(
+        model_name=settings.ml_model_name,
+        artifact_path=settings.ml_model_artifact_path,
+    )
+    _BUNDLE_CACHE[key] = bundle
+    return bundle
+
+
+async def warmup_categorizer_from_registry(
+    session: AsyncSession, settings: Settings
+) -> LoadedCategorizerBundle:
+    """Load the active model version from the DB registry at startup (with fallback)."""
+    ml_repo = SqlAlchemyMlRepository(session)
+    active = await ml_repo.get_active_model_version(settings.ml_model_name)
+    artifact_path = (
+        active.artifact_path
+        if active is not None and active.artifact_path
+        else settings.ml_model_artifact_path
+    )
+    model_version = active.version if active is not None else "v3.0"
+    bundle = load_categorizer_bundle(
+        model_name=settings.ml_model_name,
+        artifact_path=artifact_path,
+        model_version=model_version,
+    )
+    _BUNDLE_CACHE[(settings.ml_model_name, settings.ml_model_artifact_path)] = bundle
+    return bundle
+
+
+def _celery_dispatch(user_id: UUID, transaction_id: UUID, force: bool = False) -> None:
+    from lumen_api.workers.ml_tasks import categorize_transaction_task
+
+    categorize_transaction_task.delay(str(user_id), str(transaction_id), force=force)
+
+
+def build_ml_service(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    categorizer_bundle: LoadedCategorizerBundle | None = None,
+    async_dispatcher: Callable[..., None] | None = None,
+) -> MlService:
+    """Construct MlService with repository interfaces and active Categorizer bundle."""
+    cfg = settings or get_settings()
+    bundle = categorizer_bundle or _get_or_load_categorizer_bundle(cfg)
+    dispatcher = async_dispatcher
+    if dispatcher is None and cfg.ml_celery_enabled:
+        dispatcher = _celery_dispatch
+    return MlService(
+        ml_repo=SqlAlchemyMlRepository(session),
+        transaction_repo=SqlAlchemyTransactionRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        categorizer_bundle=bundle,
+        thresholds_path=cfg.ml_thresholds_path,
+        mapping_path=cfg.ml_mapping_path,
+        async_dispatcher=dispatcher,
+    )
+
+
+def build_auth_service(session: AsyncSession, settings: Settings) -> AuthService:
+    """Construct AuthService with SQLAlchemy repositories."""
+    return AuthService(
+        user_repo=SqlAlchemyUserRepository(session),
+        refresh_token_repo=SqlAlchemyRefreshTokenRepository(session),
+        settings=settings,
+    )
+
+
+def build_wallet_service(session: AsyncSession) -> WalletService:
+    """Construct WalletService with SQLAlchemy repositories."""
+    return WalletService(
+        wallet_repo=SqlAlchemyWalletRepository(session),
+        transaction_repo=SqlAlchemyTransactionRepository(session),
+    )
+
+
+def build_category_service(session: AsyncSession) -> CategoryService:
+    """Construct CategoryService with SQLAlchemy repository."""
+    return CategoryService(category_repo=SqlAlchemyCategoryRepository(session))
+
+
+def build_budget_service(session: AsyncSession) -> BudgetService:
+    """Construct BudgetService with SQLAlchemy repositories."""
+    return BudgetService(
+        budget_repo=SqlAlchemyBudgetRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        analytics_repo=SqlAlchemyAnalyticsRepository(session),
+        notification_repo=SqlAlchemyNotificationRepository(session),
+    )
+
+
+def _celery_insight_dispatch(user_id: UUID, transaction_id: UUID) -> None:
+    from lumen_api.workers.ml_tasks import analyze_transaction_insights_task
+
+    analyze_transaction_insights_task.delay(str(user_id), str(transaction_id))
+
+
+def build_insight_service(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    async_dispatcher: Callable[[UUID, UUID], None] | None = None,
+) -> InsightService:
+    """Construct InsightService with repositories and Frugal Union + Recurring detectors."""
+    cfg = settings or get_settings()
+    dispatcher = async_dispatcher
+    if dispatcher is None and cfg.ml_celery_enabled:
+        dispatcher = _celery_insight_dispatch
+    return InsightService(
+        insight_repo=SqlAlchemyInsightRepository(session),
+        recurring_repo=SqlAlchemyRecurringRepository(session),
+        transaction_repo=SqlAlchemyTransactionRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        async_dispatcher=dispatcher,
+    )
+
+
+def build_transaction_service(
+    session: AsyncSession, settings: Settings | None = None
+) -> TransactionService:
+    """Construct TransactionService wired with the in-process domain event bus."""
+    event_bus = InProcessEventBus()
+    budget_service = build_budget_service(session)
+    ml_service = build_ml_service(session, settings)
+    forecast_service = build_forecast_service(session, settings)
+    insight_service = build_insight_service(session, settings)
+    event_bus.subscribe(TransactionCreated, budget_service.handle_transaction_event)
+    event_bus.subscribe(TransactionCreated, ml_service.handle_transaction_created)
+    event_bus.subscribe(TransactionCreated, forecast_service.handle_transaction_event)
+    event_bus.subscribe(TransactionCreated, insight_service.handle_transaction_created)
+    event_bus.subscribe(TransactionUpdated, budget_service.handle_transaction_event)
+    event_bus.subscribe(TransactionUpdated, ml_service.handle_transaction_updated)
+    event_bus.subscribe(TransactionUpdated, forecast_service.handle_transaction_event)
+    event_bus.subscribe(TransactionDeleted, budget_service.handle_transaction_event)
+    event_bus.subscribe(TransactionDeleted, forecast_service.handle_transaction_event)
+
+    return TransactionService(
+        transaction_repo=SqlAlchemyTransactionRepository(session),
+        wallet_repo=SqlAlchemyWalletRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        event_bus=event_bus,
+    )
+
+
+def build_goal_service(session: AsyncSession) -> GoalService:
+    """Construct GoalService with SQLAlchemy repositories."""
+    return GoalService(
+        goal_repo=SqlAlchemyGoalRepository(session),
+        wallet_repo=SqlAlchemyWalletRepository(session),
+    )
+
+
+def build_analytics_service(session: AsyncSession) -> AnalyticsService:
+    """Construct AnalyticsService with SQLAlchemy repository and WalletService."""
+    return AnalyticsService(
+        analytics_repo=SqlAlchemyAnalyticsRepository(session),
+        wallet_service=build_wallet_service(session),
+    )
+
+
+def build_notification_service(session: AsyncSession) -> NotificationService:
+    """Construct NotificationService with SQLAlchemy repository."""
+    return NotificationService(notification_repo=SqlAlchemyNotificationRepository(session))
+
+
+def build_ingestion_service(
+    session: AsyncSession, settings: Settings | None = None
+) -> IngestionService:
+    """Construct IngestionService wired with the in-process domain event bus."""
+    event_bus = InProcessEventBus()
+    budget_service = build_budget_service(session)
+    ml_service = build_ml_service(session, settings)
+    forecast_service = build_forecast_service(session, settings)
+    insight_service = build_insight_service(session, settings)
+    event_bus.subscribe(TransactionCreated, budget_service.handle_transaction_event)
+    event_bus.subscribe(TransactionCreated, ml_service.handle_transaction_created)
+    event_bus.subscribe(TransactionCreated, forecast_service.handle_transaction_event)
+    event_bus.subscribe(TransactionCreated, insight_service.handle_transaction_created)
+
+    return IngestionService(
+        transaction_repo=SqlAlchemyTransactionRepository(session),
+        wallet_repo=SqlAlchemyWalletRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        import_batch_repo=SqlAlchemyImportBatchRepository(session),
+        event_bus=event_bus,
+    )
