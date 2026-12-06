@@ -1,0 +1,43 @@
+# Environment
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Node / Web
+node_modules/
+apps/web/dist/
+apps/web/.vite/
+*.local
+
+# ML artifacts & local data
+ml/artifacts/*.joblib
+ml/artifacts/*.pkl
+ml/artifacts/*.pt
+ml/artifacts/*.onnx
+ml/data/raw/
+ml/data/processed/
+ml/data/own_eval/my_transactions.csv
+ml/reports/own_eval_errors.csv
+
+# Editors / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
