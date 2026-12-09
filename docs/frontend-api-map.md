@@ -33,6 +33,8 @@ a client guess.
 | StatCard "Spent this month" | `GET /analytics/summary` ×2, `GET /analytics/monthly-trend?months=6` | `useAnalyticsSummary`, `useMonthlyTrend` | Delta compares month-to-date with the same days of last month; no delta when last month is zero |
 | StatCard "Income this month" | same as above | same | |
 | StatCard "Savings rate" | `GET /analytics/summary` | `useAnalyticsSummary` | Hidden ("No income recorded this month yet") when income is 0 |
+| ForecastRibbon | `GET /ml/forecast?horizon=30`, `GET /analytics/daily` (last 30 local days) | `useForecast`, `useDailyTotals` | The headline is the API's `total_p10_minor`–`total_p90_minor` (not a sum of daily bounds), plus `total_p50_minor` as the central estimate. "Limited data" chip from `low_data_confidence` with `history_days`. Actuals are optional context: the ribbon renders without them. |
+| BudgetTides | `GET /budgets?month=yyyy-MM`, `GET /ml/budget-risk?month=yyyy-MM` | `useBudgets`, `useBudgetRisk` | Ledger first: spent past the limit is "Over budget" whatever the model says. The range reads "Likely ₹a–₹b by month end", or "Likely about ₹a" when it collapses; "(limited data)" from the item's `low_data_confidence`. |
 | Recent activity (TransactionRow ×8) | `GET /transactions?limit=8`, `GET /categories`, `GET /wallets` | `useTransactions`, `useCategories`, `useWallets` | Category state from the row's `prediction` (band contract below) |
 | Review Stack | `GET /ml/review-queue?limit=20`, `GET /categories`; answers via `POST /ml/feedback`, undo via `POST /ml/feedback/{id}/undo` | `useReviewQueue`, `useCategories`, `useFeedbackActions` | See "Category feedback" below; E opens the WhyDrawer |
 | Wallets (WalletCard ×3) | `GET /wallets` | `useWallets` | Card opens `/transactions?wallet=<id>` |
@@ -68,6 +70,13 @@ a client guess.
 | Confirm (Y, or the row's ✓) / Change (N, or the WhyDrawer picker) | `POST /ml/feedback` `{transaction_id, prediction_id, category_id}` | Optimistic: the transactions and review-queue caches are patched first and rolled back on error. One request in flight per transaction, so a double press sends one POST. The server also dedupes: a repeat of the latest active answer returns `200` with `created: false` instead of a new row. |
 | Undo (toast "Undo (Z)", or Z while the toast is open) | `POST /ml/feedback/{feedback_id}/undo` | **New in Stage 4C.** Restores the transaction's category and review flag, plus the merchant override and "seen merchant" state when no later answer depends on them, and excludes the answer from retraining. Undo is idempotent and works on the latest answer per transaction only; an older one returns `409 FEEDBACK_SUPERSEDED`, and another user's id returns `404`. |
 | After either | — | Invalidates `transactions`, `ml` (review queue, predictions), `budgets` and `analytics`, so the new category and its totals show everywhere. The toast is the screen-reader announcement (sonner's live region). |
+
+## Budgets (`/budgets`) — `pages/BudgetsPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| BudgetTides (this month) | `GET /budgets?month`, `GET /ml/budget-risk?month` | `useBudgets`, `useBudgetRisk` | As on the dashboard |
+| New budget form | `POST /budgets` `{category_id, month, amount_minor, rollover_enabled: false}` | `useCreateBudget` | `amount_minor` from `parseMoney`; categories that already have a budget this month are left out. Invalidates `budgets` and `ml`. |
 
 ## Insights (`/insights`) — `pages/InsightsPage.tsx`
 
@@ -114,5 +123,6 @@ a client guess.
 | No net-worth history endpoint | The net-worth StatCard has no sparkline. |
 | No `needs_review` filter on `GET /transactions` | The review backlog is reached through `/ml/review-queue` (Review Stack), not as a list filter. |
 | `POST /insights/{id}/feedback` is not idempotent: a repeat writes another feedback row, and "not useful"/"dismiss" lower the anomaly weight again | The client sends one request per insight at a time and hides the buttons once answered. A server-side guard like the one on `/ml/feedback` is a follow-up. |
+| **Bug:** creating, updating or deleting a budget does not invalidate the cached `/ml/budget-risk` result. The forecast cache (`ml:budget_risk:{user}:{month}`, TTL 1 h) is cleared only on transaction events. | A new budget shows no likely range for up to an hour (`items: []`, `cached: true`). The client refetches correctly, but the server returns the stale cache. Fix: the budget service should call `ForecastService.invalidate_user_cache` (not changed in Phase 9 without approval). |
 | No undo for insight feedback or recurring decisions | No Undo in those toasts; only category feedback has one. |
 | `monthly-trend` buckets by UTC month | Month edges can differ from the daily view for late-night transactions (deferred since Stage 0). |

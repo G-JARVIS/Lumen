@@ -82,7 +82,7 @@ export function Modal({
   children,
   footer,
   className,
-  role,
+  role = 'dialog',
   onOpenAutoFocus,
 }: OverlayProps) {
   return (

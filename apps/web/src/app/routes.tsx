@@ -57,7 +57,7 @@ export const routes: RouteObject[] = [
                     path: '/transactions',
                     lazy: page(() => import('../pages/TransactionsPage'), 'default'),
                   },
-                  { path: '/budgets', lazy: page(() => import('../pages/pages'), 'BudgetsPage') },
+                  { path: '/budgets', lazy: page(() => import('../pages/BudgetsPage'), 'default') },
                   { path: '/goals', lazy: page(() => import('../pages/GoalsPage'), 'default') },
                   {
                     path: '/recurring',

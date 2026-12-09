@@ -35,6 +35,13 @@ const STATUS = {
 const pct = (v: number, max: number) => `${Math.min(Math.max((v / max) * 100, 0), 100)}%`;
 const rupees = (m: number) => formatMoney(m, { paise: 'never' });
 
+/** The month-end projection as a range; a collapsed range reads "about X", never a certainty. */
+export function likelyRange(r: Risk): string {
+  const lo = rupees(r.projected_p10_minor);
+  const hi = rupees(r.projected_p90_minor);
+  return lo === hi ? `Likely about ${lo}` : `Likely ${lo}–${hi}`;
+}
+
 function Tide({ budget: b, risk: r }: { budget: Budget; risk?: Risk }) {
   const status = tideStatus(b, r);
   const s = STATUS[status];
@@ -98,7 +105,7 @@ function Tide({ budget: b, risk: r }: { budget: Budget; risk?: Risk }) {
             content={`Model estimate from ${r.remaining_days} days left in the month${r.low_data_confidence ? ', with limited history' : ''}.`}
           >
             <span tabIndex={0} className="text-ai">
-              Likely {rupees(r.projected_p10_minor)}–{rupees(r.projected_p90_minor)} by month end
+              {likelyRange(r)} by month end
               {r.low_data_confidence ? ' (limited data)' : ''}
             </span>
           </Hint>

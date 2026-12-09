@@ -1,4 +1,4 @@
-import { format } from 'date-fns';
+import { format, subDays } from 'date-fns';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 
@@ -10,6 +10,8 @@ import { EmptyState } from '../components/layout/states';
 import { Button } from '../components/ui/button';
 import { InlineError, LoadState, Panel, fromQuery } from '../components/ui/panel';
 import { BentoCell, BentoGrid } from '../components/widgets/Bento';
+import { BudgetTides } from '../components/widgets/BudgetTides';
+import { ForecastRibbon } from '../components/widgets/ForecastRibbon';
 import { InsightStories } from '../components/widgets/Insights';
 import {
   StatCard,
@@ -21,10 +23,14 @@ import {
 import { TransactionRow, TransactionRowSkeleton } from '../components/widgets/TransactionRow';
 import { WalletCard, WalletCardSkeleton } from '../components/widgets/WalletCard';
 import { useSession } from '../lib/api/session';
-import { monthToDate, sameDaysLastMonth, toInstantRange } from '../lib/dates';
+import { monthToDate, sameDaysLastMonth, toDayRange, toInstantRange } from '../lib/dates';
 import {
   useAnalyticsSummary,
+  useBudgetRisk,
+  useBudgets,
   useCategories,
+  useDailyTotals,
+  useForecast,
   useInsights,
   useMonthlyTrend,
   useTransactions,
@@ -251,6 +257,20 @@ function RecentTransactions() {
   );
 }
 
+function Forecast({ today }: { today: Date }) {
+  const forecast = useForecast(30);
+  // Actuals are context for the ribbon, so it renders without them while they load or if they fail.
+  const daily = useDailyTotals(toDayRange({ from: subDays(today, 29), to: today }));
+  return <ForecastRibbon {...fromQuery(forecast)} actuals={daily.data} />;
+}
+
+function Budgets() {
+  const month = format(new Date(), 'yyyy-MM');
+  const budgets = useBudgets(month);
+  const risk = useBudgetRisk(month);
+  return <BudgetTides {...fromQuery(budgets)} risks={risk.data?.items} />;
+}
+
 function InsightsStrip() {
   const insights = useInsights({ status: 'open', limit: 12 });
   const { onFeedback, pending } = useInsightActions();
@@ -281,17 +301,23 @@ export default function DashboardPage() {
       />
       <BentoGrid>
         <Kpis today={today} />
+        <BentoCell lg={8}>
+          <Forecast today={today} />
+        </BentoCell>
+        <BentoCell lg={4}>
+          <Budgets />
+        </BentoCell>
         <BentoCell lg={7}>
           <RecentTransactions />
         </BentoCell>
         <BentoCell lg={5}>
           <ReviewPanel />
         </BentoCell>
-        <BentoCell lg={4}>
-          <WalletsPanel />
-        </BentoCell>
         <BentoCell lg={8}>
           <InsightsStrip />
+        </BentoCell>
+        <BentoCell lg={4}>
+          <WalletsPanel />
         </BentoCell>
       </BentoGrid>
     </>

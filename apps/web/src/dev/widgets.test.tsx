@@ -13,7 +13,8 @@ import { BAND_LABEL, asBand, parseFeature } from '../components/ai/band';
 import { ConfidenceChip } from '../components/ai/ConfidenceChip';
 import { TooltipProvider } from '../components/ui/overlays';
 import { LoadState, Panel } from '../components/ui/panel';
-import { BudgetTides, tideStatus } from '../components/widgets/BudgetTides';
+import { Modal } from '../components/ui/sheet';
+import { BudgetTides, likelyRange, tideStatus } from '../components/widgets/BudgetTides';
 import { toSlices } from '../components/widgets/CategoryDonut';
 import { monthsToReach, requiredMonthly, whatIf } from '../components/widgets/GoalRing';
 import { describeSpendDay, HeatCalendar, spendLevels } from '../components/widgets/HeatCalendar';
@@ -213,6 +214,25 @@ describe('integer money maths', () => {
     expect(tideStatus(transport, risk(2))).toBe('near');
     expect(tideStatus(shopping, risk(3))).toBe('over');
     expect(tideStatus(food)).toBe('on-track'); // 69% used, no forecast: the ledger alone says on track
+  });
+
+  it('phrases the month-end projection as a range, or "about" when it collapses', () => {
+    const r = fx.budgetRisks[0];
+    expect(likelyRange(r)).toMatch(/^Likely ₹[\d,]+–₹[\d,]+$/);
+    expect(
+      likelyRange({ ...r, projected_p10_minor: 0, projected_p50_minor: 0, projected_p90_minor: 0 }),
+    ).toBe('Likely about ₹0');
+  });
+});
+
+describe('Modal', () => {
+  it('is exposed as a named dialog when no role is passed', () => {
+    render(
+      <Modal open onOpenChange={() => {}} title="New budget">
+        <p>body</p>
+      </Modal>,
+    );
+    expect(screen.getByRole('dialog', { name: 'New budget' })).toBeInTheDocument();
   });
 });
 
