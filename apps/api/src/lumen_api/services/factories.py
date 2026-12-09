@@ -34,6 +34,7 @@ from lumen_api.services.event_bus import InProcessEventBus
 from lumen_api.services.forecast_service import (
     ForecastCache,
     ForecastService,
+    InMemoryForecastCache,
     RedisWithFallbackForecastCache,
 )
 from lumen_api.services.goal_service import GoalService
@@ -57,12 +58,23 @@ def clear_categorizer_cache() -> None:
     _BUNDLE_CACHE.clear()
 
 
-def _get_forecast_cache(redis_url: str) -> ForecastCache:
-    cached = _FORECAST_CACHE.get(redis_url)
+def _get_forecast_cache(settings: Settings) -> ForecastCache:
+    """Process-wide forecast cache: in-memory by default, Redis when CACHE_BACKEND=redis."""
+    key = settings.redis_url if settings.cache_backend == "redis" else "memory"
+    cached = _FORECAST_CACHE.get(key)
     if cached is not None:
         return cached
-    cache = RedisWithFallbackForecastCache(redis_url)
-    _FORECAST_CACHE[redis_url] = cache
+    cache: ForecastCache
+    if settings.cache_backend == "redis":
+        cache = RedisWithFallbackForecastCache(
+            settings.redis_url,
+            connect_timeout_seconds=settings.redis_connect_timeout_seconds,
+            socket_timeout_seconds=settings.redis_socket_timeout_seconds,
+            retry_after_seconds=settings.redis_retry_after_seconds,
+        )
+    else:
+        cache = InMemoryForecastCache()
+    _FORECAST_CACHE[key] = cache
     return cache
 
 
@@ -78,7 +90,7 @@ def build_forecast_service(
         analytics_repo=SqlAlchemyAnalyticsRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
         budget_service=build_budget_service(session),
-        cache=cache or _get_forecast_cache(cfg.redis_url),
+        cache=cache or _get_forecast_cache(cfg),
     )
 
 

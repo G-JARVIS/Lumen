@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
+import time
 from dataclasses import asdict, dataclass
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -79,36 +80,68 @@ class InMemoryForecastCache:
 
 
 class RedisWithFallbackForecastCache:
-    """Redis-backed forecast cache with graceful in-memory fallback."""
+    """Redis-backed forecast cache with graceful in-memory fallback.
 
-    def __init__(self, redis_url: str) -> None:
-        self._redis: Redis = Redis.from_url(redis_url, decode_responses=True)
+    Uses short connect/socket timeouts and, after a failure, skips Redis for
+    ``retry_after_seconds`` so an unreachable Redis costs one timeout, not one per call.
+    """
+
+    def __init__(
+        self,
+        redis_url: str,
+        *,
+        connect_timeout_seconds: float = 0.25,
+        socket_timeout_seconds: float = 0.5,
+        retry_after_seconds: float = 30.0,
+    ) -> None:
+        self._redis: Redis = Redis.from_url(
+            redis_url,
+            decode_responses=True,
+            socket_connect_timeout=connect_timeout_seconds,
+            socket_timeout=socket_timeout_seconds,
+        )
         self._fallback = InMemoryForecastCache()
+        self._retry_after = retry_after_seconds
+        self._down_until = 0.0
+
+    def _redis_available(self) -> bool:
+        return time.monotonic() >= self._down_until
+
+    def _mark_down(self, exc: Exception) -> None:
+        self._down_until = time.monotonic() + self._retry_after
+        logger.warning("Redis forecast cache unavailable (%s); using in-memory fallback.", exc)
 
     async def get_json(self, key: str) -> dict[str, Any] | None:
-        try:
-            raw = await self._redis.get(key)
-            if raw is None:
-                return None
-            loaded: dict[str, Any] = json.loads(raw)
-            return loaded
-        except Exception:
-            return await self._fallback.get_json(key)
+        if self._redis_available():
+            try:
+                raw = await self._redis.get(key)
+                if raw is None:
+                    return None
+                loaded: dict[str, Any] = json.loads(raw)
+                return loaded
+            except Exception as exc:
+                self._mark_down(exc)
+        return await self._fallback.get_json(key)
 
     async def set_json(self, key: str, value: dict[str, Any], ttl_seconds: int) -> None:
-        payload = json.dumps(value)
-        try:
-            await self._redis.set(key, payload, ex=ttl_seconds)
-        except Exception:
-            await self._fallback.set_json(key, value, ttl_seconds)
+        if self._redis_available():
+            try:
+                await self._redis.set(key, json.dumps(value), ex=ttl_seconds)
+                return
+            except Exception as exc:
+                self._mark_down(exc)
+        await self._fallback.set_json(key, value, ttl_seconds)
 
     async def invalidate_prefix(self, prefix: str) -> None:
-        try:
-            keys = [k async for k in self._redis.scan_iter(match=f"{prefix}*")]
-            if keys:
-                await self._redis.delete(*keys)
-        except Exception:
-            await self._fallback.invalidate_prefix(prefix)
+        # Always clear the fallback too: entries may have been written there while Redis was down.
+        await self._fallback.invalidate_prefix(prefix)
+        if self._redis_available():
+            try:
+                keys = [k async for k in self._redis.scan_iter(match=f"{prefix}*")]
+                if keys:
+                    await self._redis.delete(*keys)
+            except Exception as exc:
+                self._mark_down(exc)
 
 
 @dataclass(slots=True)

@@ -40,6 +40,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CACHE_BACKEND: ${CACHE_BACKEND:-redis}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173"]}
       PYTHONPATH: /app/src:/app
       ML_CELERY_ENABLED: ${ML_CELERY_ENABLED:-true}
@@ -74,6 +75,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      CACHE_BACKEND: ${CACHE_BACKEND:-redis}
       PYTHONPATH: /app/src:/app
       ML_CELERY_ENABLED: ${ML_CELERY_ENABLED:-true}
     volumes:

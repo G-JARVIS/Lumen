@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -18,6 +19,13 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen"
     redis_url: str = "redis://redis:6379/0"
+    # Shared cache / rate-limit backend. "memory" (default) is hermetic and per-process;
+    # deployments with separate api + worker processes (docker-compose) set CACHE_BACKEND=redis.
+    cache_backend: Literal["memory", "redis"] = "memory"
+    redis_connect_timeout_seconds: float = 0.25
+    redis_socket_timeout_seconds: float = 0.5
+    # After a Redis failure, use the in-memory fallback for this long before retrying Redis.
+    redis_retry_after_seconds: float = 30.0
 
     api_host: str = "0.0.0.0"
     api_port: int = 8000
