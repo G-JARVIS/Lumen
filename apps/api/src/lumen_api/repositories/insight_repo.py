@@ -1,4 +1,4 @@
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -10,6 +10,7 @@ from lumen_api.repositories.models import (
     InsightFeedbackModel,
     InsightModel,
     RecurringCandidateModel,
+    TransactionModel,
     UserAnomalyPreferenceModel,
 )
 
@@ -79,13 +80,18 @@ class SqlAlchemyInsightRepository:
         cnt = int((await self._session.execute(stmt)).scalar_one())
         return cnt > 0
 
-    async def count_for_user_day(self, user_id: UUID, day: date) -> int:
-        day_start = datetime.combine(day, time.min, tzinfo=UTC)
-        day_end = day_start + timedelta(days=1)
-        stmt = select(func.count(InsightModel.id)).where(
-            InsightModel.user_id == user_id,
-            InsightModel.created_at >= day_start,
-            InsightModel.created_at < day_end,
+    async def count_for_user_txn_window(
+        self, user_id: UUID, start_utc: datetime, end_utc: datetime
+    ) -> int:
+        stmt = (
+            select(func.count(InsightModel.id))
+            .join(TransactionModel, TransactionModel.id == InsightModel.txn_id)
+            .where(
+                InsightModel.user_id == user_id,
+                TransactionModel.user_id == user_id,
+                TransactionModel.occurred_at >= start_utc,
+                TransactionModel.occurred_at < end_utc,
+            )
         )
         return int((await self._session.execute(stmt)).scalar_one())
 

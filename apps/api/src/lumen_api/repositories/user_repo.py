@@ -17,6 +17,7 @@ def _to_user(model: UserModel) -> User:
         is_active=model.is_active,
         created_at=model.created_at,
         updated_at=model.updated_at,
+        timezone=model.timezone,
     )
 
 

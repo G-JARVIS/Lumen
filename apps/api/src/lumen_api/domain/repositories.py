@@ -474,7 +474,11 @@ class InsightRepository(Protocol):
 
     async def exists_for_txn_type(self, user_id: UUID, txn_id: UUID, insight_type: str) -> bool: ...
 
-    async def count_for_user_day(self, user_id: UUID, day: date) -> int: ...
+    async def count_for_user_txn_window(
+        self, user_id: UUID, start_utc: datetime, end_utc: datetime
+    ) -> int:
+        """Count a user's insights whose transaction occurred in [start_utc, end_utc)."""
+        ...
 
     async def create_for_user(
         self,

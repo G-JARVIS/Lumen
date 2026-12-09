@@ -212,6 +212,7 @@ def build_insight_service(
         recurring_repo=SqlAlchemyRecurringRepository(session),
         transaction_repo=SqlAlchemyTransactionRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
+        user_repo=SqlAlchemyUserRepository(session),
         async_dispatcher=dispatcher,
     )
 

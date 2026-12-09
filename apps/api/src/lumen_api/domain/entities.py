@@ -3,6 +3,9 @@ from datetime import date, datetime
 from enum import StrEnum
 from uuid import UUID
 
+#: IANA timezone used for per-day rules (e.g. daily alert cap) when a user has none set.
+DEFAULT_USER_TIMEZONE = "Asia/Kolkata"
+
 
 class WalletType(StrEnum):
     CASH = "cash"
@@ -72,6 +75,7 @@ class User:
     is_active: bool
     created_at: datetime
     updated_at: datetime
+    timezone: str = DEFAULT_USER_TIMEZONE
 
 
 @dataclass(slots=True)

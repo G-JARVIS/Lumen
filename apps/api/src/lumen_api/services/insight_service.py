@@ -3,11 +3,13 @@ from __future__ import annotations
 import logging
 import sys
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from lumen_api.domain.entities import (
+    DEFAULT_USER_TIMEZONE,
     Insight,
     InsightFeedback,
     RecurringCandidateEntity,
@@ -21,6 +23,7 @@ from lumen_api.domain.repositories import (
     InsightRepository,
     RecurringRepository,
     TransactionRepository,
+    UserRepository,
 )
 
 
@@ -89,6 +92,27 @@ class _DisabledIfDetector:
         )
 
 
+def _resolve_timezone(name: str | None) -> tzinfo:
+    try:
+        return ZoneInfo(name or DEFAULT_USER_TIMEZONE)
+    except (ZoneInfoNotFoundError, ValueError):
+        logger.warning("Unknown timezone %r; using %s.", name, DEFAULT_USER_TIMEZONE)
+        return ZoneInfo(DEFAULT_USER_TIMEZONE)
+
+
+def event_day_window_utc(occurred_at: datetime, tz: tzinfo) -> tuple[datetime, datetime]:
+    """Return the UTC [start, end) bounds of occurred_at's calendar day in ``tz``.
+
+    Naive datetimes (e.g. read back from SQLite) are treated as UTC. Bounds are computed from
+    local midnights, so DST days of 23/25 hours are handled.
+    """
+    aware = occurred_at if occurred_at.tzinfo is not None else occurred_at.replace(tzinfo=UTC)
+    local_day = aware.astimezone(tz).date()
+    start = datetime.combine(local_day, time.min, tzinfo=tz)
+    end = datetime.combine(local_day + timedelta(days=1), time.min, tzinfo=tz)
+    return start.astimezone(UTC), end.astimezone(UTC)
+
+
 class InsightService:
     """Application service for anomaly insights and recurring payment detection."""
 
@@ -99,6 +123,7 @@ class InsightService:
         recurring_repo: RecurringRepository,
         transaction_repo: TransactionRepository,
         category_repo: CategoryRepository,
+        user_repo: UserRepository,
         anomaly_thresholds: AnomalyThresholds | None = None,
         recurring_thresholds: RecurringThresholds | None = None,
         async_dispatcher: Callable[[UUID, UUID], None] | None = None,
@@ -107,6 +132,7 @@ class InsightService:
         self._recurring = recurring_repo
         self._transactions = transaction_repo
         self._categories = category_repo
+        self._users = user_repo
         self._anom_cfg = anomaly_thresholds or load_anomaly_thresholds()
         self._rec_cfg = recurring_thresholds or load_recurring_thresholds()
         self._async_dispatcher = async_dispatcher
@@ -119,6 +145,10 @@ class InsightService:
             thresholds=self._anom_cfg,
         )
         self._rec_detector = RecurringDetector(thresholds=self._rec_cfg)
+
+    async def _user_timezone(self, user_id: UUID) -> tzinfo:
+        user = await self._users.get_by_id(user_id)
+        return _resolve_timezone(user.timezone if user is not None else None)
 
     async def _load_user_history(
         self, user_id: UUID, *, limit: int = 500
@@ -278,11 +308,17 @@ class InsightService:
         if await self._insights.exists_for_txn_type(user_id, transaction_id, insight_type):
             return None
 
-        # Enforce per-user daily alert cap
-        today_utc = datetime.now(UTC).date()
-        day_count = await self._insights.count_for_user_day(user_id, today_utc)
+        # Enforce per-user daily alert cap on the transaction's calendar day in the user's
+        # timezone (not wall-clock time), so backdated imports are capped per event day.
+        tz = await self._user_timezone(user_id)
+        start_utc, end_utc = event_day_window_utc(target_atxn.occurred_at, tz)
+        day_count = await self._insights.count_for_user_txn_window(user_id, start_utc, end_utc)
         if day_count >= self._anom_cfg.daily_alert_cap_per_user:
-            logger.info("Daily alert cap reached for user=%s; suppressing insight.", user_id)
+            logger.info(
+                "Daily alert cap reached for user=%s on %s; suppressing insight.",
+                user_id,
+                start_utc.astimezone(tz).date(),
+            )
             return None
 
         payload: dict[str, object] = {
