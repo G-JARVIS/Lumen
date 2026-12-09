@@ -9,6 +9,7 @@ import pandas as pd
 
 from ml.data.schema import CategoryMapper
 from ml.features.text import normalize_text
+from ml.output_guard import OutputGuard, add_output_args, ensure_utf8_stdout
 
 DEFAULT_RAW_DIR = Path(__file__).resolve().parent / "raw"
 DEFAULT_REPORT_PATH = Path(__file__).resolve().parent.parent / "reports" / "data_quality.md"
@@ -175,8 +176,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_RAW_DIR)
     parser.add_argument("--output", type=Path, default=DEFAULT_REPORT_PATH)
     parser.add_argument("--seed", type=int, default=42)
+    add_output_args(parser)
     args = parser.parse_args(argv)
-    generate_quality_report(raw_dir=args.raw_dir, report_path=args.output, seed=args.seed)
+    ensure_utf8_stdout()
+    guard = OutputGuard.from_args("data_quality", args)
+    generate_quality_report(
+        raw_dir=args.raw_dir, report_path=guard.path(args.output), seed=args.seed
+    )
+    guard.finalize()
     return 0
 
 

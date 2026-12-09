@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import platform
 import time
+from pathlib import Path
 from typing import Any
 
 import mlflow
 import numpy as np
 import pandas as pd
 import yaml
-
 from ml.features.text import normalize_text
 from ml.models.categorizer.embedding_model import EmbeddingCategorizer
-from ml.models.categorizer.evaluation import evaluate_predictions, confidence_band_shares
+from ml.models.categorizer.evaluation import confidence_band_shares, evaluate_predictions
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.output_guard import standard_guard
 
 
 def _load_config(path: Path) -> dict[str, Any]:
@@ -88,7 +88,8 @@ def _measure_batch_latency(model: Any, texts: list[str]) -> tuple[float, float]:
     return b1_ms, b64_ms
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("categorizer_ab_comparison", argv, __doc__ or "")
     t_pipeline = time.perf_counter()
     cfg = _load_config(Path("ml/models/categorizer/config.yaml"))
 
@@ -166,9 +167,8 @@ def main() -> None:
     india_mask = test_df["is_india_like"].astype(bool).to_numpy()
     sim_mask = (test_df["source_dataset"].astype(str) == "lumen_simulator").to_numpy()
 
-    mlflow.set_tracking_uri(cfg["mlflow"]["tracking_uri"])
-    mlflow.set_experiment(cfg["mlflow"]["experiment_name"])
-    model_dir = Path(cfg["outputs"]["model_dir"])
+    guard.setup_mlflow(cfg["mlflow"]["experiment_name"])
+    model_dir = guard.scratch_dir(cfg["outputs"]["model_dir"])
     hw = f"CPU ({platform.processor() or platform.machine()})"
 
     specs = [
@@ -329,10 +329,11 @@ def main() -> None:
             md.append(f"| {rc['thr']:.2f} | {rc['cov']:.1f}% | {rc['acc']:.4f} | {rc['prec_no']:.4f} |")
         md.append("")
 
-    out_path = Path("ml/reports/categorizer_comparison.md")
+    out_path = guard.path("ml/reports/categorizer_comparison.md")
     out_path.write_text("\n".join(md), encoding="utf-8")
     print(f"\n[TOTAL PIPELINE TIME] {time.perf_counter() - t_pipeline:.2f}s")
     print(f"Saved A vs B vs B+ comparison to {out_path}")
+    guard.finalize()
 
 
 if __name__ == "__main__":

@@ -2,23 +2,21 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from pathlib import Path
 import subprocess
 import time
-from typing import Any
+from pathlib import Path
 
 import mlflow
 import numpy as np
 import pandas as pd
-from sklearn.metrics import classification_report, confusion_matrix, f1_score
-
 from ml.features.text import normalize_text
 from ml.models.categorizer.evaluation import (
     compute_ece,
     save_reliability_curve_plot,
 )
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.output_guard import standard_guard
+from sklearn.metrics import classification_report, confusion_matrix, f1_score
 
 
 def cluster_bootstrap_ci(
@@ -71,7 +69,8 @@ def risk_coverage_table(
     return rows
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("categorizer_finalize_model_a", argv, __doc__ or "")
     train_df = pd.read_parquet("ml/data/processed/train_rebalanced.parquet")
     val_df = pd.read_parquet("ml/data/processed/val_rebalanced.parquet")
     test_df = pd.read_parquet("ml/data/frozen/final_test.parquet")
@@ -91,7 +90,7 @@ def main() -> None:
     model_a = TfidfCategorizer(classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42)
     model_a.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels)
     train_s = time.perf_counter() - t0
-    model_path = Path("ml/artifacts/categorizer/model_a_final.joblib")
+    model_path = guard.path("ml/artifacts/categorizer/model_a_final.joblib")
     model_a.save(model_path)
     print(f"Trained Model A in {train_s:.2f}s -> {model_path}")
 
@@ -248,8 +247,7 @@ def main() -> None:
     except Exception:
         git_commit = "unknown"
 
-    mlflow.set_tracking_uri("sqlite:///ml/mlflow.db")
-    mlflow.set_experiment("lumen-categorizer-phase5")
+    guard.setup_mlflow("lumen-categorizer-phase5")
     with mlflow.start_run(run_name="Model-A-Final-Registered"):
         mlflow.log_params(
             {
@@ -270,6 +268,7 @@ def main() -> None:
             serialization_format="cloudpickle",
         )
     print(f"Registered lumen-categorizer-model-a in MLflow (git={git_commit})")
+    guard.finalize()
 
 
 if __name__ == "__main__":

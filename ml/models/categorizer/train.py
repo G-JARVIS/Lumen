@@ -3,16 +3,15 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 import platform
 import time
+from pathlib import Path
 from typing import Any
 
 import mlflow
 import numpy as np
 import pandas as pd
 import yaml
-
 from ml.models.categorizer.baselines import KeywordOnlyCategorizer, MajorityClassCategorizer
 from ml.models.categorizer.evaluation import (
     compute_ece,
@@ -26,6 +25,7 @@ from ml.models.categorizer.evaluation import (
 from ml.models.categorizer.interface import Categorizer
 from ml.models.categorizer.rules import RulesCategorizer
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.output_guard import OutputGuard, add_output_args, ensure_utf8_stdout
 
 
 def _load_config(path: Path) -> dict[str, Any]:
@@ -162,7 +162,10 @@ def _eval_row(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Train and evaluate Model A + baselines.")
     parser.add_argument("--config", type=Path, default=Path("ml/models/categorizer/config.yaml"))
+    add_output_args(parser)
     args = parser.parse_args()
+    ensure_utf8_stdout()
+    guard = OutputGuard.from_args("categorizer_train", args)
 
     cfg = _load_config(args.config)
     train_df = pd.read_parquet(cfg["data"]["train_path"])
@@ -250,10 +253,9 @@ def main() -> None:
     )
 
     # 2. Model A variants
-    mlflow.set_tracking_uri(cfg["mlflow"]["tracking_uri"])
-    mlflow.set_experiment(cfg["mlflow"]["experiment_name"])
+    guard.setup_mlflow(cfg["mlflow"]["experiment_name"])
 
-    model_dir = Path(cfg["outputs"]["model_dir"])
+    model_dir = guard.scratch_dir(cfg["outputs"]["model_dir"])
     model_dir.mkdir(parents=True, exist_ok=True)
 
     best_val_f1 = -1.0
@@ -426,10 +428,11 @@ def main() -> None:
         ]
     )
 
-    report_path = Path(cfg["outputs"]["report_path"])
+    report_path = guard.path(cfg["outputs"]["report_path"])
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text("\n".join(table_lines), encoding="utf-8")
     print(f"Saved comparison report to {report_path}")
+    guard.finalize()
 
 
 if __name__ == "__main__":

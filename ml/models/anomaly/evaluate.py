@@ -1,27 +1,31 @@
 """Time-split + user-split evaluation for anomaly detectors (equal-budget, event-level, frugal)."""
 
+# ruff: noqa: E501  (long Markdown report template lines are intentional)
+
 from __future__ import annotations
 
+import argparse
+import math
 from collections import defaultdict
 from dataclasses import replace
 from datetime import date, timedelta
-import math
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import yaml
 from sklearn.ensemble import IsolationForest
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import average_precision_score, precision_recall_curve
 from sklearn.preprocessing import StandardScaler
-import yaml
 
 from ml.data.simulator import ALL_ANOMALY_TYPES, Persona, generate_transactions
 from ml.features.text import normalize_text
 from ml.models.anomaly.combined import CombinedAnomalyDetector
 from ml.models.anomaly.interface import (
     AnomalyDetector,
+    AnomalyThresholds,
     AnomalyTxn,
     load_anomaly_thresholds,
 )
@@ -29,6 +33,7 @@ from ml.models.anomaly.isolation_forest import IsolationForestDetector, extract_
 from ml.models.anomaly.rules import DuplicateChargeDetector
 from ml.models.anomaly.velocity import VelocityBurstDetector
 from ml.models.anomaly.zscore import RobustZScoreDetector
+from ml.output_guard import OutputGuard, add_output_args, ensure_utf8_stdout
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _THRESHOLDS_PATH = _REPO_ROOT / "ml/config/anomaly_thresholds.yaml"
@@ -132,7 +137,8 @@ def _score_cohort(
             # Keep recent 24h transactions (including bursts) visible for velocity/dup,
             # while excluding injected anomalies from long-term normal baselines.
             recent_anom_window = [
-                x for x in recent_anom_window
+                x
+                for x in recent_anom_window
                 if 0 <= (atxn.occurred_at - x.occurred_at).total_seconds() <= 86400
             ]
             combined_hist = sorted(
@@ -186,7 +192,12 @@ def _group_events(u: dict[str, Any]) -> list[tuple[str, list[int]]]:
         if atype == "burst_small":
             grp = [i]
             j = i + 1
-            while j < n and u["labels"][j] == 1 and u["anom_types"][j] == "burst_small" and u["days"][j] == u["days"][i]:
+            while (
+                j < n
+                and u["labels"][j] == 1
+                and u["anom_types"][j] == "burst_small"
+                and u["days"][j] == u["days"][i]
+            ):
                 grp.append(j)
                 j += 1
             events.append((atype, grp))
@@ -214,7 +225,9 @@ def _summarize_at_threshold(
         all_flags = all_scores >= threshold
 
     prevalence = float(np.mean(all_labels))
-    pr_auc = float(average_precision_score(all_labels, all_scores))
+    pr_auc = (
+        float(average_precision_score(all_labels, all_scores)) if all_labels.any() else float("nan")
+    )
 
     rng = np.random.default_rng(seed)
     boot_aucs: list[float] = []
@@ -225,7 +238,9 @@ def _summarize_at_threshold(
         b_labels = np.concatenate([user_results[i]["labels"] for i in idx])
         if np.sum(b_labels) > 0:
             boot_aucs.append(float(average_precision_score(b_labels, b_scores)))
-    ci_lo, ci_hi = np.quantile(boot_aucs, [0.025, 0.975])
+    ci_lo, ci_hi = (
+        np.quantile(boot_aucs, [0.025, 0.975]) if boot_aucs else (float("nan"), float("nan"))
+    )
 
     prec_at_k_list: list[float] = []
     fp_per_user_month: list[float] = []
@@ -274,6 +289,7 @@ def _summarize_at_threshold(
     total_true_evts = sum(evt_tot.values())
     total_tp_evts = sum(evt_tp.values())
     event_recall = total_tp_evts / max(total_true_evts, 1)
+    evt_ci_lo, evt_ci_hi = _wilson_ci(total_tp_evts, total_true_evts)
 
     per_type_row: dict[str, tuple[float, float, float, int, int]] = {}
     per_type_evt: dict[str, tuple[float, float, float, int, int]] = {}
@@ -297,6 +313,8 @@ def _summarize_at_threshold(
         "precision_at_k": float(np.mean(prec_at_k_list)),
         "row_recall": row_recall,
         "event_recall": event_recall,
+        "event_recall_ci_lo": evt_ci_lo,
+        "event_recall_ci_hi": evt_ci_hi,
         "macro_row_recall": macro_row_recall,
         "macro_evt_recall": macro_evt_recall,
         "flag_rate": float(np.mean(all_flags)),
@@ -343,8 +361,16 @@ def run_creditcard_benchmark() -> tuple[float, list[dict[str, str]]]:
 
     rows = []
     for name, scores, note in [
-        ("Isolation Forest (Unsupervised)", if_scores, "Normal train rows only; PCA V1-V28 + Amount"),
-        ("Logistic Regression (Supervised baseline)", lr_scores, "Supervised reference on PCA features"),
+        (
+            "Isolation Forest (Unsupervised)",
+            if_scores,
+            "Normal train rows only; PCA V1-V28 + Amount",
+        ),
+        (
+            "Logistic Regression (Supervised baseline)",
+            lr_scores,
+            "Supervised reference on PCA features",
+        ),
     ]:
         rows.append(
             {
@@ -376,105 +402,139 @@ class _DisabledIfDetector:
         )
 
 
-def main() -> None:
-    base_cfg = load_anomaly_thresholds()
+def _build_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--retune",
+        action="store_true",
+        help="Re-tune z-score / IF thresholds on validation users and refit the IF model. "
+        "Default: evaluate with the committed thresholds and committed IF artifact.",
+    )
+    parser.add_argument("--train-users-per-persona", type=int, default=10)
+    parser.add_argument("--val-users-per-persona", type=int, default=10)
+    parser.add_argument("--test-users-per-persona", type=int, default=30)
+    parser.add_argument("--bootstrap", type=int, default=300)
+    parser.add_argument("--skip-creditcard", action="store_true")
+    parser.add_argument("--run-name", default="anomaly_eval")
+    add_output_args(parser)
+    return parser.parse_args(argv)
 
-    train_users = _generate_user_cohort(
-        users_per_persona=10, seed_base=10_000, eval_anomaly_types=_TRAIN_ANOMALY_TYPES
-    )
-    val_users = _generate_user_cohort(
-        users_per_persona=10, seed_base=20_000, eval_anomaly_types=ALL_ANOMALY_TYPES
-    )
-    test_users = _generate_user_cohort(
-        users_per_persona=30, seed_base=30_000, eval_anomaly_types=ALL_ANOMALY_TYPES
-    )
 
-    # Fit Isolation Forest ONLY on normal transactions from train users
+def _fit_iforest(
+    cfg: AnomalyThresholds, train_users: list[dict[str, Any]]
+) -> IsolationForestDetector:
+    """Fit Isolation Forest ONLY on normal transactions from train users."""
     normal_feats: list[np.ndarray] = []
     for u in train_users:
         hist: list[AnomalyTxn] = []
         for atxn, is_anom, _ in u["baseline"] + u["eval"]:
             if not is_anom:
                 vec, _, _, _ = extract_features(
-                    atxn, hist, min_category_txns=base_cfg.cold_start_min_category_txns
+                    atxn, hist, min_category_txns=cfg.cold_start_min_category_txns
                 )
                 normal_feats.append(vec)
                 hist.append(atxn)
-    if_det_base = IsolationForestDetector(thresholds=base_cfg).fit(np.vstack(normal_feats))
+    return IsolationForestDetector(thresholds=cfg).fit(np.vstack(normal_feats))
 
-    z_det_base = RobustZScoreDetector(thresholds=base_cfg)
-    dup_det_base = DuplicateChargeDetector(thresholds=base_cfg)
-    vel_det_base = VelocityBurstDetector(thresholds=base_cfg)
 
-    # Tune component thresholds on validation users at 2% equal budget (and check 1% budget)
-    val_z = _score_cohort(z_det_base, val_users)
-    val_if = _score_cohort(if_det_base, val_users)
-    val_vel = _score_cohort(vel_det_base, val_users)
+def _with_thresholds(
+    det: IsolationForestDetector, cfg: AnomalyThresholds
+) -> IsolationForestDetector:
+    """Re-wrap a fitted IF so it flags with ``cfg`` (not the thresholds pickled with it)."""
+    out = IsolationForestDetector(thresholds=cfg)
+    out._forest = det._forest
+    out._feat_mean = det._feat_mean
+    out._feat_std = det._feat_std
+    out._fitted = True
+    return out
 
-    # For zscore, tune raw z threshold at ~1% so union stays <= 2%
-    val_z_raw_max = [
-        {"scores": np.asarray([u["scores"][i] * base_cfg.zscore_threshold * 1.5 for i in range(len(u["scores"]))])}
-        for u in val_z
-    ]
-    tuned_z_thr = round(_tune_quantile_threshold(val_z_raw_max, 0.008), 2)
-    tuned_if_thr = round(_tune_quantile_threshold(val_if, 0.008), 4)
-    tuned_vel_thr = 3.0  # >= 3 txns in 60 min
 
-    tuned_cfg = replace(
-        base_cfg,
-        zscore_threshold=tuned_z_thr,
-        isolation_forest_threshold=tuned_if_thr,
-        velocity_threshold=tuned_vel_thr,
-        combined_threshold=0.50,
+def main(argv: list[str] | None = None) -> dict[str, Any]:
+    ensure_utf8_stdout()
+    args = _build_args(argv)
+    guard = OutputGuard.from_args(args.run_name, args)
+    base_cfg = load_anomaly_thresholds(_THRESHOLDS_PATH)
+
+    train_users = _generate_user_cohort(
+        users_per_persona=args.train_users_per_persona,
+        seed_base=10_000,
+        eval_anomaly_types=_TRAIN_ANOMALY_TYPES,
     )
-    _THRESHOLDS_PATH.write_text(
-        yaml.safe_dump(
+    val_users = _generate_user_cohort(
+        users_per_persona=args.val_users_per_persona,
+        seed_base=20_000,
+        eval_anomaly_types=ALL_ANOMALY_TYPES,
+    )
+    test_users = _generate_user_cohort(
+        users_per_persona=args.test_users_per_persona,
+        seed_base=30_000,
+        eval_anomaly_types=ALL_ANOMALY_TYPES,
+    )
+    n_test_users = len(test_users)
+
+    if args.retune:
+        if_det_base = _fit_iforest(base_cfg, train_users)
+        # Tune component thresholds on validation users only
+        val_z = _score_cohort(RobustZScoreDetector(thresholds=base_cfg), val_users)
+        val_if = _score_cohort(if_det_base, val_users)
+        val_z_raw_max = [
+            {"scores": np.asarray([sc * base_cfg.zscore_threshold * 1.5 for sc in u["scores"]])}
+            for u in val_z
+        ]
+        cfg = replace(
+            base_cfg,
+            zscore_threshold=round(_tune_quantile_threshold(val_z_raw_max, 0.008), 2),
+            isolation_forest_threshold=round(_tune_quantile_threshold(val_if, 0.008), 4),
+            velocity_threshold=3.0,  # >= 3 txns in 60 min
+            combined_threshold=0.50,
+        )
+        # Preserve every committed key (and order); only the tuned values change.
+        committed_doc = yaml.safe_load(_THRESHOLDS_PATH.read_text(encoding="utf-8"))
+        committed_doc.update(
             {
-                "version": tuned_cfg.version,
                 "tuned_on": "validation_users_only",
-                "cold_start_min_category_txns": tuned_cfg.cold_start_min_category_txns,
-                "alert_budget_pct": tuned_cfg.alert_budget_pct,
-                "daily_alert_cap_per_user": tuned_cfg.daily_alert_cap_per_user,
-                "target_fp_per_user_month": tuned_cfg.target_fp_per_user_month,
-                "duplicate_window_minutes": tuned_cfg.duplicate_window_minutes,
-                "zscore_threshold": tuned_cfg.zscore_threshold,
-                "isolation_forest_threshold": tuned_cfg.isolation_forest_threshold,
-                "velocity_threshold": tuned_cfg.velocity_threshold,
-                "combined_threshold": tuned_cfg.combined_threshold,
-            },
-            sort_keys=False,
-        ),
-        encoding="utf-8",
-    )
+                "zscore_threshold": cfg.zscore_threshold,
+                "isolation_forest_threshold": cfg.isolation_forest_threshold,
+                "velocity_threshold": cfg.velocity_threshold,
+                "combined_threshold": cfg.combined_threshold,
+            }
+        )
+        guard.path(_THRESHOLDS_PATH).write_text(
+            yaml.safe_dump(committed_doc, sort_keys=False), encoding="utf-8"
+        )
+        if_det = _with_thresholds(if_det_base, cfg)
+        if_det.save(guard.path(_ARTIFACT_PATH))
+        threshold_source = "re-tuned on validation users (this run, scratch until promoted)"
+    else:
+        cfg = base_cfg
+        if _ARTIFACT_PATH.is_file():
+            if_det = _with_thresholds(IsolationForestDetector.load(_ARTIFACT_PATH), cfg)
+        else:
+            print(f"WARNING: {_ARTIFACT_PATH} missing; fitting IF in memory (not saved).")
+            if_det = _fit_iforest(cfg, train_users)
+        threshold_source = "committed ml/config/anomaly_thresholds.yaml (no re-tuning)"
 
-    if_det_tuned = IsolationForestDetector(thresholds=tuned_cfg)
-    if_det_tuned._forest = if_det_base._forest
-    if_det_tuned._feat_mean = if_det_base._feat_mean
-    if_det_tuned._feat_std = if_det_base._feat_std
-    if_det_tuned._fitted = True
-    if_det_tuned.save(_ARTIFACT_PATH)
-
-    z_det = RobustZScoreDetector(thresholds=tuned_cfg)
-    dup_det = DuplicateChargeDetector(thresholds=tuned_cfg)
-    vel_det = VelocityBurstDetector(thresholds=tuned_cfg)
+    z_det = RobustZScoreDetector(thresholds=cfg)
+    dup_det = DuplicateChargeDetector(thresholds=cfg)
+    vel_det = VelocityBurstDetector(thresholds=cfg)
     comb_full = CombinedAnomalyDetector(
         zscore_detector=z_det,
-        iforest_detector=if_det_tuned,
+        iforest_detector=if_det,
         duplicate_detector=dup_det,
         velocity_detector=vel_det,
-        thresholds=tuned_cfg,
+        thresholds=cfg,
     )
     comb_frugal = CombinedAnomalyDetector(
         zscore_detector=z_det,
         iforest_detector=_DisabledIfDetector(),  # type: ignore[arg-type]
         duplicate_detector=dup_det,
         velocity_detector=vel_det,
-        thresholds=tuned_cfg,
+        thresholds=cfg,
     )
 
     methods: list[tuple[str, AnomalyDetector]] = [
         ("a. Robust Z-Score (Median/MAD)", z_det),
-        ("b. Isolation Forest (Engineered)", if_det_tuned),
+        ("b. Isolation Forest (Engineered)", if_det),
         ("c. Duplicate Charge Rule", dup_det),
         ("d. Velocity Burst Detector", vel_det),
         ("e. Frugal Union (Z + Dup + Vel)", comb_frugal),
@@ -484,20 +544,45 @@ def main() -> None:
     val_scores_map = {name: _score_cohort(det, val_users) for name, det in methods}
     test_scores_map = {name: _score_cohort(det, test_users) for name, det in methods}
 
-    # Equal-budget thresholds on validation users at 1% and 2%
+    # Equal-budget thresholds (per-method score quantiles) on validation users at 1% and 2%;
+    # these are comparison thresholds only and never written to config.
     eq_1pct: list[tuple[str, dict[str, Any]]] = []
     eq_2pct: list[tuple[str, dict[str, Any]]] = []
     tuned_union_res: list[tuple[str, dict[str, Any]]] = []
-
+    summ = {"n_bootstrap": args.bootstrap, "daily_cap": cfg.daily_alert_cap_per_user}
     for name, _ in methods:
         thr_1 = _tune_quantile_threshold(val_scores_map[name], 0.01)
         thr_2 = _tune_quantile_threshold(val_scores_map[name], 0.02)
-        eq_1pct.append((name, _summarize_at_threshold(test_scores_map[name], threshold=thr_1, budget_pct=0.01)))
-        eq_2pct.append((name, _summarize_at_threshold(test_scores_map[name], threshold=thr_2, budget_pct=0.02)))
-        tuned_union_res.append((name, _summarize_at_threshold(test_scores_map[name], threshold=None, budget_pct=0.02)))
+        eq_1pct.append(
+            (
+                name,
+                _summarize_at_threshold(
+                    test_scores_map[name], threshold=thr_1, budget_pct=0.01, **summ
+                ),
+            )
+        )
+        eq_2pct.append(
+            (
+                name,
+                _summarize_at_threshold(
+                    test_scores_map[name], threshold=thr_2, budget_pct=0.02, **summ
+                ),
+            )
+        )
+        tuned_union_res.append(
+            (
+                name,
+                _summarize_at_threshold(
+                    test_scores_map[name], threshold=None, budget_pct=0.02, **summ
+                ),
+            )
+        )
 
     prevalence = eq_2pct[0][1]["prevalence"]
-    print(f"Held-out Test Prevalence: {prevalence*100:.2f}% (90 users, 30/persona)\n")
+    print(
+        f"Held-out Test Prevalence: {prevalence*100:.2f}% ({n_test_users} users, "
+        f"{args.test_users_per_persona}/persona); thresholds: {threshold_source}\n"
+    )
     print("=== EQUAL-BUDGET 2% COMPARISON (Validation-Tuned Quantile Thresholds) ===")
     for name, s in eq_2pct:
         print(
@@ -548,18 +633,19 @@ def main() -> None:
     for ex in examples:
         print(ex)
 
-    cc_prev, cc_rows = run_creditcard_benchmark()
+    run_cc = not args.skip_creditcard and _CREDITCARD_PATH.is_file()
+    cc_prev, cc_rows = run_creditcard_benchmark() if run_cc else (float("nan"), [])
 
     # Write ml/reports/anomaly_comparison.md
     lines = [
         "# Anomaly Detection Comparison (**Synthetic Only** + Credit-Card Benchmark)",
         "",
-        f"> **Synthetic-Only Notice**: All simulator metrics below are **synthetic only** (`90` held-out test users = `30` per persona across `student`, `salaried`, `freelancer`; `60d` normal baseline + `30d` time-split eval; **anomaly prevalence = {prevalence*100:.2f}%**).",
-        f"> **Thresholds (Validation-Tuned Only)**: `zscore_threshold={tuned_cfg.zscore_threshold}`, `isolation_forest_threshold={tuned_cfg.isolation_forest_threshold}`, `velocity_threshold={tuned_cfg.velocity_threshold}`, `daily_alert_cap_per_user={tuned_cfg.daily_alert_cap_per_user}`.",
+        f"> **Synthetic-Only Notice**: All simulator metrics below are **synthetic only** (`{n_test_users}` held-out test users = `{args.test_users_per_persona}` per persona across `student`, `salaried`, `freelancer`; `60d` normal baseline + `30d` time-split eval; **anomaly prevalence = {prevalence*100:.2f}%**).",
+        f"> **Thresholds**: {threshold_source} — `zscore_threshold={cfg.zscore_threshold}` (tuned on validation users), `isolation_forest_threshold={cfg.isolation_forest_threshold}`, `velocity_threshold={cfg.velocity_threshold}`, `min_merchant_txns={cfg.min_merchant_txns}`, `cold_start_min_category_txns={cfg.cold_start_min_category_txns}`, `daily_alert_cap_per_user={cfg.daily_alert_cap_per_user}`.",
         "> **Precision@k definition**: Top `k` (`1%` or `2%`) of transactions per user-month ranked by anomaly score.",
         "> **Frugal Rule Check**: Compare `e. Frugal Union (Z + Dup + Vel)` vs `f. Full Union (Z + IF + Dup + Vel)` — if `f` is within the 95% user-bootstrap CI of `e`, the simpler frugal subset is preferred.",
         "",
-        "## 1. Equal-Budget Comparison at **2% Flag Rate** (Synthetic Only, Prevalence = {:.2f}%)".format(prevalence * 100),
+        f"## 1. Equal-Budget Comparison at **2% Flag Rate** (Synthetic Only, Prevalence = {prevalence * 100:.2f}%)",
         "",
         "| Method | PR-AUC (95% User-Bootstrap CI) | Flag Rate | P@2% | Row Recall | Event Recall | Macro Event Recall | FP / User / Month |",
         "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -575,7 +661,7 @@ def main() -> None:
     lines.extend(
         [
             "",
-            "## 2. Equal-Budget Comparison at **1% Flag Rate** (Synthetic Only, Prevalence = {:.2f}%)".format(prevalence * 100),
+            f"## 2. Equal-Budget Comparison at **1% Flag Rate** (Synthetic Only, Prevalence = {prevalence * 100:.2f}%)",
             "",
             "| Method | Flag Rate | P@1% | Row Recall | Event Recall | Macro Event Recall | FP / User / Month |",
             "| :--- | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -591,7 +677,18 @@ def main() -> None:
     lines.extend(
         [
             "",
-            "## 3. Event-Level Recall by Anomaly Type with Wilson 95% CIs (Native Union Thresholds)",
+            "## 3. At Production (Committed) Thresholds — Flag Rate, Recall, FP / User / Month",
+            "",
+            "| Method | Flag Rate | Row Recall | Event Recall (Wilson 95% CI) | Macro Event Recall | FP / User / Month |",
+            "| :--- | :---: | :---: | :---: | :---: | :---: |",
+            *[
+                f"| `{name}` | {s['flag_rate']*100:.2f}% | {s['row_recall']*100:.1f}% | "
+                f"{s['event_recall']*100:.1f}% ({s['event_recall_ci_lo']*100:.1f}–{s['event_recall_ci_hi']*100:.1f}%) | "
+                f"{s['macro_evt_recall']*100:.1f}% | {s['fp_per_user_month']:.2f} |"
+                for name, s in tuned_union_res
+            ],
+            "",
+            "## 4. Event-Level Recall by Anomaly Type with Wilson 95% CIs (Production Thresholds)",
             "",
             "| Anomaly Type | Seen in Train? | Events | Z-Score | Isolation Forest | Duplicate Rule | Velocity Burst | Frugal Union | Full Union |",
             "| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
@@ -609,11 +706,11 @@ def main() -> None:
     lines.extend(
         [
             "",
-            "## 4. Ten Held-Out Explanation Examples (True Positives & False Positives)",
+            "## 5. Ten Held-Out Explanation Examples (True Positives & False Positives)",
             "",
             *examples,
             "",
-            f"## 5. General Benchmark (`ml/data/raw/creditcard/creditcard.csv`, Time-Split 70/30, Prevalence = {cc_prev*100:.3f}%)",
+            f"## 6. General Benchmark (`ml/data/raw/creditcard/creditcard.csv`, Time-Split 70/30, Prevalence = {cc_prev*100:.3f}%)",
             "",
             "| Model | PR-AUC | Recall @ 50% Precision | Recall @ 80% Precision | Notes |",
             "| :--- | :---: | :---: | :---: | :--- |",
@@ -624,8 +721,20 @@ def main() -> None:
             f"| `{r['model']}` | {r['pr_auc']} | {r['rec_50']} | {r['rec_80']} | {r['notes']} |"
         )
 
-    _REPORT_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"\nWrote {_REPORT_PATH}")
+    if not run_cc:
+        lines.append("| _skipped (creditcard.csv not present or --skip-creditcard)_ | | | | |")
+    guard.path(_REPORT_PATH).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    promoted = guard.finalize()
+    return {
+        "config": cfg,
+        "eq_2pct": eq_2pct,
+        "eq_1pct": eq_1pct,
+        "native": tuned_union_res,
+        "prevalence": prevalence,
+        "n_test_users": n_test_users,
+        "run_dir": guard.run_dir,
+        "promoted": promoted,
+    }
 
 
 if __name__ == "__main__":

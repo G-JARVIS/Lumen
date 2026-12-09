@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import hashlib
-from pathlib import Path
 import re
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 import mlflow
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, confusion_matrix, f1_score, roc_auc_score
 import yaml
-
 from ml.features.text import normalize_text
 from ml.models.categorizer.embedding_model import EmbeddingCategorizer
 from ml.models.categorizer.prepare_data import (
@@ -22,6 +20,8 @@ from ml.models.categorizer.prepare_data import (
     generate_diverse_simulator,
 )
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.output_guard import standard_guard
+from sklearn.metrics import average_precision_score, confusion_matrix, f1_score, roc_auc_score
 
 _BOILERPLATE = {
     "upi", "pos", "imps", "neft", "rtgs", "ach", "cash", "txn", "transaction",
@@ -80,7 +80,8 @@ def _eval_policy_stats(
     return res
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("categorizer_finalize_v3", argv, __doc__ or "")
     mapping_cfg = yaml.safe_load(Path("ml/config/mapping.yaml").read_text(encoding="utf-8"))
     ambig_list: list[str] = mapping_cfg.get("ambiguous_merchants", [])
     ambig_re = re.compile(r"\b(" + "|".join(re.escape(a) for a in ambig_list) + r")\b", re.IGNORECASE)
@@ -101,7 +102,7 @@ def main() -> None:
     clean_sim = clean_sim[~clean_sim["merchant_norm"].isin(heldout_merchants)].reset_index(drop=True)
     final_test_df = apply_mapping_conventions(pd.concat([non_sim_test, clean_sim], ignore_index=True), mapping_cfg)
 
-    frozen_dir = Path("ml/data/frozen")
+    frozen_dir = guard.scratch_dir("ml/data/frozen")
     final_test_path = frozen_dir / "final_test.parquet"
     final_test_df.to_parquet(final_test_path, index=False)
     sha256 = hashlib.sha256(final_test_path.read_bytes()).hexdigest()
@@ -130,7 +131,7 @@ def main() -> None:
     t0 = time.perf_counter()
     model_a = TfidfCategorizer(classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42)
     model_a.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels)
-    model_path = Path("ml/artifacts/categorizer/model_a_v3.joblib")
+    model_path = guard.path("ml/artifacts/categorizer/model_a_v3.joblib")
     model_a.save(model_path)
     print(f"Trained Model A v3 in {time.perf_counter() - t0:.2f}s -> {model_path}")
 
@@ -218,7 +219,7 @@ def main() -> None:
         "suggest_floor": s_floor,
         "target_auto_precision": 0.98,
     }
-    Path("ml/config/categorizer_thresholds.yaml").write_text(yaml.safe_dump(policy_out, sort_keys=False), encoding="utf-8")
+    guard.path("ml/config/categorizer_thresholds.yaml").write_text(yaml.safe_dump(policy_out, sort_keys=False), encoding="utf-8")
 
     # FINAL ONE-SHOT EVALUATION ON NEW SEALED final_test.parquet
     print("\n=== FINAL ONE-SHOT EVALUATION ON NEW SEALED final_test.parquet ===")
@@ -263,7 +264,7 @@ def main() -> None:
 
     # 5. TRAVEL <-> TRANSPORT CONFUSION AFTER FIX
     cm = confusion_matrix(test_labels, test_yp, labels=["Travel", "Transport"])
-    print(f"\n=== 5. TRAVEL <-> TRANSPORT CONFUSION (Full Test, after redbus=Travel fix) ===")
+    print("\n=== 5. TRAVEL <-> TRANSPORT CONFUSION (Full Test, after redbus=Travel fix) ===")
     print(f"  Travel -> Transport: {int(cm[0, 1])} | Transport -> Travel: {int(cm[1, 0])}")
 
     # 6. REGISTER VERSION 3 IN MLFLOW
@@ -272,13 +273,12 @@ def main() -> None:
     except Exception:
         git_commit = "unknown"
 
-    mlflow.set_tracking_uri("sqlite:///ml/mlflow.db")
-    mlflow.set_experiment("lumen-categorizer-phase5")
+    guard.setup_mlflow("lumen-categorizer-phase5")
     with mlflow.start_run(run_name="Model-A-v3-Final"):
         mlflow.log_params({"version": 3, "require_ab_agreement": use_b, "final_test_sha256": sha256, "git_commit": git_commit})
         mlflow.log_metrics({"val_err_capture_no_b": val_no_b["err_capture_pct"], "val_err_capture_with_b": val_with_b["err_capture_pct"]})
         mlflow.log_artifact(str(model_path))
-        mlflow.log_artifact("ml/config/categorizer_thresholds.yaml")
+        mlflow.log_artifact(str(guard.path("ml/config/categorizer_thresholds.yaml")))
         mlflow.log_artifact("ml/config/mapping.yaml")
         mlflow.sklearn.log_model(
             model_a.calibrated_clf,
@@ -287,6 +287,7 @@ def main() -> None:
             serialization_format="cloudpickle",
         )
     print("Registered lumen-categorizer-model-a version 3 in MLflow.")
+    guard.finalize()
 
 
 if __name__ == "__main__":

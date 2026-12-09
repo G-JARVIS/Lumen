@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import random
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-import random
 
 import numpy as np
 
@@ -12,6 +12,7 @@ from ml.models.anomaly.interface import AnomalyTxn
 from ml.models.anomaly.zscore import RobustZScoreDetector
 from ml.models.recurring.detector import RecurringDetector, should_suppress_amount_anomaly
 from ml.models.recurring.interface import RecurringTxn
+from ml.output_guard import standard_guard
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _REPORT_PATH = _REPO_ROOT / "ml/reports/recurring_evaluation.md"
@@ -89,7 +90,8 @@ def _simulate_recurring_benchmark(seed: int = 42) -> tuple[list[RecurringTxn], d
     return txns, ground_truth
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("recurring_eval", argv, __doc__ or "")
     detector = RecurringDetector()
     all_tp = 0
     all_fp = 0
@@ -156,7 +158,7 @@ def main() -> None:
     print(f"Addition 4 Rent suppression: suppressed={supp_rent}, reason={supp_reason}")
     print(f"Addition 4 Subscription price hike (₹499->₹999): suppressed={supp_hike}, reason={hike_reason}, z_flagged={z_hike.is_flagged}")
 
-    _REPORT_PATH.write_text(
+    guard.path(_REPORT_PATH).write_text(
         "\n".join(
             [
                 "# Recurring Payment Detection Evaluation (**Synthetic Only**)",
@@ -177,7 +179,7 @@ def main() -> None:
         encoding="utf-8",
     )
 
-    _MODEL_CARD_PATH.write_text(
+    guard.path(_MODEL_CARD_PATH).write_text(
         "\n".join(
             [
                 "# Model Card: Lumen Recurring Payment Detector (**Algorithmic, Synthetic Eval Only**)",
@@ -195,6 +197,7 @@ def main() -> None:
         + "\n",
         encoding="utf-8",
     )
+    guard.finalize()
 
 
 if __name__ == "__main__":

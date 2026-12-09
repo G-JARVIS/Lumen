@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from collections import defaultdict
 from datetime import date, timedelta
 from pathlib import Path
-import time
 from typing import Any
 
 import numpy as np
@@ -19,6 +19,7 @@ from ml.models.forecaster.baselines import (
 from ml.models.forecaster.interface import DailySpendPoint, Forecaster
 from ml.models.forecaster.lgbm_model import LightGBMForecaster
 from ml.models.forecaster.sarima_model import SarimaForecaster
+from ml.output_guard import standard_guard
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -129,7 +130,8 @@ def rolling_origin_cv(
     }
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("forecaster_eval", argv, __doc__ or "")
     personas = [
         ("student", 101),
         ("salaried", 202),
@@ -233,13 +235,13 @@ def main() -> None:
         )
 
     report_path = _REPO_ROOT / "ml/reports/forecaster_comparison.md"
-    report_path.write_text("\n".join(report_lines) + "\n", encoding="utf-8")
-    print(f"Wrote {report_path}")
+    guard.path(report_path).write_text("\n".join(report_lines) + "\n", encoding="utf-8")
     for r in overall_rows:
         print(
             f"{r['model']:22s} | sMAPE={r['smape']:6.2f}% | MASE={r['mase']:.4f} | "
             f"Cov={r['coverage']*100:5.1f}% | Lat={r['latency_ms']:5.1f}ms"
         )
+    guard.finalize()
 
 
 if __name__ == "__main__":

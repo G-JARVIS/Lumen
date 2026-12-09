@@ -2,21 +2,21 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 import re
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 import mlflow
 import numpy as np
 import pandas as pd
-from sklearn.metrics import average_precision_score, confusion_matrix, f1_score, roc_auc_score
 import yaml
-
 from ml.features.text import normalize_text
 from ml.models.categorizer.embedding_model import EmbeddingCategorizer
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.output_guard import standard_guard
+from sklearn.metrics import average_precision_score, confusion_matrix, f1_score, roc_auc_score
 
 
 def _pair_confusion(y_true: list[str], y_pred: list[str], c1: str, c2: str) -> tuple[int, int]:
@@ -90,7 +90,8 @@ def _evaluate_policy(
     return out
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("categorizer_close_phase5", argv, __doc__ or "")
     mapping_cfg = yaml.safe_load(Path("ml/config/mapping.yaml").read_text(encoding="utf-8"))
     policy = yaml.safe_load(Path("ml/config/categorizer_thresholds.yaml").read_text(encoding="utf-8"))
     ambig_list: list[str] = mapping_cfg.get("ambiguous_merchants", [])
@@ -115,7 +116,7 @@ def main() -> None:
     model_a = TfidfCategorizer(classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42)
     model_a.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels)
     print(f"Trained harmonised Model A in {time.perf_counter() - t0:.2f}s")
-    model_path = Path("ml/artifacts/categorizer/model_a_v2.joblib")
+    model_path = guard.path("ml/artifacts/categorizer/model_a_v2.joblib")
     model_a.save(model_path)
 
     # Train Model B (MiniLM-L6-v2 + LR) using cached unique normalized embeddings
@@ -222,8 +223,7 @@ def main() -> None:
     except Exception:
         git_commit = "unknown"
 
-    mlflow.set_tracking_uri("sqlite:///ml/mlflow.db")
-    mlflow.set_experiment("lumen-categorizer-phase5")
+    guard.setup_mlflow("lumen-categorizer-phase5")
     with mlflow.start_run(run_name="Model-A-v2-Harmonised"):
         mlflow.log_params({"version": 2, "final_test_sha256": sha_text, "git_commit": git_commit})
         mlflow.log_metrics({"heldout_f1_a": f1_a_ho, "heldout_f1_b": f1_b_ho, "paired_diff_ab": diff})
@@ -237,6 +237,7 @@ def main() -> None:
             serialization_format="cloudpickle",
         )
     print("Registered lumen-categorizer-model-a version 2 in MLflow.")
+    guard.finalize()
 
 
 if __name__ == "__main__":

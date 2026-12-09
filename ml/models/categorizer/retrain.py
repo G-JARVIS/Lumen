@@ -3,21 +3,21 @@
 from __future__ import annotations
 
 import argparse
+import json
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import json
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
-from sklearn.metrics import f1_score
 import yaml
-
 from ml.models.categorizer.prepare_data import apply_mapping_conventions
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.output_guard import OutputGuard, add_output_args, ensure_utf8_stdout
+from sklearn.metrics import f1_score
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _DEFAULT_TRAIN_PATH = _REPO_ROOT / "ml/data/processed/train_rebalanced.parquet"
@@ -198,6 +198,9 @@ def retrain_categorizer(
     version = candidate_version or f"v{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}"
     candidate_artifact_path = output_dir / f"model_a_{version}.joblib"
     if promoted:
+        if candidate_artifact_path.exists():
+            # Never overwrite an existing (possibly committed / registered) model artifact.
+            raise FileExistsError(f"Refusing to overwrite {candidate_artifact_path}")
         candidate.save(candidate_artifact_path)
 
     sealed_report: dict[str, float] | None = None
@@ -285,7 +288,10 @@ def main() -> None:
         default=_DEFAULT_CURRENT_ARTIFACT,
         help="Path to current active model joblib artifact.",
     )
+    add_output_args(parser)
     args = parser.parse_args()
+    ensure_utf8_stdout()
+    guard = OutputGuard.from_args("categorizer_retrain", args)
 
     feedback_records: list[FeedbackRecord] = []
     if args.feedback_csv is not None and args.feedback_csv.is_file():
@@ -309,8 +315,10 @@ def main() -> None:
         feedback_samples=feedback_records,
         min_distinct_users=args.min_distinct_users,
         current_artifact_path=args.current_artifact,
+        output_dir=guard.scratch_dir(_DEFAULT_ARTIFACTS_DIR),
     )
     print(json.dumps(result, indent=2))
+    guard.finalize()
 
 
 if __name__ == "__main__":

@@ -2,18 +2,16 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from datetime import UTC, datetime, timedelta
 import hashlib
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import yaml
-
 from ml.features.text import normalize_text
-
+from ml.output_guard import standard_guard
 
 # 168 distinct Indian merchants (12 per category x 14 categories) with aliases
 SIMULATOR_MERCHANTS: dict[str, list[tuple[str, list[str]]]] = {
@@ -306,7 +304,8 @@ def apply_mapping_conventions(df: pd.DataFrame, mapping_cfg: dict[str, Any]) -> 
     return df
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    guard = standard_guard("categorizer_prepare_data", argv, __doc__ or "")
     mapping_cfg = yaml.safe_load(Path("ml/config/mapping.yaml").read_text(encoding="utf-8"))
     out_dir = Path("ml/data/processed")
 
@@ -358,7 +357,8 @@ def main() -> None:
     heldout_df.to_parquet(out_dir / "test_merchant_heldout.parquet", index=False)
 
     # Sealed clean final_test.parquet (seed=999, 0% noise, 10k simulator + non_sim_test)
-    frozen_dir = Path("ml/data/frozen")
+    # Sealed test set is committed: write to scratch, promote only with --promote
+    frozen_dir = guard.scratch_dir("ml/data/frozen")
     frozen_dir.mkdir(parents=True, exist_ok=True)
     clean_sim = generate_diverse_simulator(n_rows=10_500, seed=999, label_noise_rate=0.0, typo_rate=0.15)
     clean_sim = clean_sim[~clean_sim["merchant_norm"].isin(heldout_merchants)].reset_index(drop=True)
@@ -379,6 +379,7 @@ def main() -> None:
     sim_u = sim_full["description"].astype(str).map(normalize_text).nunique()
     print(f"  simulator unique_norm_texts={sim_u} (target >= 3000)")
     print(f"Updated sealed final_test.sha256={sha256[:16]}...")
+    guard.finalize()
 
 
 if __name__ == "__main__":
