@@ -2,7 +2,7 @@ import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { components } from '../../lib/api/schema';
 import { cn } from '../../lib/cn';
-import { fmtDay, parseDay } from '../../lib/format';
+import { fmtDay, parseDay, titleCase } from '../../lib/format';
 import { formatMoney } from '../../lib/money';
 import { EmptyState } from '../layout/states';
 import { LoadState, Panel, Skeleton, type Loadable } from '../ui/panel';
@@ -32,9 +32,9 @@ export function describeSpendDay(d: DailyTotal): string {
   const day = fmtDay(d.day, 'EEE d MMM');
   if (d.transaction_count === 0) return `${day}: no transactions`;
   const n = `${d.transaction_count} transaction${d.transaction_count === 1 ? '' : 's'}`;
-  return d.expense_minor > 0
-    ? `${day}: ${rupees(d.expense_minor)} spent · ${n}`
-    : `${day}: nothing spent · ${n}`;
+  if (d.expense_minor <= 0) return `${day}: nothing spent · ${n}`;
+  const where = d.top_merchant ? ` · mostly at ${titleCase(d.top_merchant)}` : '';
+  return `${day}: ${rupees(d.expense_minor)} spent${where} · ${n}`;
 }
 
 function Calendar({

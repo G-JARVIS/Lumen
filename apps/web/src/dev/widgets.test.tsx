@@ -16,7 +16,7 @@ import { LoadState, Panel } from '../components/ui/panel';
 import { BudgetTides, tideStatus } from '../components/widgets/BudgetTides';
 import { toSlices } from '../components/widgets/CategoryDonut';
 import { monthsToReach, requiredMonthly, whatIf } from '../components/widgets/GoalRing';
-import { HeatCalendar, spendLevels } from '../components/widgets/HeatCalendar';
+import { describeSpendDay, HeatCalendar, spendLevels } from '../components/widgets/HeatCalendar';
 import { InsightCard, InsightStories } from '../components/widgets/Insights';
 import { topFlows } from '../components/widgets/MoneyRiver';
 import { ReviewStack } from '../components/widgets/ReviewStack';
@@ -128,6 +128,19 @@ describe('HeatCalendar', () => {
   it('ramps by quartiles of spending days and keeps zero days empty', () => {
     const level = spendLevels([0, 100, 200, 300, 400]);
     expect([0, 100, 200, 300, 400].map(level)).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('names the top merchant in the day description, and leaves it out when there is none', () => {
+    const base = { day: '2026-12-08', income_minor: 0, transaction_count: 3 };
+    expect(describeSpendDay({ ...base, expense_minor: 1_250_00, top_merchant: 'indian oil' })).toBe(
+      'Tue 8 Dec: ₹1,250 spent · mostly at Indian Oil · 3 transactions',
+    );
+    expect(describeSpendDay({ ...base, expense_minor: 1_250_00, top_merchant: null })).toBe(
+      'Tue 8 Dec: ₹1,250 spent · 3 transactions',
+    );
+    expect(describeSpendDay({ ...base, expense_minor: 0, top_merchant: null })).toBe(
+      'Tue 8 Dec: nothing spent · 3 transactions',
+    );
   });
 
   it('moves between days with the arrow keys (←/→ a week, ↑/↓ a day)', async () => {
