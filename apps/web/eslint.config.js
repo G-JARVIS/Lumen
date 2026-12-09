@@ -20,5 +20,34 @@ export default tseslint.config(
       ...reactHooks.configs.recommended.rules,
     },
   },
+  // Motion rules (DESIGN_DIRECTION §6): animation libraries are reachable only through
+  // src/motion, so every animation goes through the token-driven, reduced-motion-aware layer.
+  // Showcase fixtures (src/dev/fixtures) may only be imported by /dev pages: app code never
+  // renders sample data.
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['src/motion/**', 'src/dev/**'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            { name: 'motion', message: 'Import animation helpers from src/motion instead.' },
+            { name: 'motion/react', message: 'Import animation helpers from src/motion instead.' },
+            { name: 'framer-motion', message: 'Import animation helpers from src/motion instead.' },
+            {
+              name: '@number-flow/react',
+              message: 'Use AnimatedNumber/AnimatedMoney from src/motion.',
+            },
+          ],
+          patterns: [
+            {
+              regex: '(^|/)dev/fixtures(/|$)',
+              message: 'Fixtures are for /dev pages only; app code must render live API data.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 );
-
