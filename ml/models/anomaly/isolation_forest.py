@@ -208,4 +208,7 @@ class IsolationForestDetector:
 
     @classmethod
     def load(cls, path: Path) -> IsolationForestDetector:
-        return joblib.load(path)
+        obj = joblib.load(path)
+        if not isinstance(obj, cls):
+            raise TypeError(f"{path} does not contain an {cls.__name__} (got {type(obj).__name__})")
+        return obj

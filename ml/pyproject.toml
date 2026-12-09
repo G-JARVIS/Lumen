@@ -59,7 +59,7 @@ warn_unused_ignores = true
 strict = true
 
 [[tool.mypy.overrides]]
-module = ["datasets.*", "huggingface_hub.*", "kaggle.*"]
+module = ["datasets.*", "huggingface_hub.*", "kaggle.*", "sklearn.*", "joblib.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
