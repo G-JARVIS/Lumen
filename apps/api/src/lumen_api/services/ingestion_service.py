@@ -61,9 +61,7 @@ class InMemoryCsvUploadStore:
     def __init__(self) -> None:
         self._items: dict[UUID, StagedCsvUpload] = {}
 
-    def save(
-        self, *, user_id: UUID, filename: str | None, content: str
-    ) -> StagedCsvUpload:
+    def save(self, *, user_id: UUID, filename: str | None, content: str) -> StagedCsvUpload:
         upload = StagedCsvUpload(
             upload_id=uuid4(),
             user_id=user_id,
@@ -257,9 +255,7 @@ class IngestionService:
             if force_single_wallet or not raw.wallet_hint:
                 wallet = fallback_wallet
             else:
-                wallet = wallets_by_type.get(
-                    raw.wallet_hint.strip().lower(), fallback_wallet
-                )
+                wallet = wallets_by_type.get(raw.wallet_hint.strip().lower(), fallback_wallet)
 
             category_id = (
                 categories_by_name.get(raw.category_hint.strip().lower())

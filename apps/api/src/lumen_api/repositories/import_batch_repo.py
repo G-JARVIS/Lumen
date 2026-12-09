@@ -108,9 +108,7 @@ class SqlAlchemyImportBatchRepository:
         model = result.scalar_one_or_none()
         return _to_import_batch(model) if model is not None else None
 
-    async def list_for_user(
-        self, user_id: UUID, *, limit: int = 20
-    ) -> list[ImportBatch]:
+    async def list_for_user(self, user_id: UUID, *, limit: int = 20) -> list[ImportBatch]:
         stmt = (
             select(ImportBatchModel)
             .where(ImportBatchModel.user_id == user_id)

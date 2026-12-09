@@ -657,9 +657,7 @@ class UserAnomalyPreferenceModel(Base):
 class RecurringCandidateModel(Base):
     __tablename__ = "recurring_candidates"
     __table_args__ = (
-        UniqueConstraint(
-            "user_id", "merchant_norm", name="uq_recurring_candidates_user_merchant"
-        ),
+        UniqueConstraint("user_id", "merchant_norm", name="uq_recurring_candidates_user_merchant"),
         CheckConstraint(
             "interval IN ('weekly', 'monthly', 'quarterly', 'yearly')",
             name="ck_recurring_candidates_interval",

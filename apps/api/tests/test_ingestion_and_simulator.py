@@ -63,9 +63,7 @@ async def test_csv_upload_preview_confirm_and_idempotent_reupload(
     expected_date_fmt: str,
     expected_rows: int,
 ) -> None:
-    headers, wallet_id = await _register_and_create_wallet(
-        client, f"csv_{fixture_name}@example.in"
-    )
+    headers, wallet_id = await _register_and_create_wallet(client, f"csv_{fixture_name}@example.in")
     csv_text = (FIXTURES_DIR / fixture_name).read_text(encoding="utf-8")
 
     # 1. Upload via multipart/form-data
@@ -229,9 +227,7 @@ async def test_ingestion_service_emits_transaction_created_events(
         assert all(isinstance(e.transaction_id, UUID) for e in emitted)
 
 
-@pytest.mark.parametrize(
-    "persona", [Persona.STUDENT, Persona.SALARIED, Persona.FREELANCER]
-)
+@pytest.mark.parametrize("persona", [Persona.STUDENT, Persona.SALARIED, Persona.FREELANCER])
 def test_simulator_30_days_volume_determinism_and_realism(persona: Persona) -> None:
     txns_a = generate_transactions(
         persona=persona,

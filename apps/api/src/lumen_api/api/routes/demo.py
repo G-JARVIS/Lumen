@@ -64,9 +64,7 @@ async def simulate_demo_transactions(
 async def stream_demo_transactions(
     current_user: Annotated[User, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
-    persona: Annotated[
-        str, Query(pattern="^(student|salaried|freelancer)$")
-    ] = "salaried",
+    persona: Annotated[str, Query(pattern="^(student|salaried|freelancer)$")] = "salaried",
     days: Annotated[int, Query(ge=1, le=90)] = 7,
     seed: Annotated[int, Query(ge=0, le=2_147_483_647)] = 42,
     interval_seconds: Annotated[float, Query(ge=0.0, le=30.0)] = 2.0,

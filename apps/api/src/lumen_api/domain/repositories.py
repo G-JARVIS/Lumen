@@ -110,9 +110,7 @@ class WalletRepository(Protocol):
 class CategoryRepository(Protocol):
     async def list_for_user(self, user_id: UUID) -> list[Category]: ...
 
-    async def get_accessible(
-        self, user_id: UUID, category_id: UUID
-    ) -> Category | None: ...
+    async def get_accessible(self, user_id: UUID, category_id: UUID) -> Category | None: ...
 
     async def create_for_user(
         self,
@@ -136,9 +134,7 @@ class TransactionRepository(Protocol):
         limit: int = 20,
     ) -> tuple[list[Transaction], bool]: ...
 
-    async def get_for_user(
-        self, user_id: UUID, transaction_id: UUID
-    ) -> Transaction | None: ...
+    async def get_for_user(self, user_id: UUID, transaction_id: UUID) -> Transaction | None: ...
 
     async def create_for_user(
         self,
@@ -176,9 +172,7 @@ class TransactionRepository(Protocol):
 
     async def delete_for_user(self, user_id: UUID, transaction_id: UUID) -> bool: ...
 
-    async def delete_by_transfer_group(
-        self, user_id: UUID, transfer_group_id: UUID
-    ) -> int: ...
+    async def delete_by_transfer_group(self, user_id: UUID, transfer_group_id: UUID) -> int: ...
 
     async def get_by_transfer_group(
         self, user_id: UUID, transfer_group_id: UUID
@@ -270,13 +264,9 @@ class GoalRepository(Protocol):
 
     async def delete_for_user(self, user_id: UUID, goal_id: UUID) -> bool: ...
 
-    async def list_contributions(
-        self, user_id: UUID, goal_id: UUID
-    ) -> list[GoalContribution]: ...
+    async def list_contributions(self, user_id: UUID, goal_id: UUID) -> list[GoalContribution]: ...
 
-    async def get_contribution_totals(
-        self, user_id: UUID
-    ) -> dict[UUID, tuple[int, int]]: ...
+    async def get_contribution_totals(self, user_id: UUID) -> dict[UUID, tuple[int, int]]: ...
 
     async def get_goal_contribution_total(
         self, user_id: UUID, goal_id: UUID
@@ -301,9 +291,7 @@ class GoalRepository(Protocol):
 class NotificationRepository(Protocol):
     async def list_for_user(self, user_id: UUID) -> list[Notification]: ...
 
-    async def exists_by_reference_key(
-        self, user_id: UUID, reference_key: str
-    ) -> bool: ...
+    async def exists_by_reference_key(self, user_id: UUID, reference_key: str) -> bool: ...
 
     async def create_for_user(
         self,
@@ -391,13 +379,9 @@ class ImportBatchRepository(Protocol):
         completed_at: datetime,
     ) -> ImportBatch | None: ...
 
-    async def get_for_user(
-        self, user_id: UUID, batch_id: UUID
-    ) -> ImportBatch | None: ...
+    async def get_for_user(self, user_id: UUID, batch_id: UUID) -> ImportBatch | None: ...
 
-    async def list_for_user(
-        self, user_id: UUID, *, limit: int = 20
-    ) -> list[ImportBatch]: ...
+    async def list_for_user(self, user_id: UUID, *, limit: int = 20) -> list[ImportBatch]: ...
 
 
 class MlRepository(Protocol):
@@ -488,9 +472,7 @@ class MlRepository(Protocol):
 class InsightRepository(Protocol):
     async def get_for_user(self, user_id: UUID, insight_id: UUID) -> Insight | None: ...
 
-    async def exists_for_txn_type(
-        self, user_id: UUID, txn_id: UUID, insight_type: str
-    ) -> bool: ...
+    async def exists_for_txn_type(self, user_id: UUID, txn_id: UUID, insight_type: str) -> bool: ...
 
     async def count_for_user_day(self, user_id: UUID, day: date) -> int: ...
 

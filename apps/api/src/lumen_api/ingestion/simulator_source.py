@@ -44,9 +44,7 @@ class SimulatorSource:
         )
         for item in simulated:
             txn_type = (
-                TransactionType.INCOME
-                if item.txn_type == "income"
-                else TransactionType.EXPENSE
+                TransactionType.INCOME if item.txn_type == "income" else TransactionType.EXPENSE
             )
             yield RawTransaction(
                 occurred_at=item.occurred_at,

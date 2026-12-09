@@ -47,9 +47,7 @@ def _to_transaction(
         wallet_id=model.wallet_id,
         amount_minor=model.amount_minor,
         type=TransactionType(model.type),
-        direction=(
-            TransferDirection(model.direction) if model.direction is not None else None
-        ),
+        direction=(TransferDirection(model.direction) if model.direction is not None else None),
         category_id=model.category_id,
         merchant_raw=model.merchant_raw,
         merchant_norm=model.merchant_norm,
@@ -183,9 +181,7 @@ class SqlAlchemyTransactionRepository:
         ]
         return items, has_more
 
-    async def get_for_user(
-        self, user_id: UUID, transaction_id: UUID
-    ) -> Transaction | None:
+    async def get_for_user(self, user_id: UUID, transaction_id: UUID) -> Transaction | None:
         stmt = select(TransactionModel).where(
             TransactionModel.id == transaction_id,
             TransactionModel.user_id == user_id,
@@ -366,9 +362,7 @@ class SqlAlchemyTransactionRepository:
         await self._session.commit()
         return bool(result.rowcount)  # type: ignore[attr-defined]
 
-    async def delete_by_transfer_group(
-        self, user_id: UUID, transfer_group_id: UUID
-    ) -> int:
+    async def delete_by_transfer_group(self, user_id: UUID, transfer_group_id: UUID) -> int:
         stmt = delete(TransactionModel).where(
             TransactionModel.user_id == user_id,
             TransactionModel.transfer_group_id == transfer_group_id,
@@ -427,9 +421,7 @@ class SqlAlchemyTransactionRepository:
         await self._session.refresh(inflow)
         return transfer_group_id, _to_transaction(outflow), _to_transaction(inflow)
 
-    async def get_existing_row_hashes(
-        self, user_id: UUID, row_hashes: Sequence[str]
-    ) -> set[str]:
+    async def get_existing_row_hashes(self, user_id: UUID, row_hashes: Sequence[str]) -> set[str]:
         if not row_hashes:
             return set()
         found: set[str] = set()

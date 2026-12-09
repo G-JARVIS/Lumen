@@ -134,12 +134,8 @@ def suggest_column_mapping(headers: list[str]) -> CsvColumnMapping:
         headers,
         ("narration", "description", "particulars", "details", "memo", "remarks"),
     ) or (headers[1] if len(headers) > 1 else date_col)
-    merchant_col = _match_header(
-        headers, ("merchant", "merchant_raw", "payee", "vendor")
-    )
-    amount_col = _match_header(
-        headers, ("amount", "txn amount", "transaction amount", "amt")
-    )
+    merchant_col = _match_header(headers, ("merchant", "merchant_raw", "payee", "vendor"))
+    amount_col = _match_header(headers, ("amount", "txn amount", "transaction amount", "amt"))
     debit_col = _match_header(
         headers,
         ("debit", "withdrawal amt.", "withdrawal amt", "withdrawal", "dr", "paid out"),
@@ -169,9 +165,7 @@ def suggest_column_mapping(headers: list[str]) -> CsvColumnMapping:
     )
 
 
-def _read_csv_rows(
-    content: str, delimiter: str
-) -> tuple[list[str], list[dict[str, str]]]:
+def _read_csv_rows(content: str, delimiter: str) -> tuple[list[str], list[dict[str, str]]]:
     cleaned_content = content.lstrip("\ufeff")
     reader = csv.DictReader(io.StringIO(cleaned_content), delimiter=delimiter)
     if reader.fieldnames is None:
@@ -328,9 +322,7 @@ class CsvStatementSource:
                 external_id=external_id,
             )
 
-    def _extract_amount_and_type(
-        self, row: dict[str, str]
-    ) -> tuple[int | None, TransactionType]:
+    def _extract_amount_and_type(self, row: dict[str, str]) -> tuple[int | None, TransactionType]:
         if self._mapping.amount_column is not None:
             signed_minor = parse_amount_minor(row.get(self._mapping.amount_column))
             if signed_minor is None or signed_minor == 0:

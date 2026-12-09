@@ -92,9 +92,7 @@ async def _extract_csv_payload(request: Request) -> tuple[str | None, str]:
         return (str(filename) if filename else None), csv_content
 
     if "multipart/form-data" in content_type:
-        header_bytes = (
-            f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii")
-        )
+        header_bytes = f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode("ascii")
         raw_msg = header_bytes + body
         msg = BytesParser(policy=email_default_policy).parsebytes(raw_msg)
         if msg.is_multipart():
@@ -106,9 +104,7 @@ async def _extract_csv_payload(request: Request) -> tuple[str | None, str]:
                     filename = part.get_filename()
                     payload = part.get_payload(decode=True)
                     if isinstance(payload, (bytes, bytearray)):
-                        return filename, bytes(payload).decode(
-                            "utf-8", errors="replace"
-                        )
+                        return filename, bytes(payload).decode("utf-8", errors="replace")
         raise ValidationError(
             code="CSV_EMPTY_OR_INVALID",
             message="Multipart upload must include a 'file' field.",

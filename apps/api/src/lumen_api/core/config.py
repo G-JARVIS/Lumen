@@ -16,9 +16,7 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
 
-    database_url: str = (
-        "postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen"
-    )
+    database_url: str = "postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen"
     redis_url: str = "redis://redis:6379/0"
 
     api_host: str = "0.0.0.0"
