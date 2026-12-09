@@ -41,7 +41,10 @@ def _paired_merchant_bootstrap(
     keys = list(m_to_idx.keys())
     yt, pa, pb = np.asarray(y_true), np.asarray(pred_a), np.asarray(pred_b)
 
-    obs = float(f1_score(yt, pa, average="macro", zero_division=0) - f1_score(yt, pb, average="macro", zero_division=0))
+    obs = float(
+        f1_score(yt, pa, average="macro", zero_division=0)
+        - f1_score(yt, pb, average="macro", zero_division=0)
+    )
     diffs = np.empty(n_boot, dtype=float)
     for b in range(n_boot):
         sampled = rng.choice(keys, size=len(keys), replace=True)
@@ -93,9 +96,13 @@ def _evaluate_policy(
 def main(argv: list[str] | None = None) -> None:
     guard = standard_guard("categorizer_close_phase5", argv, __doc__ or "")
     mapping_cfg = yaml.safe_load(Path("ml/config/mapping.yaml").read_text(encoding="utf-8"))
-    policy = yaml.safe_load(Path("ml/config/categorizer_thresholds.yaml").read_text(encoding="utf-8"))
+    policy = yaml.safe_load(
+        Path("ml/config/categorizer_thresholds.yaml").read_text(encoding="utf-8")
+    )
     ambig_list: list[str] = mapping_cfg.get("ambiguous_merchants", [])
-    ambig_re = re.compile(r"\b(" + "|".join(re.escape(a) for a in ambig_list) + r")\b", re.IGNORECASE)
+    ambig_re = re.compile(
+        r"\b(" + "|".join(re.escape(a) for a in ambig_list) + r")\b", re.IGNORECASE
+    )
 
     train_df = pd.read_parquet("ml/data/processed/train_rebalanced.parquet")
     val_df = pd.read_parquet("ml/data/processed/val_rebalanced.parquet")
@@ -113,7 +120,9 @@ def main(argv: list[str] | None = None) -> None:
 
     # Train Model A (harmonised)
     t0 = time.perf_counter()
-    model_a = TfidfCategorizer(classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42)
+    model_a = TfidfCategorizer(
+        classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42
+    )
     model_a.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels)
     print(f"Trained harmonised Model A in {time.perf_counter() - t0:.2f}s")
     model_path = guard.path("ml/artifacts/categorizer/model_a_v2.joblib")
@@ -130,11 +139,26 @@ def main(argv: list[str] | None = None) -> None:
         use_rules=True,
         random_state=42,
     )
-    tr_embs, _, _, _ = model_b.encode_cached("train_harm", [normalize_text(t) for t in train_texts], cache_dir)
-    val_embs, _, _, _ = model_b.encode_cached("val_harm", [normalize_text(t) for t in val_texts], cache_dir)
-    test_embs, _, _, _ = model_b.encode_cached("test_harm", [normalize_text(t) for t in test_texts], cache_dir)
-    ho_embs, _, _, _ = model_b.encode_cached("ho_harm", [normalize_text(t) for t in ho_texts], cache_dir)
-    model_b.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels, train_embs=tr_embs, val_embs=val_embs)
+    tr_embs, _, _, _ = model_b.encode_cached(
+        "train_harm", [normalize_text(t) for t in train_texts], cache_dir
+    )
+    val_embs, _, _, _ = model_b.encode_cached(
+        "val_harm", [normalize_text(t) for t in val_texts], cache_dir
+    )
+    test_embs, _, _, _ = model_b.encode_cached(
+        "test_harm", [normalize_text(t) for t in test_texts], cache_dir
+    )
+    ho_embs, _, _, _ = model_b.encode_cached(
+        "ho_harm", [normalize_text(t) for t in ho_texts], cache_dir
+    )
+    model_b.fit(
+        train_texts,
+        train_labels,
+        val_texts=val_texts,
+        val_labels=val_labels,
+        train_embs=tr_embs,
+        val_embs=val_embs,
+    )
 
     # Predictions & probabilities
     preds_a_test = model_a.predict(test_texts)
@@ -150,7 +174,11 @@ def main(argv: list[str] | None = None) -> None:
 
     # 2. BEFORE/AFTER CONFUSION PAIRS
     print("\n=== 2. HARMONISED CONFUSION PAIRS (Full Test) ===")
-    for c1, c2 in [("Food & Dining", "Groceries"), ("Travel", "Transport"), ("Entertainment", "Shopping")]:
+    for c1, c2 in [
+        ("Food & Dining", "Groceries"),
+        ("Travel", "Transport"),
+        ("Entertainment", "Shopping"),
+    ]:
         ab, ba = _pair_confusion(test_labels, y_pred_a, c1, c2)
         print(f"  {c1} <-> {c2}: {c1}->{c2}={ab}, {c2}->{c1}={ba}")
 
@@ -162,7 +190,9 @@ def main(argv: list[str] | None = None) -> None:
         "1 - (top1 - top2 margin)": 1.0 - margins_a,
         "A vs B disagreement": (np.asarray(y_pred_a) != np.asarray(y_pred_b)).astype(float),
         "ambiguous_merchant": is_ambig_test.astype(float),
-        "combined (1-conf + disag + ambig)": (1.0 - confs_a) + 0.5 * (np.asarray(y_pred_a) != np.asarray(y_pred_b)) + 0.5 * is_ambig_test,
+        "combined (1-conf + disag + ambig)": (1.0 - confs_a)
+        + 0.5 * (np.asarray(y_pred_a) != np.asarray(y_pred_b))
+        + 0.5 * is_ambig_test,
     }
     for sname, score in signals.items():
         auroc = roc_auc_score(is_err, score)
@@ -219,14 +249,18 @@ def main(argv: list[str] | None = None) -> None:
     # 6. REGISTER VERSION 2 IN MLFLOW
     sha_text = Path("ml/data/frozen/final_test.sha256").read_text(encoding="utf-8").splitlines()[0]
     try:
-        git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+        git_commit = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], text=True
+        ).strip()
     except Exception:
         git_commit = "unknown"
 
     guard.setup_mlflow("lumen-categorizer-phase5")
     with mlflow.start_run(run_name="Model-A-v2-Harmonised"):
         mlflow.log_params({"version": 2, "final_test_sha256": sha_text, "git_commit": git_commit})
-        mlflow.log_metrics({"heldout_f1_a": f1_a_ho, "heldout_f1_b": f1_b_ho, "paired_diff_ab": diff})
+        mlflow.log_metrics(
+            {"heldout_f1_a": f1_a_ho, "heldout_f1_b": f1_b_ho, "paired_diff_ab": diff}
+        )
         mlflow.log_artifact(str(model_path))
         mlflow.log_artifact("ml/config/mapping.yaml")
         mlflow.log_artifact("ml/config/categorizer_thresholds.yaml")

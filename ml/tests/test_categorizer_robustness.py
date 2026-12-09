@@ -31,7 +31,9 @@ def _build_fitted_model() -> TfidfCategorizer:
         "Entertainment",
     ]
     # Train with use_rules=False to test ML robustness & n-gram explanations directly
-    return TfidfCategorizer(classifier_type="svc", use_rules=False, random_state=42).fit(texts, labels)
+    return TfidfCategorizer(classifier_type="svc", use_rules=False, random_state=42).fit(
+        texts, labels
+    )
 
 
 def test_case_invariance() -> None:
@@ -41,9 +43,7 @@ def test_case_invariance() -> None:
         ("POS/222/UBER INDIA/DELHI", "pos/222/uber india/delhi"),
         ("UPI/333/APOLLO PHARMACY/ybl", "upi/333/apollo pharmacy/ybl"),
     ]
-    matches = sum(
-        model.predict([a])[0][0] == model.predict([b])[0][0] for a, b in pairs
-    )
+    matches = sum(model.predict([a])[0][0] == model.predict([b])[0][0] for a, b in pairs)
     assert matches == len(pairs), f"Expected 100% case invariance, got {matches}/{len(pairs)}"
 
 
@@ -54,9 +54,7 @@ def test_order_id_invariance() -> None:
         ("UPI/222333444/UBER INDIA/ybl", "UPI/555666777/UBER INDIA/ybl"),
         ("UPI/333444555/BLINKIT MART/axl", "UPI/888999000/BLINKIT MART/axl"),
     ]
-    matches = sum(
-        model.predict([a])[0][0] == model.predict([b])[0][0] for a, b in pairs
-    )
+    matches = sum(model.predict([a])[0][0] == model.predict([b])[0][0] for a, b in pairs)
     assert matches / len(pairs) >= 1.0
 
 
@@ -76,9 +74,7 @@ def test_typo_tolerance() -> None:
         ("UPI/555/ZEPTO GROCERY/paytm", "UPI/555/ZEPTOO GROCERY/paytm"),
         ("UPI/777/APOLLO PHARMACY/okaxis", "UPI/777/APOLO PHARMAC/okaxis"),
     ]
-    matches = sum(
-        model.predict([a])[0][0] == model.predict([b])[0][0] for a, b in pairs
-    )
+    matches = sum(model.predict([a])[0][0] == model.predict([b])[0][0] for a, b in pairs)
     assert matches / len(pairs) >= 0.75, f"Typo tolerance {matches}/{len(pairs)} < 0.75"
 
 

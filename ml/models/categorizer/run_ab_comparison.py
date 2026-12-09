@@ -108,7 +108,11 @@ def main(argv: list[str] | None = None) -> None:
         print(f"  {src}: {pct:.2f}% ({(grp['category'] == 'Others').sum()}/{len(grp)})")
 
     print("\n=== PER-CLASS SUPPORT ===")
-    for sname, sdf in [("final_test", test_df), ("merchant_heldout", heldout_df), ("noisy_sim_test", noisy_df)]:
+    for sname, sdf in [
+        ("final_test", test_df),
+        ("merchant_heldout", heldout_df),
+        ("noisy_sim_test", noisy_df),
+    ]:
         print(f"  {sname} ({len(sdf)} rows): {sdf['category'].value_counts().to_dict()}")
 
     train_texts = train_df["description"].astype(str).tolist()
@@ -132,7 +136,9 @@ def main(argv: list[str] | None = None) -> None:
     # 1. Token-length distribution
     t0 = time.perf_counter()
     model_name = cfg["model_b"]["model_name"]
-    tok_stats, chosen_seq_len = _measure_token_lengths(train_norm + val_norm + test_norm, model_name)
+    tok_stats, chosen_seq_len = _measure_token_lengths(
+        train_norm + val_norm + test_norm, model_name
+    )
     print(
         f"\n[STAGE: Token length check ({time.perf_counter() - t0:.2f}s)] "
         f"p50={tok_stats['p50']:.0f}, p95={tok_stats['p95']:.0f}, p99={tok_stats['p99']:.0f}, "
@@ -154,7 +160,9 @@ def main(argv: list[str] | None = None) -> None:
     val_embs, _, emb_t_val, u_val = enc_helper.encode_cached("val", val_norm, cache_dir)
     test_embs, _, emb_t_test, u_test = enc_helper.encode_cached("final_test", test_norm, cache_dir)
     ho_embs, _, emb_t_ho, u_ho = enc_helper.encode_cached("merchant_heldout", ho_norm, cache_dir)
-    noisy_embs, _, emb_t_noisy, u_noisy = enc_helper.encode_cached("noisy_sim_test", noisy_norm, cache_dir)
+    noisy_embs, _, emb_t_noisy, u_noisy = enc_helper.encode_cached(
+        "noisy_sim_test", noisy_norm, cache_dir
+    )
     total_emb_time = time.perf_counter() - t0
     print(
         f"[STAGE: Embeddings ({total_emb_time:.2f}s)] "
@@ -162,7 +170,9 @@ def main(argv: list[str] | None = None) -> None:
         f"final_test={u_test}/{len(test_norm)}, heldout={u_ho}/{len(ho_norm)}, noisy={u_noisy}/{len(noisy_norm)}"
     )
 
-    w_mask = train_df["is_india_like"].astype(bool) | (train_df["source_dataset"].astype(str) == "lumen_simulator")
+    w_mask = train_df["is_india_like"].astype(bool) | (
+        train_df["source_dataset"].astype(str) == "lumen_simulator"
+    )
     weights_2x = np.where(w_mask, 2.0, 1.0)
     india_mask = test_df["is_india_like"].astype(bool).to_numpy()
     sim_mask = (test_df["source_dataset"].astype(str) == "lumen_simulator").to_numpy()
@@ -194,7 +204,13 @@ def main(argv: list[str] | None = None) -> None:
             t_start = time.perf_counter()
             if kind == "a":
                 model: Any = TfidfCategorizer(classifier_type=clf_type, use_rules=True, random_state=42)  # type: ignore[arg-type]
-                model.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels, sample_weight=sw)
+                model.fit(
+                    train_texts,
+                    train_labels,
+                    val_texts=val_texts,
+                    val_labels=val_labels,
+                    sample_weight=sw,
+                )
                 val_preds = [p[0] for p in model.predict(val_texts)]
                 test_preds_full = model.predict(test_texts)
                 ho_preds_full = model.predict(ho_texts)
@@ -266,7 +282,9 @@ def main(argv: list[str] | None = None) -> None:
                     "train_s": f"{train_time_s:.1f}",
                 }
             )
-            print(f"  Finished {name} [{mix}] in {train_time_s:.2f}s | Val F1={val_m.macro_f1:.4f} | Test F1={full_m.macro_f1:.4f} | Heldout F1={ho_m.macro_f1:.4f}")
+            print(
+                f"  Finished {name} [{mix}] in {train_time_s:.2f}s | Val F1={val_m.macro_f1:.4f} | Test F1={full_m.macro_f1:.4f} | Heldout F1={ho_m.macro_f1:.4f}"
+            )
 
             if val_m.macro_f1 > best_val_f1:
                 best_val_f1 = val_m.macro_f1
@@ -326,7 +344,9 @@ def main(argv: list[str] | None = None) -> None:
         md.append("| Threshold | Coverage (%) | Accuracy (>=thr) | Non-Others Precision (>=thr) |")
         md.append("| :---: | :---: | :---: | :---: |")
         for rc in _risk_coverage_rows(yt, yp, cf):
-            md.append(f"| {rc['thr']:.2f} | {rc['cov']:.1f}% | {rc['acc']:.4f} | {rc['prec_no']:.4f} |")
+            md.append(
+                f"| {rc['thr']:.2f} | {rc['cov']:.1f}% | {rc['acc']:.4f} | {rc['prec_no']:.4f} |"
+            )
         md.append("")
 
     out_path = guard.path("ml/reports/categorizer_comparison.md")

@@ -46,7 +46,9 @@ def estimate_budget_exceedance(
     remaining_days = len(category_forecast.points)
     if remaining_days == 0 or effective_budget_minor <= 0:
         exceeded = (
-            1.0 if effective_budget_minor > 0 and spent_so_far_minor > effective_budget_minor else 0.0
+            1.0
+            if effective_budget_minor > 0 and spent_so_far_minor > effective_budget_minor
+            else 0.0
         )
         return BudgetRiskEstimate(
             spent_so_far_minor=spent_so_far_minor,

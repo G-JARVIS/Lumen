@@ -19,7 +19,9 @@ _REPORT_PATH = _REPO_ROOT / "ml/reports/recurring_evaluation.md"
 _MODEL_CARD_PATH = _REPO_ROOT / "ml/model_cards/recurring.md"
 
 
-def _simulate_recurring_benchmark(seed: int = 42) -> tuple[list[RecurringTxn], dict[str, tuple[str, date]]]:
+def _simulate_recurring_benchmark(
+    seed: int = 42,
+) -> tuple[list[RecurringTxn], dict[str, tuple[str, date]]]:
     """Generate 14 months of subscriptions (with noise/edge cases) + non-recurring distractors."""
     rng = random.Random(seed)
     txns: list[RecurringTxn] = []
@@ -30,21 +32,29 @@ def _simulate_recurring_benchmark(seed: int = 42) -> tuple[list[RecurringTxn], d
     aliases = ["NETFLIX.COM", "NETFLIX INDIA", "NFLX"]
     for m in range(12):
         d = start + timedelta(days=m * 30 + rng.randint(-1, 1))
-        txns.append(RecurringTxn(datetime(d.year, d.month, d.day, 10, 0, tzinfo=UTC), 64_900, aliases[m % 3]))
+        txns.append(
+            RecurringTxn(
+                datetime(d.year, d.month, d.day, 10, 0, tzinfo=UTC), 64_900, aliases[m % 3]
+            )
+        )
     ground_truth["netflix"] = ("monthly", d + timedelta(days=30))
 
     # 2. Monthly with price hike (Spotify: 119 -> 149)
     for m in range(12):
         d = start + timedelta(days=m * 30 + 4 + rng.randint(-1, 1))
         amt = 11_900 if m < 8 else 14_900
-        txns.append(RecurringTxn(datetime(d.year, d.month, d.day, 9, 0, tzinfo=UTC), amt, "SPOTIFY"))
+        txns.append(
+            RecurringTxn(datetime(d.year, d.month, d.day, 9, 0, tzinfo=UTC), amt, "SPOTIFY")
+        )
     ground_truth["spotify"] = ("monthly", d + timedelta(days=30))
 
     # 3. Variable monthly utility bill (BESCOM)
     for m in range(12):
         d = start + timedelta(days=m * 30 + 10 + rng.randint(-2, 2))
         amt = rng.randint(110_000, 175_000)
-        txns.append(RecurringTxn(datetime(d.year, d.month, d.day, 11, 0, tzinfo=UTC), amt, "BESCOM"))
+        txns.append(
+            RecurringTxn(datetime(d.year, d.month, d.day, 11, 0, tzinfo=UTC), amt, "BESCOM")
+        )
     ground_truth["bescom"] = ("monthly", d + timedelta(days=30))
 
     # 4. Monthly with 1 missed month (Cult.fit)
@@ -52,20 +62,32 @@ def _simulate_recurring_benchmark(seed: int = 42) -> tuple[list[RecurringTxn], d
         if m == 6:
             continue
         d = start + timedelta(days=m * 30 + 14)
-        txns.append(RecurringTxn(datetime(d.year, d.month, d.day, 8, 0, tzinfo=UTC), 150_000, "CULT.FIT"))
+        txns.append(
+            RecurringTxn(datetime(d.year, d.month, d.day, 8, 0, tzinfo=UTC), 150_000, "CULT.FIT")
+        )
     ground_truth["cult.fit"] = ("monthly", d + timedelta(days=30))
 
     # 5. Weekly subscription
     for w in range(40):
         d = start + timedelta(days=w * 7 + rng.randint(-1, 1))
-        txns.append(RecurringTxn(datetime(d.year, d.month, d.day, 18, 0, tzinfo=UTC), 29_900, "WEEKLY BOX"))
+        txns.append(
+            RecurringTxn(datetime(d.year, d.month, d.day, 18, 0, tzinfo=UTC), 29_900, "WEEKLY BOX")
+        )
     ground_truth["weekly box"] = ("weekly", d + timedelta(days=7))
 
     # 6. Yearly subscription with 2 occurrences (Amazon Prime)
     y1 = date(2025, 2, 10)
     y2 = date(2026, 2, 11)
-    txns.append(RecurringTxn(datetime(y1.year, y1.month, y1.day, 12, 0, tzinfo=UTC), 149_900, "AMAZON PRIME"))
-    txns.append(RecurringTxn(datetime(y2.year, y2.month, y2.day, 12, 0, tzinfo=UTC), 149_900, "AMAZON PRIME"))
+    txns.append(
+        RecurringTxn(
+            datetime(y1.year, y1.month, y1.day, 12, 0, tzinfo=UTC), 149_900, "AMAZON PRIME"
+        )
+    )
+    txns.append(
+        RecurringTxn(
+            datetime(y2.year, y2.month, y2.day, 12, 0, tzinfo=UTC), 149_900, "AMAZON PRIME"
+        )
+    )
     ground_truth["amazon prime"] = ("yearly", y2 + timedelta(days=365))
 
     # Distractors (non-recurring): daily coffee shop + irregular shopping
@@ -124,7 +146,13 @@ def main(argv: list[str] | None = None) -> None:
 
     # Demonstrate Addition 4: Rent suppressed vs changed subscription price flagged
     rent_hist = [
-        AnomalyTxn(f"r-{i}", datetime(2026, i + 1, 5, 10, 0, tzinfo=UTC), 1_800_000, "rent", "Housing & Rent")
+        AnomalyTxn(
+            f"r-{i}",
+            datetime(2026, i + 1, 5, 10, 0, tzinfo=UTC),
+            1_800_000,
+            "rent",
+            "Housing & Rent",
+        )
         for i in range(5)
     ]
     rent_cands = detector.detect(
@@ -149,14 +177,24 @@ def main(argv: list[str] | None = None) -> None:
         recurring_candidates=sub_cands,
     )
     z_hike = RobustZScoreDetector().score(
-        AnomalyTxn("n-6", datetime(2026, 6, 10, 10, 0, tzinfo=UTC), 99_900, "netflix", "Entertainment"),
+        AnomalyTxn(
+            "n-6", datetime(2026, 6, 10, 10, 0, tzinfo=UTC), 99_900, "netflix", "Entertainment"
+        ),
         [
-            AnomalyTxn(f"n-{m}", datetime(2026, m, 10, 10, 0, tzinfo=UTC), 49_900, "netflix", "Entertainment")
+            AnomalyTxn(
+                f"n-{m}",
+                datetime(2026, m, 10, 10, 0, tzinfo=UTC),
+                49_900,
+                "netflix",
+                "Entertainment",
+            )
             for m in range(1, 6)
         ],
     )
     print(f"Addition 4 Rent suppression: suppressed={supp_rent}, reason={supp_reason}")
-    print(f"Addition 4 Subscription price hike (₹499->₹999): suppressed={supp_hike}, reason={hike_reason}, z_flagged={z_hike.is_flagged}")
+    print(
+        f"Addition 4 Subscription price hike (₹499->₹999): suppressed={supp_hike}, reason={hike_reason}, z_flagged={z_hike.is_flagged}"
+    )
 
     guard.path(_REPORT_PATH).write_text(
         "\n".join(

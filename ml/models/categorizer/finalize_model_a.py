@@ -87,7 +87,9 @@ def main(argv: list[str] | None = None) -> None:
 
     # Train Model A (TF-IDF + LinearSVC, unweighted, isotonic-calibrated)
     t0 = time.perf_counter()
-    model_a = TfidfCategorizer(classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42)
+    model_a = TfidfCategorizer(
+        classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42
+    )
     model_a.fit(train_texts, train_labels, val_texts=val_texts, val_labels=val_labels)
     train_s = time.perf_counter() - t0
     model_path = guard.path("ml/artifacts/categorizer/model_a_final.joblib")
@@ -121,10 +123,17 @@ def main(argv: list[str] | None = None) -> None:
     rc_sim = risk_coverage_table(sim_y_true, sim_y_pred, sim_confs)
     rc_ho = risk_coverage_table(ho_labels, ho_y_pred, ho_confs)
 
-    for sname, rc in [("Full Test", rc_full), ("india_like", rc_india), ("simulator", rc_sim), ("merchant_heldout", rc_ho)]:
+    for sname, rc in [
+        ("Full Test", rc_full),
+        ("india_like", rc_india),
+        ("simulator", rc_sim),
+        ("merchant_heldout", rc_ho),
+    ]:
         print(f"\n[{sname}]")
         for r in rc:
-            print(f"  thr={r['thr']:.2f} | cov={r['cov']:5.1f}% | prec={r['prec']:.4f} | prec_non_others={r['prec_no']:.4f}")
+            print(
+                f"  thr={r['thr']:.2f} | cov={r['cov']:5.1f}% | prec={r['prec']:.4f} | prec_non_others={r['prec_no']:.4f}"
+            )
 
     # Derive thresholds: auto-apply = lowest thr with prec >= 0.98 on BOTH india_like & full_test
     auto_thr = 0.98
@@ -143,8 +152,12 @@ def main(argv: list[str] | None = None) -> None:
     auto_share = 100.0 * float(np.mean(cf_arr >= auto_thr))
     rev_share = 100.0 * float(np.mean((cf_arr >= review_thr) & (cf_arr < auto_thr)))
     sug_share = 100.0 * float(np.mean(cf_arr < review_thr))
-    print(f"\nDerived thresholds: auto_apply >= {auto_thr:.2f}, review [{review_thr:.2f}, {auto_thr:.2f}), suggest < {review_thr:.2f}")
-    print(f"Resulting Full Test band shares: Auto={auto_share:.2f}% | Review={rev_share:.2f}% | Suggest={sug_share:.2f}%")
+    print(
+        f"\nDerived thresholds: auto_apply >= {auto_thr:.2f}, review [{review_thr:.2f}, {auto_thr:.2f}), suggest < {review_thr:.2f}"
+    )
+    print(
+        f"Resulting Full Test band shares: Auto={auto_share:.2f}% | Review={rev_share:.2f}% | Suggest={sug_share:.2f}%"
+    )
     if rev_share < 5.0:
         print(
             f"NOTE: Review band ({rev_share:.2f}%) is under 5% because isotonic calibration + LinearSVC produces "
@@ -171,7 +184,9 @@ def main(argv: list[str] | None = None) -> None:
         ("merchant_heldout (by merchant)", ho_labels, ho_y_pred, ho_clusters, ci_ho),
     ]:
         f1 = f1_score(yt, yp, average="macro", zero_division=0)
-        print(f"  {sname}: n={len(yt)}, unique_clusters={len(set(cl))}, Macro-F1={f1:.4f}, Cluster 95% CI=({ci[0]:.4f}-{ci[1]:.4f})")
+        print(
+            f"  {sname}: n={len(yt)}, unique_clusters={len(set(cl))}, Macro-F1={f1:.4f}, Cluster 95% CI=({ci[0]:.4f}-{ci[1]:.4f})"
+        )
 
     # 3. PER-CLASS REPORT, TOP 10 CONFUSIONS, 20 VAL MISCLASSIFICATIONS
     print("\n=== 3. PER-CLASS REPORT (Full Test & india_like) ===")
@@ -197,10 +212,14 @@ def main(argv: list[str] | None = None) -> None:
     val_india["pred"] = [p[0] for p in val_preds]
     val_india["conf"] = [p[1] for p in val_preds]
     val_mis = val_india[val_india["category"] != val_india["pred"]].head(20)
-    print(f"\n-- 20 Validation Misclassifications from india_like (out of {len(val_india)} rows) --")
+    print(
+        f"\n-- 20 Validation Misclassifications from india_like (out of {len(val_india)} rows) --"
+    )
     for _, r in val_mis.iterrows():
         raw = str(r["description"])
-        print(f"  RAW: {raw!r} | NORM: {normalize_text(raw)!r} | TRUE: {r['category']} | PRED: {r['pred']} ({r['conf']:.3f})")
+        print(
+            f"  RAW: {raw!r} | NORM: {normalize_text(raw)!r} | TRUE: {r['category']} | PRED: {r['pred']} ({r['conf']:.3f})"
+        )
 
     # 4. CALIBRATION UNDER SHIFT (india_like vs simulator)
     print("\n=== 4. CALIBRATION UNDER SHIFT (india_like) ===")
@@ -210,15 +229,21 @@ def main(argv: list[str] | None = None) -> None:
     assert classes is not None
 
     ece_india_raw = compute_ece(india_y_true, model_a.predict_proba_raw(india_texts), classes)
-    ece_india_cal = compute_ece(india_y_true, model_a.predict_proba_calibrated(india_texts), classes)
+    ece_india_cal = compute_ece(
+        india_y_true, model_a.predict_proba_calibrated(india_texts), classes
+    )
     ece_sim_cal = compute_ece(sim_y_true, model_a.predict_proba_calibrated(sim_texts), classes)
-    print(f"  india_like ECE: raw={ece_india_raw:.4f} -> val-calibrated={ece_india_cal:.4f} (vs simulator={ece_sim_cal:.4f})")
+    print(
+        f"  india_like ECE: raw={ece_india_raw:.4f} -> val-calibrated={ece_india_cal:.4f} (vs simulator={ece_sim_cal:.4f})"
+    )
 
     # Test calibrating on val mix with 5x upsampled india_like rows
     val_india_mask = val_df["is_india_like"].astype(bool).to_numpy()
     val_india_df = val_df[val_india_mask]
     val_shifted = pd.concat([val_df] + [val_india_df] * 4, ignore_index=True)
-    model_shift = TfidfCategorizer(classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42)
+    model_shift = TfidfCategorizer(
+        classifier_type="svc", calibration_method="isotonic", use_rules=True, random_state=42
+    )
     model_shift.fit(
         train_texts,
         train_labels,
@@ -243,7 +268,9 @@ def main(argv: list[str] | None = None) -> None:
     # 7. REGISTER IN MLFLOW WITH METADATA
     sha_text = Path("ml/data/frozen/final_test.sha256").read_text(encoding="utf-8").strip()
     try:
-        git_commit = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], text=True).strip()
+        git_commit = subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"], text=True
+        ).strip()
     except Exception:
         git_commit = "unknown"
 
@@ -259,7 +286,10 @@ def main(argv: list[str] | None = None) -> None:
                 "n_labels": len(labels_sorted),
             }
         )
-        mlflow.log_dict({"labels": labels_sorted, "auto_thr": auto_thr, "review_thr": review_thr}, "model_metadata.json")
+        mlflow.log_dict(
+            {"labels": labels_sorted, "auto_thr": auto_thr, "review_thr": review_thr},
+            "model_metadata.json",
+        )
         mlflow.log_artifact(str(model_path))
         mlflow.sklearn.log_model(
             model_a.calibrated_clf,

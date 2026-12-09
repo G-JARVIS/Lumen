@@ -139,7 +139,9 @@ class TfidfCategorizer:
         if self._feature_names is None:
             return []
         coef = self.base_clf.coef_
-        weights = coef[class_idx] if coef.shape[0] > 1 else (coef[0] if class_idx == 1 else -coef[0])
+        weights = (
+            coef[class_idx] if coef.shape[0] > 1 else (coef[0] if class_idx == 1 else -coef[0])
+        )
         nz_indices = x_row.nonzero()[1]
         if len(nz_indices) == 0:
             return []

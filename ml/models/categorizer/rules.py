@@ -8,17 +8,29 @@ import re
 # Ordered by specificity; matched against lowercased normalized text.
 KNOWN_MERCHANT_RULES: tuple[tuple[str, str], ...] = (
     # Groceries
-    (r"\b(zepto|kiranakart|blinkit|grofers|bigbasket|instamart|dmart|jiomart|natures basket)\b", "Groceries"),
+    (
+        r"\b(zepto|kiranakart|blinkit|grofers|bigbasket|instamart|dmart|jiomart|natures basket)\b",
+        "Groceries",
+    ),
     # Food & Dining
-    (r"\b(swiggy|zomato|mcdonalds|kfc|dominos|pizzahut|starbucks|chaayos|haldiram|barbeque)\b", "Food & Dining"),
+    (
+        r"\b(swiggy|zomato|mcdonalds|kfc|dominos|pizzahut|starbucks|chaayos|haldiram|barbeque)\b",
+        "Food & Dining",
+    ),
     # Transport (local commute & fuel)
     (r"\b(uber|ola|rapido|metro|bmrc|dmrc|fastag|indianoil|bharatpetro|hpcl)\b", "Transport"),
     # Travel (intercity rail, bus, flights & hotels)
     (r"\b(irctc|redbus|indigo|makemytrip|goibibo|cleartrip)\b", "Travel"),
     # Utilities & Telecom
-    (r"\b(airtel|jio|vodafone|vi\s|bsnl|bescom|tatapower|adani\s*elec|mahavitaran|indane|hp\s*gas)\b", "Bills & Utilities"),
+    (
+        r"\b(airtel|jio|vodafone|vi\s|bsnl|bescom|tatapower|adani\s*elec|mahavitaran|indane|hp\s*gas)\b",
+        "Bills & Utilities",
+    ),
     # Entertainment & Subscriptions
-    (r"\b(netflix|spotify|hotstar|prime\s*video|bookmyshow|pvr|inox|youtube\s*prem)\b", "Entertainment"),
+    (
+        r"\b(netflix|spotify|hotstar|prime\s*video|bookmyshow|pvr|inox|youtube\s*prem)\b",
+        "Entertainment",
+    ),
     # Shopping (excluding ambiguous multi-category marketplaces like amazon/flipkart)
     (r"\b(myntra|ajio|nykaa|meesho|croma|reliance\s*digital|decathlon)\b", "Shopping"),
     # Healthcare

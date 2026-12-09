@@ -34,7 +34,9 @@ class SplitMetrics:
     ci_high: float
 
 
-def compute_ece(y_true: list[str], probs: np.ndarray, classes: np.ndarray, n_bins: int = 10) -> float:
+def compute_ece(
+    y_true: list[str], probs: np.ndarray, classes: np.ndarray, n_bins: int = 10
+) -> float:
     """Compute Expected Calibration Error (ECE) using top-1 predicted probabilities."""
     class_to_idx = {str(c): i for i, c in enumerate(classes)}
     true_idx = np.array([class_to_idx.get(y, -1) for y in y_true])
@@ -50,7 +52,11 @@ def compute_ece(y_true: list[str], probs: np.ndarray, classes: np.ndarray, n_bin
 
     for i in range(n_bins):
         lo, hi = bin_edges[i], bin_edges[i + 1]
-        mask = (confidences > lo) & (confidences <= hi) if i > 0 else (confidences >= lo) & (confidences <= hi)
+        mask = (
+            (confidences > lo) & (confidences <= hi)
+            if i > 0
+            else (confidences >= lo) & (confidences <= hi)
+        )
         if np.any(mask):
             bin_acc = float(np.mean(accuracies[mask]))
             bin_conf = float(np.mean(confidences[mask]))
@@ -115,7 +121,11 @@ def confidence_band_shares(confidences: list[float]) -> dict[str, float]:
     n = len(confidences)
     if n == 0:
         return {"auto_apply": 0.0, "review": 0.0, "suggest_only": 0.0}
-    counts = {ConfidenceBand.AUTO_APPLY: 0, ConfidenceBand.REVIEW: 0, ConfidenceBand.SUGGEST_ONLY: 0}
+    counts = {
+        ConfidenceBand.AUTO_APPLY: 0,
+        ConfidenceBand.REVIEW: 0,
+        ConfidenceBand.SUGGEST_ONLY: 0,
+    }
     for c in confidences:
         counts[assign_confidence_band(c)] += 1
     return {

@@ -147,9 +147,7 @@ def main(argv: list[str] | None = None) -> None:
     overall_rows: list[dict[str, Any]] = []
     persona_rows: list[dict[str, Any]] = []
 
-    persona_data = {
-        p: build_persona_daily_series(p, days=210, seed=seed) for p, seed in personas
-    }
+    persona_data = {p: build_persona_daily_series(p, days=210, seed=seed) for p, seed in personas}
 
     for model in models:
         all_smape: list[float] = []

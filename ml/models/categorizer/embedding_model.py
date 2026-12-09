@@ -182,10 +182,14 @@ class EmbeddingCategorizer:
         if npy_path.exists() and meta_path.exists():
             embs = np.load(npy_path).astype(np.float32)
             elapsed = time.perf_counter() - t0
-            print(f"[CACHE HIT] {split_name}: loaded {npy_path.name} shape={embs.shape} ({elapsed:.2f}s)")
+            print(
+                f"[CACHE HIT] {split_name}: loaded {npy_path.name} shape={embs.shape} ({elapsed:.2f}s)"
+            )
             return embs, True, elapsed, unique_count
 
-        print(f"[CACHE MISS] {split_name}: encoding {unique_count} unique / {len(texts)} total texts (batch_size={self.batch_size}, max_seq_length={self.max_seq_length})...")
+        print(
+            f"[CACHE MISS] {split_name}: encoding {unique_count} unique / {len(texts)} total texts (batch_size={self.batch_size}, max_seq_length={self.max_seq_length})..."
+        )
         embs = self._encode(texts, batch_size=self.batch_size, show_progress_bar=True)
         np.save(npy_path, embs.astype(np.float16))
         meta = {
@@ -212,7 +216,9 @@ class EmbeddingCategorizer:
     ) -> np.ndarray | csr_matrix:
         if self.vectorizer is None:
             return embs
-        x_tfidf = self.vectorizer.fit_transform(texts) if fit_tfidf else self.vectorizer.transform(texts)
+        x_tfidf = (
+            self.vectorizer.fit_transform(texts) if fit_tfidf else self.vectorizer.transform(texts)
+        )
         return hstack([x_tfidf, csr_matrix(embs)]).tocsr()
 
     def fit(
@@ -243,7 +249,9 @@ class EmbeddingCategorizer:
             if val_embs is None:
                 val_embs = self._encode(val_texts)
             x_val = self._featurize(val_texts, val_embs, fit_tfidf=False)
-            self.calibrated_clf = _make_prefit_calibrator(self.base_clf, method=self.calibration_method)
+            self.calibrated_clf = _make_prefit_calibrator(
+                self.base_clf, method=self.calibration_method
+            )
             self.calibrated_clf.fit(x_val, val_labels)
         return self
 
@@ -258,7 +266,9 @@ class EmbeddingCategorizer:
             scores = np.column_stack([-scores, scores])
         return softmax(scores, axis=1)
 
-    def predict_proba_calibrated(self, texts: list[str], embs: np.ndarray | None = None) -> np.ndarray:
+    def predict_proba_calibrated(
+        self, texts: list[str], embs: np.ndarray | None = None
+    ) -> np.ndarray:
         if self.calibrated_clf is None:
             return self.predict_proba_raw(texts, embs=embs)
         if embs is None:

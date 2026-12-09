@@ -9,13 +9,13 @@ import numpy as np
 
 # Fixed Indian festival calendar dates (month, day) + surrounding shopping windows
 _FESTIVAL_DATES: tuple[tuple[int, int], ...] = (
-    (1, 1),    # New Year
-    (1, 14),   # Makar Sankranti / Pongal
-    (1, 26),   # Republic Day sales
-    (3, 14),   # Holi window
-    (8, 15),   # Independence Day sales
+    (1, 1),  # New Year
+    (1, 14),  # Makar Sankranti / Pongal
+    (1, 26),  # Republic Day sales
+    (3, 14),  # Holi window
+    (8, 15),  # Independence Day sales
     (10, 20),  # Dussehra / Diwali season
-    (11, 1),   # Diwali peak window
+    (11, 1),  # Diwali peak window
     (12, 25),  # Christmas / Year-end
 )
 

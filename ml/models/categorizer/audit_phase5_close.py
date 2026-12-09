@@ -22,9 +22,13 @@ def main() -> None:
     sim_test["conf"] = [p[1] for p in preds]
 
     wrong_hc = sim_test[(sim_test["category"] != sim_test["pred"]) & (sim_test["conf"] >= 0.98)]
-    print(f"=== 1. TEST-LABEL AUDIT (simulator wrong with conf >= 0.98: {len(wrong_hc)}/{len(sim_test)}) ===")
+    print(
+        f"=== 1. TEST-LABEL AUDIT (simulator wrong with conf >= 0.98: {len(wrong_hc)}/{len(sim_test)}) ==="
+    )
     if "is_label_noisy" in wrong_hc.columns:
-        print(f"is_label_noisy counts in wrong_hc: {wrong_hc['is_label_noisy'].value_counts().to_dict()}")
+        print(
+            f"is_label_noisy counts in wrong_hc: {wrong_hc['is_label_noisy'].value_counts().to_dict()}"
+        )
     for _, r in wrong_hc.head(40).iterrows():
         print(
             f"  RAW={r['description']!r} | raw_cat={r['raw_category']} | "
@@ -33,7 +37,18 @@ def main() -> None:
 
     # 2. Cross-source merchant label audit
     print("\n=== 2. CROSS-SOURCE MERCHANT LABEL AUDIT ===")
-    target_merchants = ["blinkit", "zepto", "instamart", "irctc", "ola", "uber", "netflix", "amazon", "swiggy", "zomato"]
+    target_merchants = [
+        "blinkit",
+        "zepto",
+        "instamart",
+        "irctc",
+        "ola",
+        "uber",
+        "netflix",
+        "amazon",
+        "swiggy",
+        "zomato",
+    ]
     full_df["norm"] = full_df["description"].astype(str).map(normalize_text)
     for m in target_merchants:
         sub = full_df[full_df["norm"].str.contains(m, na=False)]

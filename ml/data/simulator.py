@@ -341,16 +341,82 @@ def _make_external_id(seed: int, seq: int, prefix: str) -> str:
 _PERSONA_HOUR_WEIGHTS: dict[Persona, tuple[int, ...]] = {
     # Hours 0..23: daytime/evening peaks per persona, near-zero in 01:00-04:59
     Persona.STUDENT: (
-        1, 0, 0, 0, 0, 0, 1, 2, 4, 6, 8, 10,
-        14, 14, 10, 8, 9, 11, 14, 16, 15, 12, 8, 3,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2,
+        4,
+        6,
+        8,
+        10,
+        14,
+        14,
+        10,
+        8,
+        9,
+        11,
+        14,
+        16,
+        15,
+        12,
+        8,
+        3,
     ),
     Persona.SALARIED: (
-        0, 0, 0, 0, 0, 0, 1, 3, 7, 10, 9, 8,
-        14, 14, 8, 6, 7, 10, 15, 18, 16, 11, 5, 1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        3,
+        7,
+        10,
+        9,
+        8,
+        14,
+        14,
+        8,
+        6,
+        7,
+        10,
+        15,
+        18,
+        16,
+        11,
+        5,
+        1,
     ),
     Persona.FREELANCER: (
-        1, 0, 0, 0, 0, 0, 1, 2, 5, 8, 11, 12,
-        13, 12, 11, 10, 11, 12, 14, 15, 13, 9, 4, 2,
+        1,
+        0,
+        0,
+        0,
+        0,
+        0,
+        1,
+        2,
+        5,
+        8,
+        11,
+        12,
+        13,
+        12,
+        11,
+        10,
+        11,
+        12,
+        14,
+        15,
+        13,
+        9,
+        4,
+        2,
     ),
 }
 _HOURS_24 = tuple(range(24))
@@ -536,7 +602,9 @@ def iter_transactions(
             if chosen_type == "amount_spike":
                 tmpl = rng.choices(_COMMON_MERCHANTS, weights=weights, k=1)[0]
                 raw_variant = rng.choice(tmpl.raw_variants)
-                amount = max(100, (int(tmpl.max_paise * rng.uniform(5.0, 9.0)) * scale_num) // scale_den)
+                amount = max(
+                    100, (int(tmpl.max_paise * rng.uniform(5.0, 9.0)) * scale_num) // scale_den
+                )
                 seq += 1
                 yield SimulatedTransaction(
                     occurred_at=datetime.combine(
@@ -557,7 +625,9 @@ def iter_transactions(
             elif chosen_type == "odd_hour":
                 tmpl = rng.choices(_COMMON_MERCHANTS, weights=weights, k=1)[0]
                 raw_variant = rng.choice(tmpl.raw_variants)
-                amount = max(100, (rng.randint(tmpl.min_paise, tmpl.max_paise) * scale_num) // scale_den)
+                amount = max(
+                    100, (rng.randint(tmpl.min_paise, tmpl.max_paise) * scale_num) // scale_den
+                )
                 seq += 1
                 yield SimulatedTransaction(
                     occurred_at=datetime.combine(

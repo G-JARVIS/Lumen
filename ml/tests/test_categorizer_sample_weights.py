@@ -39,6 +39,4 @@ def test_sample_weight_changes_svc_and_lr_decisions() -> None:
         m_w.fit(texts, labels, sample_weight=weights)
         p_w = m_w.predict_proba_raw(texts)
 
-        assert not np.allclose(p_unw, p_w, atol=1e-4), (
-            f"sample_weight had no effect on {clf_type}!"
-        )
+        assert not np.allclose(p_unw, p_w, atol=1e-4), f"sample_weight had no effect on {clf_type}!"

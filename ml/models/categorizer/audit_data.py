@@ -43,7 +43,9 @@ def main() -> None:
 
     print("\n=== 2. SIMULATOR FRACTION IN TRAIN ===")
     sim_train = (train_df["source_dataset"] == "lumen_simulator").sum()
-    print(f"Simulator rows in train: {sim_train}/{len(train_df)} ({100.0 * sim_train / len(train_df):.2f}%)")
+    print(
+        f"Simulator rows in train: {sim_train}/{len(train_df)} ({100.0 * sim_train / len(train_df):.2f}%)"
+    )
 
     model_path = Path("ml/artifacts/categorizer/model_a_best.joblib")
     if not model_path.exists():

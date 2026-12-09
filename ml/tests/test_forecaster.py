@@ -54,4 +54,8 @@ def test_monte_carlo_budget_risk_probability_and_monotonicity() -> None:
     )
     assert 0.0 <= low_risk.exceed_probability <= 1.0
     assert high_risk.exceed_probability > low_risk.exceed_probability
-    assert high_risk.projected_p10_minor <= high_risk.projected_p50_minor <= high_risk.projected_p90_minor
+    assert (
+        high_risk.projected_p10_minor
+        <= high_risk.projected_p50_minor
+        <= high_risk.projected_p90_minor
+    )

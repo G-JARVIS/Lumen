@@ -54,12 +54,16 @@ def run_sanity_checks(
     test_norm = test_df[text_col].astype(str).map(_normalize_for_overlap)
     overlap = train_texts.intersection(set(test_norm))
     if overlap:
-        print(f"WARNING: Found {len(overlap)} overlapping normalized texts between train and test; dropping from test.")
+        print(
+            f"WARNING: Found {len(overlap)} overlapping normalized texts between train and test; dropping from test."
+        )
         test_df.drop(test_df[test_norm.isin(overlap)].index, inplace=True)
         test_df.reset_index(drop=True, inplace=True)
         test_norm = test_df[text_col].astype(str).map(_normalize_for_overlap)
         overlap = train_texts.intersection(set(test_norm))
-    assert len(overlap) == 0, f"Found {len(overlap)} overlapping normalized texts between train and test!"
+    assert (
+        len(overlap) == 0
+    ), f"Found {len(overlap)} overlapping normalized texts between train and test!"
     print("OK: 0 normalized text overlaps between train and test.\n")
 
 
@@ -78,7 +82,11 @@ def _cap_others(df: pd.DataFrame, label_col: str, max_ratio: float, seed: int = 
     max_others = int((max_ratio / (1.0 - max_ratio)) * len(non_others))
     if len(others) > max_others:
         others = others.sample(n=max_others, random_state=seed)
-    return pd.concat([non_others, others], ignore_index=True).sample(frac=1.0, random_state=seed).reset_index(drop=True)
+    return (
+        pd.concat([non_others, others], ignore_index=True)
+        .sample(frac=1.0, random_state=seed)
+        .reset_index(drop=True)
+    )
 
 
 def _eval_row(
@@ -185,7 +193,9 @@ def main() -> None:
     test_texts = test_df[text_col].astype(str).tolist()
     test_labels = test_df[label_col].astype(str).tolist()
 
-    capped_df = _cap_others(train_df, label_col, cfg["training"]["others_cap_ratio"], cfg["training"]["random_state"])
+    capped_df = _cap_others(
+        train_df, label_col, cfg["training"]["others_cap_ratio"], cfg["training"]["random_state"]
+    )
     capped_texts = capped_df[text_col].astype(str).tolist()
     capped_labels = capped_df[label_col].astype(str).tolist()
 
@@ -264,7 +274,9 @@ def main() -> None:
     best_path = model_dir / "model_a_best.joblib"
 
     non_others_mask = np.array([y != "Others" for y in test_labels])
-    sim_mask = (test_df[cfg["data"]["source_col"]].astype(str) == cfg["data"]["simulator_source_value"]).to_numpy()
+    sim_mask = (
+        test_df[cfg["data"]["source_col"]].astype(str) == cfg["data"]["simulator_source_value"]
+    ).to_numpy()
 
     variants = [
         ("A: TF-IDF + LR", "lr", "Unweighted", train_texts, train_labels, None, None),
@@ -278,7 +290,15 @@ def main() -> None:
             None,
         ),
         ("A: TF-IDF + LR", "lr", "Others-Capped (<=25%)", capped_texts, capped_labels, None, None),
-        ("A: TF-IDF + LR", "lr", "class_weight=balanced", train_texts, train_labels, None, "balanced"),
+        (
+            "A: TF-IDF + LR",
+            "lr",
+            "class_weight=balanced",
+            train_texts,
+            train_labels,
+            None,
+            "balanced",
+        ),
         ("A: TF-IDF + LinearSVC", "svc", "Unweighted", train_texts, train_labels, None, None),
         (
             "A: TF-IDF + LinearSVC",
@@ -289,8 +309,24 @@ def main() -> None:
             _compute_sample_weights(train_df, cfg, cfg["training"]["india_simulator_weight"]),
             None,
         ),
-        ("A: TF-IDF + LinearSVC", "svc", "Others-Capped (<=25%)", capped_texts, capped_labels, None, None),
-        ("A: TF-IDF + LinearSVC", "svc", "class_weight=balanced", train_texts, train_labels, None, "balanced"),
+        (
+            "A: TF-IDF + LinearSVC",
+            "svc",
+            "Others-Capped (<=25%)",
+            capped_texts,
+            capped_labels,
+            None,
+            None,
+        ),
+        (
+            "A: TF-IDF + LinearSVC",
+            "svc",
+            "class_weight=balanced",
+            train_texts,
+            train_labels,
+            None,
+            "balanced",
+        ),
     ]
 
     for name, clf_type, mix_label, tr_x, tr_y, weights, cw in variants:
@@ -320,17 +356,40 @@ def main() -> None:
             assert classes is not None
 
             ece_b_all = compute_ece(test_labels, probs_b, classes)
-            ece_b_no = compute_ece([test_labels[i] for i in range(len(test_labels)) if non_others_mask[i]], probs_b[non_others_mask], classes)
-            ece_b_sim = compute_ece([test_labels[i] for i in range(len(test_labels)) if sim_mask[i]], probs_b[sim_mask], classes)
+            ece_b_no = compute_ece(
+                [test_labels[i] for i in range(len(test_labels)) if non_others_mask[i]],
+                probs_b[non_others_mask],
+                classes,
+            )
+            ece_b_sim = compute_ece(
+                [test_labels[i] for i in range(len(test_labels)) if sim_mask[i]],
+                probs_b[sim_mask],
+                classes,
+            )
 
             ece_a_all = compute_ece(test_labels, probs_a, classes)
-            ece_a_no = compute_ece([test_labels[i] for i in range(len(test_labels)) if non_others_mask[i]], probs_a[non_others_mask], classes)
-            ece_a_sim = compute_ece([test_labels[i] for i in range(len(test_labels)) if sim_mask[i]], probs_a[sim_mask], classes)
+            ece_a_no = compute_ece(
+                [test_labels[i] for i in range(len(test_labels)) if non_others_mask[i]],
+                probs_a[non_others_mask],
+                classes,
+            )
+            ece_a_sim = compute_ece(
+                [test_labels[i] for i in range(len(test_labels)) if sim_mask[i]],
+                probs_a[sim_mask],
+                classes,
+            )
 
             ece_str_b = f"{ece_b_all:.4f} / {ece_b_no:.4f} / {ece_b_sim:.4f}"
             ece_str_a = f"{ece_a_all:.4f} / {ece_a_no:.4f} / {ece_a_sim:.4f}"
 
-            slug = mix_label.lower().replace(" ", "_").replace("(", "").replace(")", "").replace("<=", "le").replace("=", "_")
+            slug = (
+                mix_label.lower()
+                .replace(" ", "_")
+                .replace("(", "")
+                .replace(")", "")
+                .replace("<=", "le")
+                .replace("=", "_")
+            )
             artifact_path = model_dir / f"model_a_{clf_type}_{slug}.joblib"
             model.save(artifact_path)
             size_mb = artifact_path.stat().st_size / (1024 * 1024)
@@ -378,7 +437,9 @@ def main() -> None:
     all_labels = sorted(set(test_labels))
 
     cm_path = figures_dir / "confusion_matrix_model_a.png"
-    save_confusion_matrix_plot(test_labels, best_preds, all_labels, cm_path, title=f"Confusion Matrix — {best_label}")
+    save_confusion_matrix_plot(
+        test_labels, best_preds, all_labels, cm_path, title=f"Confusion Matrix — {best_label}"
+    )
 
     probs_b = best_model.predict_proba_raw(test_texts)
     probs_a = best_model.predict_proba_calibrated(test_texts)

@@ -75,9 +75,7 @@ def _evaluate_model(
     macro = float(f1_score(labels, preds, average="macro", zero_division=0))
     weighted = float(f1_score(labels, preds, average="weighted", zero_division=0))
     unique_classes = sorted(set(labels))
-    per_class_arr = f1_score(
-        labels, preds, labels=unique_classes, average=None, zero_division=0
-    )
+    per_class_arr = f1_score(labels, preds, labels=unique_classes, average=None, zero_division=0)
     per_class = {
         cls: float(score) for cls, score in zip(unique_classes, per_class_arr, strict=True)
     }
@@ -181,8 +179,7 @@ def retrain_categorizer(
             seed=random_state,
         )
         class_deltas = {
-            cls: round(cand_val_cls[cls] - cur_val_cls.get(cls, 0.0), 6)
-            for cls in cand_val_cls
+            cls: round(cand_val_cls[cls] - cur_val_cls.get(cls, 0.0), 6) for cls in cand_val_cls
         }
         min_class_delta = min(class_deltas.values()) if class_deltas else 0.0
         promoted = (delta_macro > bootstrap_noise) and (min_class_delta >= -MAX_CLASS_DROP)

@@ -213,7 +213,20 @@ SIMULATOR_MERCHANTS: dict[str, list[tuple[str, list[str]]]] = {
     ],
 }
 
-_SUFFIXES = ["BLR", "MUMBAI", "DELHI", "HYDERABAD", "PUNE", "CHENNAI", "ONLINE", "STORE", "EXPRESS", "CORP", "BRANCH", "IN"]
+_SUFFIXES = [
+    "BLR",
+    "MUMBAI",
+    "DELHI",
+    "HYDERABAD",
+    "PUNE",
+    "CHENNAI",
+    "ONLINE",
+    "STORE",
+    "EXPRESS",
+    "CORP",
+    "BRANCH",
+    "IN",
+]
 _UPI_HANDLES = ["okicici", "ybl", "paytm", "axl", "ibl", "okaxis"]
 
 
@@ -318,18 +331,28 @@ def main(argv: list[str] | None = None) -> None:
     non_sim_test = test_orig[test_orig["source_dataset"] != "lumen_simulator"].copy()
 
     for df in (non_sim_train, non_sim_val, non_sim_test):
-        mask = (df["source_dataset"] == "expense_tracker_002") & (df["raw_category"] == "Food & Drink")
+        mask = (df["source_dataset"] == "expense_tracker_002") & (
+            df["raw_category"] == "Food & Drink"
+        )
         df.loc[mask, "category"] = "Food & Dining"
 
     # Generate 35k diverse simulator rows (train has 3% noise; val/test clean)
-    sim_full = generate_diverse_simulator(n_rows=35_000, seed=42, label_noise_rate=0.0, typo_rate=0.15)
+    sim_full = generate_diverse_simulator(
+        n_rows=35_000, seed=42, label_noise_rate=0.0, typo_rate=0.15
+    )
     all_merchants = sorted(sim_full["merchant_norm"].unique())
     rng = np.random.default_rng(42)
     n_holdout = max(45, int(0.30 * len(all_merchants)))  # >= 30% (>= 40)
     heldout_merchants = set(rng.choice(all_merchants, size=n_holdout, replace=False).tolist())
 
-    heldout_df = sim_full[sim_full["merchant_norm"].isin(heldout_merchants)].copy().reset_index(drop=True)
-    sim_in = sim_full[~sim_full["merchant_norm"].isin(heldout_merchants)].sort_values("occurred_at").reset_index(drop=True)
+    heldout_df = (
+        sim_full[sim_full["merchant_norm"].isin(heldout_merchants)].copy().reset_index(drop=True)
+    )
+    sim_in = (
+        sim_full[~sim_full["merchant_norm"].isin(heldout_merchants)]
+        .sort_values("occurred_at")
+        .reset_index(drop=True)
+    )
 
     n_in = len(sim_in)
     i1, i2 = int(0.70 * n_in), int(0.85 * n_in)
@@ -343,12 +366,20 @@ def main(argv: list[str] | None = None) -> None:
     for idx in np.where(noise_mask)[0]:
         cur = sim_train.iloc[idx]["category"]
         others = [c for c in all_cats if c != cur]
-        sim_train.iat[idx, sim_train.columns.get_loc("category")] = others[int(rng.integers(0, len(others)))]
+        sim_train.iat[idx, sim_train.columns.get_loc("category")] = others[
+            int(rng.integers(0, len(others)))
+        ]
         sim_train.iat[idx, sim_train.columns.get_loc("is_label_noisy")] = True
 
-    train_df = apply_mapping_conventions(pd.concat([non_sim_train, sim_train], ignore_index=True), mapping_cfg)
-    val_df = apply_mapping_conventions(pd.concat([non_sim_val, sim_val], ignore_index=True), mapping_cfg)
-    test_df = apply_mapping_conventions(pd.concat([non_sim_test, sim_test], ignore_index=True), mapping_cfg)
+    train_df = apply_mapping_conventions(
+        pd.concat([non_sim_train, sim_train], ignore_index=True), mapping_cfg
+    )
+    val_df = apply_mapping_conventions(
+        pd.concat([non_sim_val, sim_val], ignore_index=True), mapping_cfg
+    )
+    test_df = apply_mapping_conventions(
+        pd.concat([non_sim_test, sim_test], ignore_index=True), mapping_cfg
+    )
     heldout_df = apply_mapping_conventions(heldout_df, mapping_cfg)
 
     train_df.to_parquet(out_dir / "train_rebalanced.parquet", index=False)
@@ -360,9 +391,15 @@ def main(argv: list[str] | None = None) -> None:
     # Sealed test set is committed: write to scratch, promote only with --promote
     frozen_dir = guard.scratch_dir("ml/data/frozen")
     frozen_dir.mkdir(parents=True, exist_ok=True)
-    clean_sim = generate_diverse_simulator(n_rows=10_500, seed=999, label_noise_rate=0.0, typo_rate=0.15)
-    clean_sim = clean_sim[~clean_sim["merchant_norm"].isin(heldout_merchants)].reset_index(drop=True)
-    final_test_df = apply_mapping_conventions(pd.concat([non_sim_test, clean_sim], ignore_index=True), mapping_cfg)
+    clean_sim = generate_diverse_simulator(
+        n_rows=10_500, seed=999, label_noise_rate=0.0, typo_rate=0.15
+    )
+    clean_sim = clean_sim[~clean_sim["merchant_norm"].isin(heldout_merchants)].reset_index(
+        drop=True
+    )
+    final_test_df = apply_mapping_conventions(
+        pd.concat([non_sim_test, clean_sim], ignore_index=True), mapping_cfg
+    )
     final_test_path = frozen_dir / "final_test.parquet"
     final_test_df.to_parquet(final_test_path, index=False)
     sha256 = hashlib.sha256(final_test_path.read_bytes()).hexdigest()
@@ -372,8 +409,15 @@ def main(argv: list[str] | None = None) -> None:
         encoding="utf-8",
     )
 
-    print(f"Total simulator merchants: {len(all_merchants)} | Held-out merchants: {len(heldout_merchants)} ({100*len(heldout_merchants)/len(all_merchants):.1f}%)")
-    for name, df in [("train", train_df), ("val", val_df), ("final_test", final_test_df), ("merchant_heldout", heldout_df)]:
+    print(
+        f"Total simulator merchants: {len(all_merchants)} | Held-out merchants: {len(heldout_merchants)} ({100*len(heldout_merchants)/len(all_merchants):.1f}%)"
+    )
+    for name, df in [
+        ("train", train_df),
+        ("val", val_df),
+        ("final_test", final_test_df),
+        ("merchant_heldout", heldout_df),
+    ]:
         u_cnt = df["description"].astype(str).map(normalize_text).nunique()
         print(f"  {name}: rows={len(df)}, unique_norm_texts={u_cnt}")
     sim_u = sim_full["description"].astype(str).map(normalize_text).nunique()

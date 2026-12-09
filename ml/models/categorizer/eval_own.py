@@ -49,10 +49,16 @@ def _bootstrap_ci(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Evaluate Model A on hand-labelled personal transactions.")
+    parser = argparse.ArgumentParser(
+        description="Evaluate Model A on hand-labelled personal transactions."
+    )
     parser.add_argument("--csv", type=Path, default=Path("ml/data/own_eval/my_transactions.csv"))
-    parser.add_argument("--model", type=Path, default=Path("ml/artifacts/categorizer/model_a_v2.joblib"))
-    parser.add_argument("--thresholds", type=Path, default=Path("ml/config/categorizer_thresholds.yaml"))
+    parser.add_argument(
+        "--model", type=Path, default=Path("ml/artifacts/categorizer/model_a_v2.joblib")
+    )
+    parser.add_argument(
+        "--thresholds", type=Path, default=Path("ml/config/categorizer_thresholds.yaml")
+    )
     parser.add_argument("--errors-out", type=Path, default=Path("ml/reports/own_eval_errors.csv"))
     args = parser.parse_args()
 
@@ -66,7 +72,9 @@ def main() -> None:
     raw_labels = df["my_label"].astype(str).str.strip().tolist()
     bad_labels = sorted({lbl for lbl in raw_labels if lbl not in valid_set})
     if bad_labels:
-        print("ERROR: Unknown labels found in my_label. Fix them before evaluating:", file=sys.stderr)
+        print(
+            "ERROR: Unknown labels found in my_label. Fix them before evaluating:", file=sys.stderr
+        )
         for bad in bad_labels:
             suggestion = _closest_label(bad, valid_labels)
             print(f"  - {bad!r} -> closest valid label: {suggestion!r}", file=sys.stderr)
@@ -133,7 +141,9 @@ def main() -> None:
     yt_arr = np.asarray(raw_labels)
     yp_arr = np.asarray(y_pred)
 
-    print(f"\n=== CONFIDENCE BANDS (auto>={auto_min:.2f}, review=[{suggest_floor:.2f}, {auto_min:.2f}), suggest<{suggest_floor:.2f}) ===")
+    print(
+        f"\n=== CONFIDENCE BANDS (auto>={auto_min:.2f}, review=[{suggest_floor:.2f}, {auto_min:.2f}), suggest<{suggest_floor:.2f}) ==="
+    )
     bands = [
         ("auto", confs >= auto_min),
         ("review", (confs >= suggest_floor) & (confs < auto_min)),
@@ -149,9 +159,9 @@ def main() -> None:
     err_df = df.copy()
     err_df["predicted_label"] = y_pred
     err_df["confidence"] = confs
-    wrong_df = err_df[err_df["my_label"].astype(str).str.strip() != err_df["predicted_label"]].sort_values(
-        "confidence", ascending=False
-    )
+    wrong_df = err_df[
+        err_df["my_label"].astype(str).str.strip() != err_df["predicted_label"]
+    ].sort_values("confidence", ascending=False)
 
     args.errors_out.parent.mkdir(parents=True, exist_ok=True)
     wrong_df.to_csv(args.errors_out, index=False)
