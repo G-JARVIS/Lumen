@@ -6,6 +6,7 @@ alert_budget_pct: 0.02
 daily_alert_cap_per_user: 2
 target_fp_per_user_month: 3.0
 duplicate_window_minutes: 120
+duplicate_min_amount_minor: 50000
 zscore_threshold: 11.23
 isolation_forest_threshold: 0.6055
 velocity_threshold: 3.0

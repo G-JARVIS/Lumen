@@ -121,3 +121,44 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
   - `new_merchant_large` recall for Z-Score and Frugal Union dropped from 87.5% to **29.2%**. The cause is 8b's low-history gating: a first visit to a merchant has no merchant baseline, so no amount-spike alert is raised. This is the intended trade-off, but it is larger than 8b's replay suggested.
   - `amount_spike` recall rose from 75.0% to **100.0%**. This is because 8b added the per-merchant baseline.
 - **No threshold change proposed.** The gaps are `odd_hour` (0%) and `new_merchant_large` in production (29.2%). Neither is a threshold problem: the first has no detector feature, and the second is a gating/design choice. A proposal would need validation-user evidence, which this run did not produce. See the deferred items.
+
+### Item 5 — False alarms (**synthetic only**, measured 2026-12-09)
+**(a) Why do bpcl / hpcl / indianoil get category-level baselines?** This was diagnosed on 12 simulated users (student/salaried/freelancer × seeds 101/202/303/404), 90 days from 2026-06-01, with simulator category hints. Each fuel transaction was scored with the production `merchant_or_category_median_and_mad`.
+- There are 173 fuel transactions (10 / 15 / 20 per user: min / median / max). **147 were scored against the Transport category baseline and 26 against their own merchant baseline.**
+- Prior same-brand fills at scoring time (count of transactions): 0: 36 · 1: 34 · 2: 33 · 3: 25 · 4: 19 · 5: 13 · 6: 8 · 7: 4 · 8: 1.
+- 20 fuel transactions were flagged, **all at category scope**. Each had ≤ 4 prior fills at that brand, but 1–18 prior fills at *any* fuel brand.
+- The median Transport baseline for the flagged transactions was ₹169 (ride fares), against a median flagged fill of ₹2,159.
+- Merchant-scope fuel transactions flagged: **0 of 26**.
+- **Cause**: the per-merchant path works, but a user's fills are spread across three brands. Each brand stays below `min_merchant_txns=5`, so scoring falls back to Transport, which is dominated by small ride fares.
+- **Proposed fix (not applied; it needs validation-user evidence first)**: a merchant-group or sub-category baseline that pools hpcl / bpcl / indianoil as "fuel".
+
+**(b) Changes**
+- New config key `duplicate_min_amount_minor: 50000` (Rs 500) in [anomaly_thresholds.yaml](../ml/config/anomaly_thresholds.yaml).
+  - The loader defaults it to 50000 when the key is absent. This adds a key; no existing threshold changed.
+  - [DuplicateChargeDetector](../ml/models/anomaly/rules.py) ignores targets below this amount.
+- New wording:
+  - Duplicate: "Possible duplicate: ₹X at M charged twice within N min".
+  - Burst (velocity and IF reasons): "Unusually many transactions: N in 60 minutes (scope)".
+- Tests:
+  - New file [test_duplicate_min_amount_and_wording.py](../ml/tests/test_duplicate_min_amount_and_wording.py), with 10 cases: boundary at 49,999 / 50,000, the configurable override, the missing-key default, and both wordings.
+  - Existing duplicate fixtures were moved above the floor.
+  - The API duplicate test now uses Rs 650 and asserts the new wording.
+  - Results: `ml/tests` **117 passed**; `apps/api` (REDIS_URL unset) **50 passed**.
+
+**(c) 12-user 90-day replay** (same users as (a); production Frugal Union + recurring suppression + daily cap; run twice in this session, with only the duplicate minimum changed)
+
+| | duplicate min = 0 (old rule) | **duplicate min = Rs 500 (committed)** |
+|---|---|---|
+| Insights raised | 51 | **46** |
+| Real (matches an injected anomaly) | 29 | **24** |
+| False | 22 | **22** |
+| False by type | amount_spike 21, burst_small 1 | amount_spike 21, burst_small 1 |
+| Fuel (hpcl 8, bpcl 6, indianoil 5) share of false | 19 / 22 = 86.4% | **19 / 22 = 86.4%** |
+| duplicate_charge alerts (amounts, Rs) | 7 real (50, 175, 198, 283, 432, 2,134, 3,708) | 2 real (2,134, 3,708) |
+| Reasons not naming a specific signal | 0 | 0 |
+
+- **What this shows, on synthetic data**:
+  - The Rs 500 floor removed **5 alerts, and all 5 were real injected duplicates**. It removed **no false alarms**.
+  - The simulator injects small duplicates and never generates legitimate repeat small purchases. So this data can show only the floor's cost, not its intended benefit (fewer alerts on two coffees).
+  - The floor is kept at the requested Rs 500 as a product choice. Its benefit is unmeasured until there is real data.
+- **The false alarms are fuel amount spikes** (see (a)). They are unchanged by (b).

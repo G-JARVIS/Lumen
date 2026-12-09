@@ -124,7 +124,7 @@ def test_combined_low_history_spike_is_not_alerted_and_does_not_inflate_severity
 
 def test_combined_duplicate_on_thin_history_is_not_marked_low_confidence() -> None:
     cfg = load_anomaly_thresholds()
-    history = _make_normal_history(n=3)
+    history = _make_normal_history(n=3, scale=2)  # Rs 600-680: above the duplicate minimum
     dup = AnomalyTxn(
         txn_id="dup",
         occurred_at=history[-1].occurred_at + timedelta(minutes=10),
@@ -182,12 +182,20 @@ def test_union_combiner_recall_at_least_best_single_component() -> None:
         merchant_norm="swiggy",
         category="Food & Dining",
     )
+    first_charge = AnomalyTxn(
+        txn_id="dup-0",
+        occurred_at=history[-1].occurred_at + timedelta(hours=1),
+        amount_minor=60_000,
+        merchant_norm="swiggy",
+        category="Food & Dining",
+    )
+    dup_hist = history + [first_charge]
     dup = AnomalyTxn(
         txn_id="dup",
-        occurred_at=history[-1].occurred_at + timedelta(minutes=15),
-        amount_minor=history[-1].amount_minor,
-        merchant_norm=history[-1].merchant_norm,
-        category=history[-1].category,
+        occurred_at=first_charge.occurred_at + timedelta(minutes=15),
+        amount_minor=60_000,
+        merchant_norm="swiggy",
+        category="Food & Dining",
     )
     burst_hist = history + [
         AnomalyTxn(
@@ -207,7 +215,7 @@ def test_union_combiner_recall_at_least_best_single_component() -> None:
         category="Food & Dining",
     )
 
-    for target, hist in [(spike, history), (dup, history), (burst_target, burst_hist)]:
+    for target, hist in [(spike, history), (dup, dup_hist), (burst_target, burst_hist)]:
         comp_flags = [
             z_det.score(target, hist).is_flagged,
             if_det.score(target, hist).is_flagged,

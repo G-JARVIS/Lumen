@@ -130,7 +130,7 @@ class VelocityBurstDetector:
         if flagged:
             count_int = int(round(max(m_1h, w_1h)))
             scope = target.merchant_norm or target.wallet_type
-            reasons.append(f"{count_int} transactions in 60 minutes ({scope})")
+            reasons.append(f"Unusually many transactions: {count_int} in 60 minutes ({scope})")
 
         return AnomalyScore(
             score=round(norm_score, 6),

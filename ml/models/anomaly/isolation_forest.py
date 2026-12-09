@@ -173,7 +173,7 @@ class IsolationForestDetector:
         if hour_dev >= 0.80 or (1 <= int(vec[1]) <= 4):
             reasons.append(f"unusual hour for you ({target.occurred_at.strftime('%H:%M')})")
         if vec[6] >= 3.0:
-            reasons.append(f"{int(vec[6])} transactions in 60 minutes")
+            reasons.append(f"Unusually many transactions: {int(vec[6])} in 60 minutes")
         if not reasons:
             flagged = False
 

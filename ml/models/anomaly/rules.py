@@ -13,7 +13,11 @@ from ml.models.anomaly.interface import (
 
 
 class DuplicateChargeDetector:
-    """Method (c): Flags identical merchant_norm + amount_minor within a short window."""
+    """Method (c): Flags identical merchant_norm + amount_minor within a short window.
+
+    Amounts below ``duplicate_min_amount_minor`` (default Rs 500) are ignored: two
+    identical small purchases (two coffees) are usually legitimate.
+    """
 
     def __init__(self, thresholds: AnomalyThresholds | None = None) -> None:
         self.model_name = "duplicate_charge_rule"
@@ -24,7 +28,11 @@ class DuplicateChargeDetector:
         target: AnomalyTxn,
         history: Sequence[AnomalyTxn],
     ) -> AnomalyScore:
-        if target.txn_type != "expense" or not target.merchant_norm:
+        if (
+            target.txn_type != "expense"
+            or not target.merchant_norm
+            or target.amount_minor < self._thresholds.duplicate_min_amount_minor
+        ):
             return AnomalyScore(
                 score=0.0,
                 is_flagged=False,
@@ -54,7 +62,8 @@ class DuplicateChargeDetector:
                     severity="high",
                     anomaly_reason_type="duplicate_charge",
                     reasons=(
-                        f"Duplicate charge of ₹{rupees:,.0f} at {target.merchant_norm} within {mins} min",
+                        f"Possible duplicate: ₹{rupees:,.0f} at {target.merchant_norm} "
+                        f"charged twice within {mins} min",
                     ),
                     contributions={"duplicate_match": 1.0, "delta_minutes": float(mins)},
                     low_confidence=False,

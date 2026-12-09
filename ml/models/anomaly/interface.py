@@ -74,6 +74,7 @@ class AnomalyThresholds:
     isolation_forest_threshold: float
     velocity_threshold: float
     combined_threshold: float
+    duplicate_min_amount_minor: int = 50_000
 
 
 @lru_cache(maxsize=4)
@@ -94,6 +95,7 @@ def load_anomaly_thresholds(path: Path | None = None) -> AnomalyThresholds:
         isolation_forest_threshold=float(raw["isolation_forest_threshold"]),
         velocity_threshold=float(raw.get("velocity_threshold", 3.0)),
         combined_threshold=float(raw["combined_threshold"]),
+        duplicate_min_amount_minor=int(raw.get("duplicate_min_amount_minor", 50_000)),
     )
 
 

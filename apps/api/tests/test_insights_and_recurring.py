@@ -63,7 +63,7 @@ async def test_duplicate_insight_idempotency_daily_cap_and_feedback(
         "/api/v1/transactions",
         json={
             "wallet_id": wallet_id,
-            "amount_minor": 45_000,
+            "amount_minor": 65_000,
             "type": "expense",
             "category_id": cats["Food & Dining"],
             "merchant_raw": "Swiggy",
@@ -78,7 +78,7 @@ async def test_duplicate_insight_idempotency_daily_cap_and_feedback(
         "/api/v1/transactions",
         json={
             "wallet_id": wallet_id,
-            "amount_minor": 45_000,
+            "amount_minor": 65_000,
             "type": "expense",
             "category_id": cats["Food & Dining"],
             "merchant_raw": "Swiggy",
@@ -102,6 +102,7 @@ async def test_duplicate_insight_idempotency_daily_cap_and_feedback(
     ins_id = insights[0]["id"]
     assert insights[0]["payload"]["config_version"] == "1.0"
     assert len(insights[0]["payload"]["reasons"]) >= 1
+    assert insights[0]["payload"]["reasons"][0].startswith("Possible duplicate: ₹650 at swiggy")
 
     # Dismiss feedback down-weights that anomaly type
     fb_res = await client.post(
