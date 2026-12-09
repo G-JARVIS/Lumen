@@ -18,7 +18,7 @@ from ml.models.anomaly.interface import (
 )
 from ml.models.anomaly.rules import DuplicateChargeDetector  # noqa: F401
 from ml.models.anomaly.velocity import compute_hour_deviation, compute_velocity_features
-from ml.models.anomaly.zscore import category_median_and_mad
+from ml.models.anomaly.zscore import amount_baseline_is_reliable, category_median_and_mad
 
 _WALLET_CODES: dict[str, float] = {
     "upi": 0.0,
@@ -88,9 +88,7 @@ def extract_features(
                 days_since = min(90.0, delta_days)
                 break
 
-    vel = compute_velocity_features(
-        target, history, min_category_txns=min_category_txns
-    )
+    vel = compute_velocity_features(target, history, min_category_txns=min_category_txns)
     w_code = _WALLET_CODES.get(target.wallet_type, 0.0)
     c_code = _CATEGORY_CODES.get(target.category, 11.0)
     vec = np.asarray(
@@ -163,14 +161,13 @@ class IsolationForestDetector:
         assert self._feat_mean is not None and self._feat_std is not None
         z_devs = (vec - self._feat_mean) / self._feat_std
         contributions = {
-            name: round(float(val), 4)
-            for name, val in zip(FEATURE_NAMES, z_devs, strict=True)
+            name: round(float(val), 4) for name, val in zip(FEATURE_NAMES, z_devs, strict=True)
         }
 
+        baseline_ok = amount_baseline_is_reliable(target.category, low_conf)
         reasons: list[str] = []
-        if ratio >= 2.5:
-            suffix = " (low history)" if low_conf else ""
-            reasons.append(f"{ratio:.1f}x your usual {target.category} spend{suffix}")
+        if ratio >= 2.5 and baseline_ok:
+            reasons.append(f"{ratio:.1f}x your usual {target.category} spend")
         if vec[4] >= 0.5:
             reasons.append("first time at this merchant")
         if hour_dev >= 0.80 or (1 <= int(vec[1]) <= 4):
@@ -188,8 +185,11 @@ class IsolationForestDetector:
                 reason_type = "burst_small"
             elif hour_dev >= 0.80 or (1 <= int(vec[1]) <= 4):
                 reason_type = "odd_hour"
-            else:
+            elif baseline_ok:
                 reason_type = "amount_spike"
+            else:
+                # No amount-spike alerts against an "Others" / below-minimum-history baseline
+                flagged = False
 
         return AnomalyScore(
             score=round(prob_score, 6),

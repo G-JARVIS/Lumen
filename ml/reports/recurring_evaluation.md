@@ -4,7 +4,7 @@
 
 | Benchmark | Precision | Recall | Next-Date MAE (Days) |
 | :--- | :---: | :---: | :---: |
-| Simulated Subscriptions (30 users, Synthetic Only) | 98.4% | 100.0% | 0.00 |
+| Simulated Subscriptions (30 users, Synthetic Only) | 100.0% | 100.0% | 0.00 |
 | MoneyData (Real) | N/A | N/A | N/A (deferred) |
 
 ## Recurring + Anomaly Integration Examples

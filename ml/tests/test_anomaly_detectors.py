@@ -3,9 +3,13 @@ from datetime import UTC, datetime, timedelta
 import numpy as np
 from hypothesis import given, settings
 from hypothesis import strategies as st
-
 from ml.models.anomaly.combined import CombinedAnomalyDetector
-from ml.models.anomaly.interface import AnomalyTxn, load_anomaly_thresholds
+from ml.models.anomaly.interface import (
+    AnomalyScore,
+    AnomalyThresholds,
+    AnomalyTxn,
+    load_anomaly_thresholds,
+)
 from ml.models.anomaly.isolation_forest import IsolationForestDetector, extract_features
 from ml.models.anomaly.rules import DuplicateChargeDetector
 from ml.models.anomaly.velocity import VelocityBurstDetector
@@ -27,27 +31,138 @@ def _make_normal_history(n: int = 30, scale: int = 1) -> list[AnomalyTxn]:
     ]
 
 
-def test_cold_start_uses_global_prior_and_sets_low_confidence() -> None:
-    det = RobustZScoreDetector()
-    short_history = _make_normal_history(n=3)
-    target = AnomalyTxn(
+def _spike(amount_minor: int = 500_000, category: str = "Food & Dining") -> AnomalyTxn:
+    return AnomalyTxn(
         txn_id="t-1",
         occurred_at=datetime(2026, 2, 1, 14, 0, tzinfo=UTC),
-        amount_minor=500_000,
+        amount_minor=amount_minor,
         merchant_norm="swiggy",
-        category="Food & Dining",
+        category=category,
     )
-    res = det.score(target, short_history)
+
+
+def _with_category(history: list[AnomalyTxn], category: str) -> list[AnomalyTxn]:
+    return [
+        AnomalyTxn(
+            txn_id=t.txn_id,
+            occurred_at=t.occurred_at,
+            amount_minor=t.amount_minor,
+            merchant_norm=t.merchant_norm,
+            category=category,
+            wallet_type=t.wallet_type,
+        )
+        for t in history
+    ]
+
+
+def test_cold_start_below_min_history_skips_spike_alert_and_sets_low_confidence() -> None:
+    det = RobustZScoreDetector()
+    res = det.score(_spike(), _make_normal_history(n=3))  # ~15x the usual amount
+    assert res.is_flagged is False
     assert res.low_confidence is True
+    assert res.anomaly_reason_type == "normal"
+    assert res.reasons == ()
+    assert res.score == 0.0
+
+
+def test_spike_flagging_respects_configured_min_merchant_history_boundary() -> None:
+    cfg = load_anomaly_thresholds()
+    det = RobustZScoreDetector(thresholds=cfg)
+    n = cfg.min_merchant_txns
+    assert n < cfg.cold_start_min_category_txns  # category baseline stays below minimum
+
+    below = det.score(_spike(), _make_normal_history(n=n - 1))
+    assert below.is_flagged is False and below.low_confidence is True
+
+    at_min = det.score(_spike(), _make_normal_history(n=n))
+    assert at_min.is_flagged is True and at_min.low_confidence is False
+    assert at_min.anomaly_reason_type == "amount_spike"
+    assert any("swiggy" in r for r in at_min.reasons)
+
+
+def test_reliable_category_baseline_still_flags_amount_spike() -> None:
+    det = RobustZScoreDetector()
+    res = det.score(_spike(), _make_normal_history(n=30))
     assert res.is_flagged is True
-    assert any("Food & Dining" in r for r in res.reasons)
+    assert res.low_confidence is False
+    assert res.reasons and "your usual" in res.reasons[0]
+    assert "low history" not in res.reasons[0]
+
+
+def test_others_category_never_raises_amount_spike_even_with_long_history() -> None:
+    det = RobustZScoreDetector()
+    history = _with_category(_make_normal_history(n=60), "Others")
+    res = det.score(_spike(amount_minor=5_000_000, category="Others"), history)
+    assert res.is_flagged is False
+    assert res.low_confidence is True
+    assert res.reasons == ()
+    assert res.contributions["robust_z"] == 0.0
+
+
+def _frugal_union(cfg: AnomalyThresholds) -> CombinedAnomalyDetector:
+    class _NoIF:
+        model_name = "disabled_if"
+
+        def score(self, target: AnomalyTxn, history: list[AnomalyTxn]) -> AnomalyScore:
+            return AnomalyScore(0.0, False, "low", "normal", (), {}, False, cfg.version)
+
+    return CombinedAnomalyDetector(
+        zscore_detector=RobustZScoreDetector(thresholds=cfg),
+        iforest_detector=_NoIF(),  # type: ignore[arg-type]
+        thresholds=cfg,
+    )
+
+
+def test_combined_low_history_spike_is_not_alerted_and_does_not_inflate_severity() -> None:
+    cfg = load_anomaly_thresholds()
+    res = _frugal_union(cfg).score(_spike(), _make_normal_history(n=3))
+    assert res.is_flagged is False
+    assert res.score < 0.5  # z (~58 here) must not push the union over its flag boundary
+    assert res.low_confidence is True
+    assert not any("your usual" in r for r in res.reasons)
+
+
+def test_combined_duplicate_on_thin_history_is_not_marked_low_confidence() -> None:
+    cfg = load_anomaly_thresholds()
+    history = _make_normal_history(n=3)
+    dup = AnomalyTxn(
+        txn_id="dup",
+        occurred_at=history[-1].occurred_at + timedelta(minutes=10),
+        amount_minor=history[-1].amount_minor,
+        merchant_norm=history[-1].merchant_norm,
+        category=history[-1].category,
+    )
+    res = _frugal_union(cfg).score(dup, history)
+    assert res.is_flagged is True
+    assert res.anomaly_reason_type == "duplicate_charge"
+    assert res.low_confidence is False
+
+
+def test_isolation_forest_does_not_cite_amount_ratio_for_others_or_thin_baseline() -> None:
+    cfg = load_anomaly_thresholds()
+    history = _make_normal_history(n=30)
+    x_norm = np.vstack(
+        [extract_features(t, history[:i])[0] for i, t in enumerate(history) if i >= 5]
+    )
+    if_det = IsolationForestDetector(thresholds=cfg).fit(x_norm)
+
+    others_hist = _with_category(history, "Others")
+    for target, hist in [
+        (_spike(amount_minor=5_000_000, category="Others"), others_hist),
+        (_spike(amount_minor=5_000_000), history[:3]),
+    ]:
+        res = if_det.score(target, hist)
+        assert not any("your usual" in r for r in res.reasons)
+        assert res.anomaly_reason_type != "amount_spike"
 
 
 def test_union_combiner_recall_at_least_best_single_component() -> None:
     cfg = load_anomaly_thresholds()
     history = _make_normal_history(n=30)
 
-    x_norm = np.vstack([extract_features(t, history[:i])[0] for i, t in enumerate(history) if i >= 5])
+    x_norm = np.vstack(
+        [extract_features(t, history[:i])[0] for i, t in enumerate(history) if i >= 5]
+    )
     if_det = IsolationForestDetector(thresholds=cfg).fit(x_norm)
     z_det = RobustZScoreDetector(thresholds=cfg)
     dup_det = DuplicateChargeDetector(thresholds=cfg)

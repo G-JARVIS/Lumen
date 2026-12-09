@@ -342,7 +342,10 @@ async def test_sms_ingest_endpoint_and_user_isolation(client: AsyncClient) -> No
     headers_a, wallet_a = await _register_and_create_wallet(client, "iso_a@example.in")
     headers_b, wallet_b = await _register_and_create_wallet(client, "iso_b@example.in")
 
-    sms_text = "Rs.349.00 debited from a/c **1234 on 15-11-26 to VPA swiggy@okaxis (UPI Ref No 402918334)."
+    sms_text = (
+        "Rs.349.00 debited from a/c **1234 on 15-11-26 to VPA swiggy@okaxis "
+        "(UPI Ref No 402918334)."
+    )
     r1 = await client.post(
         "/api/v1/ingestion/sms",
         headers=headers_a,

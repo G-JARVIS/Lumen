@@ -52,17 +52,16 @@ class CombinedAnomalyDetector:
         if_res = self._if.score(target, history)
         vel_res = self._vel.score(target, history)
 
-        flagged = (
-            dup_res.is_flagged
-            or z_res.is_flagged
-            or if_res.is_flagged
-            or vel_res.is_flagged
-        )
+        flagged = dup_res.is_flagged or z_res.is_flagged or if_res.is_flagged or vel_res.is_flagged
 
         # Calibrated severity relative to each component's threshold (>= 1.0 iff component flagged)
         dup_rel = 1.8 if dup_res.is_flagged else 0.0
-        z_rel = z_res.contributions.get("robust_z", 0.0) / max(
-            self._thresholds.zscore_threshold, 1e-6
+        # An unreliable amount baseline (Others / below minimum history) must not inflate severity
+        z_rel = (
+            0.0
+            if z_res.low_confidence
+            else z_res.contributions.get("robust_z", 0.0)
+            / max(self._thresholds.zscore_threshold, 1e-6)
         )
         if_rel = if_res.score / max(self._thresholds.isolation_forest_threshold, 1e-6)
         vel_peak = max(
@@ -102,6 +101,14 @@ class CombinedAnomalyDetector:
         else:
             reason_type = "normal"
 
+        # Low confidence only when every component that raised the flag relied on a thin baseline
+        # (a duplicate/velocity flag is not weakened by short amount history).
+        flagging = [r for r in (dup_res, z_res, if_res, vel_res) if r.is_flagged]
+        if flagging:
+            low_confidence = all(r.low_confidence for r in flagging)
+        else:
+            low_confidence = z_res.low_confidence or if_res.low_confidence
+
         return AnomalyScore(
             score=round(calibrated_score, 6),
             is_flagged=flagged,
@@ -109,6 +116,6 @@ class CombinedAnomalyDetector:
             anomaly_reason_type=reason_type,
             reasons=tuple(merged_reasons),
             contributions=merged_contrib,
-            low_confidence=z_res.low_confidence or if_res.low_confidence,
+            low_confidence=low_confidence,
             config_version=self._thresholds.version,
         )
