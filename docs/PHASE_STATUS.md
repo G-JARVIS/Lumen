@@ -74,3 +74,50 @@
 - **Daily alert cap keyed on wall-clock day**: a 90-day backfill produces at most `daily_alert_cap_per_user` (2) insights, as seen in the end-to-end run.
 - **Categorise vs analyse ordering (unverified risk)**: Celery runs `categorize_transaction` and `analyze_transaction_insights` concurrently; a transaction analysed before categorisation is treated as `Others` and, after 8b, never yields an amount-spike alert. Verify ordering or chain the tasks.
 - **Pre-existing lint drift**: 11 `apps/api` files fail `black --check` (ingestion/repository modules from earlier phases; not touched in 8b). Host-run API tests need `REDIS_URL` pointing at a reachable Redis (the default `redis://redis:6379` only resolves inside Compose).
+
+## Phase 8c — Cleanup Before Frontend (alert cap, pipeline order, eval safety, re-measure, false alarms, hermetic tests, formatting, git)
+- **Date**: 2026-12-09
+
+### Item 4 — Phase 8 anomaly evaluation re-measured (**synthetic only**, measured 2026-12-09)
+- Command: `ml/.venv/Scripts/python.exe -m ml.models.anomaly.evaluate` (no `--retune`, no `--promote`) at commit `5ed7fc0`; 12 min 32 s; exit 0. Outputs went to `ml/artifacts/_scratch/anomaly_eval/`; the report was then copied to [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md).
+- **Thresholds unchanged**: `sha256sum -c` on `ml/config/anomaly_thresholds.yaml` and `ml/artifacts/anomaly/iforest_v1.joblib` before/after the run -> both `OK` (byte-identical). `zscore_threshold=11.23` (tuned on validation users), `min_merchant_txns=5`, `cold_start_min_category_txns=20`.
+- Cohort: **90 held-out test users** (30 per persona), 60-day baseline + 30-day eval window, anomaly prevalence 2.19%. Production runs **e. Frugal Union** (Isolation Forest disabled).
+
+**Equal-budget comparison at 2% flag rate** (quantile thresholds per method):
+
+| Method | PR-AUC (95% user-bootstrap CI) | Flag rate | P@2% | Event recall | FP / user / month |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| a. Robust Z-Score | 0.1773 (0.1242–0.2480) | 2.34% | 18.1% | 31.0% | 2.63 |
+| b. Isolation Forest | 0.2636 (0.2110–0.3172) | 1.76% | 19.4% | 35.4% | 1.74 |
+| c. Duplicate rule | 0.0925 (0.0624–0.1251) | 0.16% | 7.5% | 12.7% | 0.00 |
+| d. Velocity burst | 0.3145 (0.2546–0.3621) | 4.27% | 28.2% | 33.5% | 4.52 |
+| **e. Frugal Union (production)** | **0.5084 (0.4548–0.5632)** | 4.77% | 43.4% | 63.3% | 4.69 |
+| f. Full Union | 0.5596 (0.5061–0.6115) | 2.17% | 44.3% | 75.9% | 1.24 |
+
+Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) because their scores have large ties (rule scores are 0/1), so a quantile threshold cannot hit exactly 2%. Compare these rows with care.
+
+**At production (committed) thresholds** — event recall with Wilson 95% CI:
+
+| Method | Flag rate | Event recall (Wilson 95% CI) | FP / user / month |
+| :--- | :---: | :---: | :---: |
+| a. Robust Z-Score | 0.37% | 24.7% (18.6–32.0%) | 0.09 |
+| b. Isolation Forest | 0.42% | 18.4% (13.1–25.1%) | 0.24 |
+| c. Duplicate rule | 0.16% | 12.7% (8.3–18.7%) | 0.00 |
+| d. Velocity burst | 0.87% | 26.6% (20.3–34.0%) | 0.31 |
+| **e. Frugal Union (production)** | **1.39%** | **63.3% (55.5–70.4%)** | **0.40** |
+| f. Full Union | 1.70% | 74.1% (66.7–80.3%) | 0.64 |
+
+**Event recall by type at production thresholds** (Wilson 95% CI):
+
+| Type | Events | Z-Score | Duplicate | Velocity | **Frugal Union (prod)** | Full Union |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+| amount_spike | 32 | 100.0% (89–100%) | 0.0% | 0.0% | **100.0% (89–100%)** | 100.0% (89–100%) |
+| odd_hour | 41 | 0.0% (0–9%) | 0.0% | 0.0% | **0.0% (0–9%)** | 2.4% (0–13%) |
+| new_merchant_large | 24 | 29.2% (15–49%) | 0.0% | 0.0% | **29.2% (15–49%)** | 95.8% (80–99%) |
+| duplicate_charge | 20 | 0.0% | 100.0% (84–100%) | 5.0% (1–24%) | **100.0% (84–100%)** | 100.0% (84–100%) |
+| burst_small | 41 | 0.0% | 0.0% | 100.0% (91–100%) | **100.0% (91–100%)** | 100.0% (91–100%) |
+
+- **Change against the previous committed report (Phase 8, before the 8b gating)**:
+  - `new_merchant_large` recall for Z-Score and Frugal Union dropped from 87.5% to **29.2%**. The cause is 8b's low-history gating: a first visit to a merchant has no merchant baseline, so no amount-spike alert is raised. This is the intended trade-off, but it is larger than 8b's replay suggested.
+  - `amount_spike` recall rose from 75.0% to **100.0%**. This is because 8b added the per-merchant baseline.
+- **No threshold change proposed.** The gaps are `odd_hour` (0%) and `new_merchant_large` in production (29.2%). Neither is a threshold problem: the first has no detector feature, and the second is a gating/design choice. A proposal would need validation-user evidence, which this run did not produce. See the deferred items.
