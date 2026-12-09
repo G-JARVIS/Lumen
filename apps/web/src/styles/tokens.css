@@ -1,0 +1,129 @@
+/*
+ * Lumen design tokens — single source of truth for colour, shape, depth and motion.
+ * See docs/design/DESIGN_DIRECTION.md for roles, rules and measured contrast ratios.
+ *
+ * Colour roles per hue:
+ *   -text  ≥ 4.5:1 on paper, surface, surface-2 and its own -soft fill (body text, amounts, labels)
+ *   -mark  ≥ 3:1   on paper, surface, surface-2 (chart strokes, bars, icons, focus ring)
+ *   -soft  tinted background for chips/rows; never carries meaning alone
+ */
+
+:root {
+  color-scheme: light;
+
+  /* Neutrals */
+  --paper: #f5f1ea;
+  --surface: #fbf9f5;
+  --surface-2: #efe9df;
+  --ink: #14110f;
+  --ink-muted: #6b645a;
+  --hairline: #e4ddd1;
+  --border-strong: #8f8374;
+
+  /* Brand accent: marigold. Interactive chrome only (actions, focus, active nav); never encodes data. */
+  --accent: #e8a33d;
+  --accent-soft: #f9efdf;
+  --accent-text: #915d11;
+  --accent-mark: #b67516;
+  --on-accent: #14110f;
+  --focus-ring: #b67516;
+
+  /* Semantic */
+  --income-text: #2b7354;
+  --income-mark: #2f7d5b;
+  --income-soft: #e3eae3;
+  --expense-text: #ac4633;
+  --expense-mark: #c4503a;
+  --expense-soft: #f4e5df;
+  --caution-text: #8c5f19;
+  --caution-mark: #b27820;
+  --caution-soft: #f7eddd;
+  --info-text: #46689b;
+  --info-mark: #4a6fa5;
+  --info-soft: #e6e8eb;
+
+  /* AI (aurora). Only on model-generated elements. Gradient never sits behind or inside text. */
+  --ai-violet: #7c5cff;
+  --ai-cyan: #36c2ce;
+  --ai-text: #6640ff;
+  --ai-mark: #7c5cff;
+  --ai-cyan-mark: #26919b;
+  --ai-soft: #ece6f6;
+  --aurora: linear-gradient(90deg, var(--ai-violet), var(--ai-cyan));
+  --aurora-band-opacity: 0.22;
+
+  /* Depth */
+  --elev-overlay: 0 1px 2px rgb(20 17 15 / 0.06), 0 12px 32px -8px rgb(20 17 15 / 0.18);
+  --scrim: rgb(20 17 15 / 0.32);
+  --grain-opacity: 0.025;
+
+  /* Shape (--radius-*) and easing (--ease-*) are theme-independent: see the @theme static block in index.css. */
+
+  /* Motion */
+  --dur-instant: 120ms;
+  --dur-fast: 200ms;
+  --dur-base: 320ms;
+  --dur-slow: 600ms;
+  --dur-page: 180ms;
+  --dur-spring: 500ms;
+  --lift: -2px;
+  --press: 0.98;
+  --rise: 6px;
+  --stagger-step: 30ms;
+}
+
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --paper: #0f0e0d;
+  --surface: #171513;
+  --surface-2: #211e1b;
+  --ink: #f3eee6;
+  --ink-muted: #90887b;
+  --hairline: #2a2723;
+  --border-strong: #71695e;
+
+  --accent: #e8a33d;
+  --accent-soft: #382c1a;
+  --accent-text: #e8a33d;
+  --accent-mark: #e8a33d;
+  --on-accent: #14110f;
+  --focus-ring: #e8a33d;
+
+  --income-text: #3b9c72;
+  --income-mark: #2f7d5b;
+  --income-soft: #1b261f;
+  --expense-text: #d0715f;
+  --expense-mark: #c4503a;
+  --expense-soft: #331e19;
+  --caution-text: #d9942b;
+  --caution-mark: #d9942b;
+  --caution-soft: #362917;
+  --info-text: #6c8dbd;
+  --info-mark: #4a6fa5;
+  --info-soft: #1f232a;
+
+  --ai-text: #9076ff;
+  --ai-mark: #7c5cff;
+  --ai-cyan-mark: #36c2ce;
+  --ai-soft: #272039;
+  --aurora-band-opacity: 0.28;
+
+  --elev-overlay: 0 1px 2px rgb(0 0 0 / 0.4), 0 16px 40px -8px rgb(0 0 0 / 0.6);
+  --scrim: rgb(0 0 0 / 0.55);
+  --grain-opacity: 0.02;
+}
+
+/* Reduced motion: no movement, only instant or opacity changes. Durations shrink, distances go to zero. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-base: 120ms;
+    --dur-slow: 120ms;
+    --dur-spring: 0ms;
+    --dur-page: 120ms;
+    --lift: 0px;
+    --press: 1;
+    --rise: 0px;
+    --stagger-step: 0ms;
+  }
+}

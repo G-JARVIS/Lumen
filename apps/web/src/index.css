@@ -1,2 +1,335 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/newsreader/wght.css';
+@import '@fontsource-variable/geist/wght.css';
+@import '@fontsource-variable/geist-mono/wght.css';
+@import './styles/tokens.css';
 
+/* Dark mode is driven by data-theme on <html> (set before first paint in index.html). */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/*
+ * Tailwind theme mapped onto the CSS variables in tokens.css. `inline` makes utilities reference the
+ * variables directly, so one class (e.g. bg-surface) follows the active theme.
+ * The default Tailwind palette is removed on purpose: only token colours exist.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+
+  --color-paper: var(--paper);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-hairline: var(--hairline);
+  --color-border-strong: var(--border-strong);
+
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-text: var(--accent-text);
+  --color-accent-mark: var(--accent-mark);
+  --color-on-accent: var(--on-accent);
+  --color-focus-ring: var(--focus-ring);
+
+  --color-income: var(--income-text);
+  --color-income-mark: var(--income-mark);
+  --color-income-soft: var(--income-soft);
+  --color-expense: var(--expense-text);
+  --color-expense-mark: var(--expense-mark);
+  --color-expense-soft: var(--expense-soft);
+  --color-caution: var(--caution-text);
+  --color-caution-mark: var(--caution-mark);
+  --color-caution-soft: var(--caution-soft);
+  --color-info: var(--info-text);
+  --color-info-mark: var(--info-mark);
+  --color-info-soft: var(--info-soft);
+
+  --color-ai: var(--ai-text);
+  --color-ai-mark: var(--ai-mark);
+  --color-ai-cyan: var(--ai-cyan-mark);
+  --color-ai-soft: var(--ai-soft);
+  --color-scrim: var(--scrim);
+
+  --font-display: 'Newsreader Variable', ui-serif, Georgia, serif;
+  --font-sans: 'Geist Variable', ui-sans-serif, system-ui, 'Segoe UI', sans-serif;
+  --font-mono: 'Geist Mono Variable', ui-monospace, 'Cascadia Mono', monospace;
+
+  /* Type scale (see DESIGN_DIRECTION.md §Typography) */
+  --text-display: clamp(2.5rem, 1.6rem + 3.2vw, 3.5rem);
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.02em;
+  --text-h1: clamp(1.875rem, 1.5rem + 1.2vw, 2.25rem);
+  --text-h1--line-height: 1.2;
+  --text-h1--letter-spacing: -0.015em;
+  --text-h2: 1.25rem;
+  --text-h2--line-height: 1.75rem;
+  --text-h2--letter-spacing: -0.01em;
+  --text-h3: 1rem;
+  --text-h3--line-height: 1.5rem;
+  --text-body: 0.9375rem;
+  --text-body--line-height: 1.5rem;
+  --text-body-sm: 0.875rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1rem;
+  --text-caption--letter-spacing: 0.01em;
+  --text-num-hero: clamp(2.25rem, 1.6rem + 2.4vw, 3rem);
+  --text-num-hero--line-height: 1.05;
+  --text-num-hero--letter-spacing: -0.01em;
+  --text-num-table: 0.875rem;
+  --text-num-table--line-height: 1.25rem;
+
+  --shadow-overlay: var(--elev-overlay);
+
+  --animate-shimmer: shimmer 1.4s var(--ease-out-expo) infinite;
+  --animate-rise: rise var(--dur-base) var(--ease-out-expo) both;
+  --animate-fade-in: fade-in var(--dur-page) var(--ease-out-expo) both;
+  /* Chart first-view reveal: a clip rect scaled on X (transform only). Pair with transform-origin:left. */
+  --animate-draw-in: draw-in var(--dur-slow) var(--ease-out-expo) both;
+  /* ChartReveal's cover: shrinks toward the right edge, uncovering the plot from the left. */
+  --animate-cover-out: cover-out var(--dur-slow) var(--ease-out-expo) both;
+  /* Overlays (Radix data-state driven). Enter at base/fast; exit is a quick fade only. */
+  --animate-sheet-in: sheet-in var(--dur-base) var(--ease-out-expo) both;
+  --animate-sheet-up: sheet-up var(--dur-base) var(--ease-out-expo) both;
+  --animate-pop-in: pop-in var(--dur-fast) var(--ease-out-expo) both;
+  --animate-fade-out: fade-out var(--dur-instant) var(--ease-out-expo) both;
+
+  @keyframes cover-out {
+    from {
+      transform: scaleX(1);
+    }
+    to {
+      transform: scaleX(0);
+    }
+  }
+  @keyframes sheet-in {
+    from {
+      opacity: 0;
+      transform: translateX(calc(var(--rise) * 4));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes sheet-up {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--rise) * 4));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(calc(var(--rise) * -0.5)) scale(calc(1 - (1 - var(--press)) * 1.5));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-out {
+    from {
+      opacity: 1;
+    }
+    to {
+      opacity: 0;
+    }
+  }
+
+  @keyframes draw-in {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(1);
+    }
+  }
+
+  @keyframes rise {
+    from {
+      opacity: 0;
+      transform: translateY(var(--rise));
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+  @keyframes fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes shimmer {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(100%);
+    }
+  }
+}
+
+/* Theme-independent tokens; `static` always emits them on :root so JS and the token page can read them. */
+@theme static {
+  --radius-xs: 6px;
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-full: 9999px;
+
+  --ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  /* Spring stiffness 300, damping 30, mass 1 (ζ≈0.87) sampled to linear(); settles in ~500ms. */
+  --ease-spring: linear(
+    0,
+    0.1094,
+    0.3201,
+    0.5303,
+    0.7005,
+    0.823,
+    0.9039,
+    0.9534,
+    0.9814,
+    0.9957,
+    1.0021,
+    1.0042,
+    1.0042,
+    1.0034,
+    1.0024,
+    1.0016,
+    1
+  );
+}
+
+@layer base {
+  html {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 100%;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  body {
+    min-height: 100dvh;
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+
+  /* Paper grain: a static, tiled SVG noise under all content; cards are opaque so only the paper shows it. */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: var(--grain-opacity);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 1.6 -0.3'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+  [data-grain='off'] body::before {
+    display: none;
+  }
+  #root {
+    position: relative;
+    z-index: 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
+}
+
+/* Money and any aligned figures: tabular, lining digits. */
+@utility num {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings:
+    'tnum' 1,
+    'lnum' 1;
+}
+
+/* Display serif with optical sizing tuned for large sizes. */
+@utility font-display-optical {
+  font-family: var(--font-display);
+  font-optical-sizing: auto;
+}
+
+/* Interactive cards only (never table rows): 2px lift on hover-capable pointers, press scale. */
+@utility lift {
+  transition: transform var(--dur-fast) var(--ease-out-expo);
+  @media (hover: hover) {
+    &:hover {
+      transform: translateY(var(--lift));
+    }
+  }
+  &:active {
+    transform: translateY(var(--lift)) scale(var(--press));
+    transition-duration: var(--dur-instant);
+  }
+}
+
+/* Skeleton: shimmer is a translated pseudo-element (transform only). Static under reduced motion. */
+@utility skeleton {
+  position: relative;
+  overflow: hidden;
+  background: var(--surface-2);
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--surface) 55%, transparent),
+      transparent
+    );
+    animation: var(--animate-shimmer);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &::after {
+      animation: none;
+      display: none;
+    }
+  }
+}
+
+/* Command palette is the only glass surface; solid fallback when unsupported or reduced transparency. */
+@utility glass {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  @supports (backdrop-filter: blur(1px)) {
+    background: color-mix(in srgb, var(--surface) 78%, transparent);
+    backdrop-filter: blur(16px) saturate(1.1);
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--surface);
+    backdrop-filter: none;
+  }
+}
+
+/* Aurora: AI-only fills/strokes. Never apply behind text. */
+@utility aurora-edge {
+  border: 1px solid transparent;
+  background:
+    linear-gradient(var(--surface), var(--surface)) padding-box,
+    var(--aurora) border-box;
+}
+@utility aurora-fill {
+  background: var(--aurora);
+}
