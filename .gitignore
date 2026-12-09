@@ -44,3 +44,7 @@ Thumbs.db
 
 # Evaluation / training outputs (promote with --promote; see ml/output_guard.py)
 ml/artifacts/_scratch/
+
+# Credentials
+kaggle.json
+**/kaggle.json
