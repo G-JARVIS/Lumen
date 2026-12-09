@@ -40,19 +40,37 @@ api (thin routers) ──▶ services (use cases) ──▶ domain (pure Python 
    ```bash
    cp .env.example .env
    ```
-2. Start the stack:
+2. Start the backend (Postgres, Redis, API, worker):
    ```bash
    docker compose up --build -d
    ```
+   The `web` container is behind a compose profile, so this does **not** start the frontend.
 3. Verify the API health endpoint:
    ```bash
    curl http://localhost:8000/health
    ```
-4. Open the web app at `http://localhost:5173`.
+4. Start the frontend, in one of two ways. Both serve `http://localhost:5173`; run only one.
+
+   **On the host (default, recommended for development):**
+   ```bash
+   cd apps/web
+   npm install        # first time, and after package.json changes
+   npm run dev
+   ```
+
+   **In Docker (no local Node needed):**
+   ```bash
+   docker compose --profile web up --build -d
+   ```
+   The container reinstalls dependencies whenever `package-lock.json` changes. Stop it with
+   `docker compose --profile web stop web` before switching back to `npm run dev`.
+
+5. Open `http://localhost:5173` and register, or sign in with a demo account you created. On a
+   fresh account, the dev-only "Simulate 90 days" action fills it with realistic data.
 
 ## Common Commands (`Makefile`)
 
-- `make up` — Build and start Postgres, Redis, API, and Web containers
+- `make up` — Build and start Postgres, Redis, API and worker (the web container needs `--profile web`)
 - `make down` — Stop all containers
 - `make test` — Run backend `pytest` suite and frontend typecheck/build
 - `make lint` — Run `ruff`, `black --check`, `mypy`, `eslint`, and `prettier --check`

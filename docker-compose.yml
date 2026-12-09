@@ -88,11 +88,24 @@ services:
       redis:
         condition: service_healthy
 
+  # Opt-in: `docker compose --profile web up`. By default the frontend runs on the host with
+  # `npm run dev` (port 5173), so a plain `docker compose up` must not start this container.
   web:
+    profiles: ["web"]
     build:
       context: ./apps/web
       dockerfile: Dockerfile
     container_name: lumen-web
+    # node_modules lives in a named volume that would otherwise keep the dependencies from when it
+    # was first created. Reinstall whenever package-lock.json changes (hash stamp), then start Vite.
+    command:
+      - sh
+      - -c
+      - >-
+        H=$$(sha1sum package-lock.json | cut -d' ' -f1);
+        [ "$$(cat node_modules/.lock-hash 2>/dev/null)" = "$$H" ] ||
+        { npm ci --no-audit --no-fund && echo "$$H" > node_modules/.lock-hash; };
+        exec npm run dev
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
     ports:
