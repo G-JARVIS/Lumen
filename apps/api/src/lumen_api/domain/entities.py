@@ -350,6 +350,8 @@ class DailyTotalsItem:
     income_minor: int
     expense_minor: int
     transaction_count: int
+    top_merchant: str | None = None
+    """Merchant with the largest expense total that day; None when there was no expense."""
 
 
 class FlowNodeKind(StrEnum):

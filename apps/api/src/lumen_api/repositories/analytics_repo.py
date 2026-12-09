@@ -262,11 +262,13 @@ class SqlAlchemyAnalyticsRepository:
         *,
         start_utc: datetime,
         end_utc: datetime,
-    ) -> list[tuple[datetime, TransactionType, int]]:
+    ) -> list[tuple[datetime, TransactionType, int, str | None]]:
         stmt = select(
             TransactionModel.occurred_at,
             TransactionModel.type,
             TransactionModel.amount_minor,
+            TransactionModel.merchant_norm,
+            TransactionModel.merchant_raw,
         ).where(
             TransactionModel.user_id == user_id,
             TransactionModel.type.in_(
@@ -276,7 +278,11 @@ class SqlAlchemyAnalyticsRepository:
             TransactionModel.occurred_at < end_utc,
         )
         rows = (await self._session.execute(stmt)).all()
-        return [(occ, TransactionType(t), int(amount)) for occ, t, amount in rows]
+        events: list[tuple[datetime, TransactionType, int, str | None]] = []
+        for occ, t, amount, norm, raw in rows:
+            merchant = (norm or raw or "").strip() or None
+            events.append((occ, TransactionType(t), int(amount), merchant))
+        return events
 
     async def get_flow_edge_totals(
         self,

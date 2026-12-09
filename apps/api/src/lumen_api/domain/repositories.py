@@ -357,8 +357,11 @@ class AnalyticsRepository(Protocol):
         *,
         start_utc: datetime,
         end_utc: datetime,
-    ) -> list[tuple[datetime, TransactionType, int]]:
-        """(occurred_at, type, amount_minor) for income/expense in [start_utc, end_utc)."""
+    ) -> list[tuple[datetime, TransactionType, int, str | None]]:
+        """(occurred_at, type, amount_minor, merchant) for income/expense in [start_utc, end_utc).
+
+        merchant is merchant_norm, falling back to merchant_raw; None when both are blank.
+        """
         ...
 
     async def get_flow_edge_totals(

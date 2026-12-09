@@ -89,6 +89,7 @@ async def test_daily_buckets_by_user_timezone_and_fills_gaps(
         "income_minor": 0,
         "expense_minor": 0,
         "transaction_count": 0,
+        "top_merchant": None,
     }
     assert days["2026-06-01"]["expense_minor"] == 10_000
     assert days["2026-06-02"]["expense_minor"] == 25_000
@@ -137,7 +138,13 @@ async def test_daily_excludes_transfers_and_validates_range(
         "/api/v1/analytics/daily?start_date=2026-06-05&end_date=2026-06-05", headers=headers
     )
     assert res.json() == [
-        {"day": "2026-06-05", "income_minor": 0, "expense_minor": 0, "transaction_count": 0}
+        {
+            "day": "2026-06-05",
+            "income_minor": 0,
+            "expense_minor": 0,
+            "transaction_count": 0,
+            "top_merchant": None,
+        }
     ]
 
     backwards = await client.get(
@@ -154,6 +161,78 @@ async def test_daily_excludes_transfers_and_validates_range(
     default = await client.get("/api/v1/analytics/daily", headers=headers)
     assert default.status_code == 200
     assert len(default.json()) == 90
+
+
+@pytest.mark.asyncio
+async def test_daily_top_merchant_is_largest_spend_per_local_day(
+    client: AsyncClient,
+    test_app: tuple[object, async_sessionmaker[AsyncSession]],
+) -> None:
+    _, session_factory = test_app
+    cats = await _seed_categories_and_get_map(session_factory)
+    headers, wallet = await _register_and_create_wallet(client, "daily_top@example.in")
+    other_headers, other_wallet = await _register_and_create_wallet(
+        client, "daily_top_other@example.in"
+    )
+    food = str(cats["Food & Dining"])
+
+    async def spend(amount: int, at: str, merchant: str, *, mine: bool = True) -> None:
+        await _txn(
+            client,
+            headers if mine else other_headers,
+            wallet_id=wallet if mine else other_wallet,
+            amount=amount,
+            type_="expense",
+            occurred_at=at,
+            category_id=food,
+            merchant=merchant,
+        )
+
+    # 10 Jun (IST): Zomato 2 x 30_000 = 60_000 beats one 50_000 Amazon order.
+    await spend(30_000, "2026-06-10T04:00:00Z", "Zomato")
+    await spend(30_000, "2026-06-10T08:00:00Z", "Zomato")
+    await spend(50_000, "2026-06-10T09:00:00Z", "Amazon")
+    # 11 Jun: a tie breaks alphabetically; a big income does not count as a merchant.
+    await spend(20_000, "2026-06-11T05:00:00Z", "Uber")
+    await spend(20_000, "2026-06-11T06:00:00Z", "Bigbasket")
+    await _txn(
+        client,
+        headers,
+        wallet_id=wallet,
+        amount=900_000,
+        type_="income",
+        occurred_at="2026-06-11T07:00:00Z",
+        merchant="Employer",
+    )
+    # 12 Jun: income only, so there is no top merchant.
+    await _txn(
+        client,
+        headers,
+        wallet_id=wallet,
+        amount=10_000,
+        type_="income",
+        occurred_at="2026-06-12T07:00:00Z",
+        merchant="Refund Co",
+    )
+    # Another user's huge spend on 10 Jun must never leak into this user's days.
+    await spend(9_000_000, "2026-06-10T05:00:00Z", "Leaky Merchant", mine=False)
+
+    res = await client.get(
+        "/api/v1/analytics/daily?start_date=2026-06-09&end_date=2026-06-12", headers=headers
+    )
+    assert res.status_code == 200, res.text
+    top = {d["day"]: d["top_merchant"] for d in res.json()}
+    assert top == {
+        "2026-06-09": None,
+        "2026-06-10": "zomato",
+        "2026-06-11": "bigbasket",
+        "2026-06-12": None,
+    }
+    other = await client.get(
+        "/api/v1/analytics/daily?start_date=2026-06-10&end_date=2026-06-10",
+        headers=other_headers,
+    )
+    assert other.json()[0]["top_merchant"] == "leaky merchant"
 
 
 @pytest.mark.asyncio
@@ -274,7 +353,10 @@ async def test_isolation_daily_and_flows_are_user_scoped(
     b_daily = (await client.get(f"/api/v1/analytics/daily?{q}", headers=headers_b)).json()
     assert len(b_daily) == 30
     assert all(
-        d["income_minor"] == 0 and d["expense_minor"] == 0 and d["transaction_count"] == 0
+        d["income_minor"] == 0
+        and d["expense_minor"] == 0
+        and d["transaction_count"] == 0
+        and d["top_merchant"] is None
         for d in b_daily
     )
     b_flows = (await client.get(f"/api/v1/analytics/flows?{q}", headers=headers_b)).json()

@@ -382,6 +382,12 @@ class DailyTotalsItemResponse(BaseModel):
     income_minor: int
     expense_minor: int
     transaction_count: int
+    top_merchant: str | None = Field(
+        description=(
+            "Merchant with the largest expense total that day (ties: alphabetical); "
+            "null when there was no expense with a merchant"
+        )
+    )
 
 
 class FlowNodeResponse(BaseModel):

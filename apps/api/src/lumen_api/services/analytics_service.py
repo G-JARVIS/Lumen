@@ -24,6 +24,13 @@ MAX_DAY_RANGE = 400
 DEFAULT_DAILY_DAYS = 90
 
 
+def _top_merchant(spend: dict[str, int] | None) -> str | None:
+    """Largest expense total wins; ties break alphabetically so the result is stable."""
+    if not spend:
+        return None
+    return min(spend.items(), key=lambda kv: (-kv[1], kv[0]))[0]
+
+
 class AnalyticsService:
     """Application service for financial summary, category breakdown, and monthly trends."""
 
@@ -73,12 +80,16 @@ class AnalyticsService:
             user_id, start_utc=start_utc, end_utc=end_utc
         )
         buckets: dict[date, list[int]] = defaultdict(lambda: [0, 0, 0])
-        for occurred_at, txn_type, amount_minor in events:
-            bucket = buckets[local_date(occurred_at, tz)]
+        merchant_spend: dict[date, dict[str, int]] = defaultdict(lambda: defaultdict(int))
+        for occurred_at, txn_type, amount_minor, merchant in events:
+            local_day = local_date(occurred_at, tz)
+            bucket = buckets[local_day]
             if txn_type == TransactionType.INCOME:
                 bucket[0] += amount_minor
             else:
                 bucket[1] += amount_minor
+                if merchant is not None:
+                    merchant_spend[local_day][merchant] += amount_minor
             bucket[2] += 1
 
         items: list[DailyTotalsItem] = []
@@ -87,7 +98,11 @@ class AnalyticsService:
             income, expense, count = buckets.get(day, [0, 0, 0])
             items.append(
                 DailyTotalsItem(
-                    day=day, income_minor=income, expense_minor=expense, transaction_count=count
+                    day=day,
+                    income_minor=income,
+                    expense_minor=expense,
+                    transaction_count=count,
+                    top_merchant=_top_merchant(merchant_spend.get(day)),
                 )
             )
             day += timedelta(days=1)
