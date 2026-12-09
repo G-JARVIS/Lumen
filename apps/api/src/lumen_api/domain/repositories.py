@@ -8,6 +8,7 @@ from lumen_api.domain.entities import (
     BudgetPeriod,
     Category,
     CategoryBreakdownItem,
+    FlowEdgeTotal,
     Goal,
     GoalContribution,
     GoalStatus,
@@ -350,6 +351,26 @@ class AnalyticsRepository(Protocol):
         start_date: datetime | None = None,
     ) -> tuple[list[tuple[date, int]], dict[UUID | None, list[tuple[date, int]]]]: ...
 
+    async def list_income_expense_events(
+        self,
+        user_id: UUID,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> list[tuple[datetime, TransactionType, int]]:
+        """(occurred_at, type, amount_minor) for income/expense in [start_utc, end_utc)."""
+        ...
+
+    async def get_flow_edge_totals(
+        self,
+        user_id: UUID,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> list[FlowEdgeTotal]:
+        """Income (category → wallet) and split-aware expense (wallet → category) totals."""
+        ...
+
 
 class ImportBatchRepository(Protocol):
     async def create_for_user(
@@ -382,6 +403,14 @@ class ImportBatchRepository(Protocol):
     async def get_for_user(self, user_id: UUID, batch_id: UUID) -> ImportBatch | None: ...
 
     async def list_for_user(self, user_id: UUID, *, limit: int = 20) -> list[ImportBatch]: ...
+
+
+class TransactionPredictionReader(Protocol):
+    """Read-only access to the latest categoriser prediction per transaction."""
+
+    async def get_latest_predictions_for_txns(
+        self, user_id: UUID, txn_ids: Sequence[UUID]
+    ) -> dict[UUID, MlPrediction]: ...
 
 
 class MlRepository(Protocol):
@@ -419,6 +448,10 @@ class MlRepository(Protocol):
     async def get_latest_prediction_for_txn(
         self, user_id: UUID, txn_id: UUID
     ) -> MlPrediction | None: ...
+
+    async def get_latest_predictions_for_txns(
+        self, user_id: UUID, txn_ids: Sequence[UUID]
+    ) -> dict[UUID, MlPrediction]: ...
 
     async def create_feedback(
         self,

@@ -7,6 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.domain.entities import (
     CategoryBreakdownItem,
+    FlowEdgeTotal,
+    FlowNodeKind,
     MonthlyTrendItem,
     TransactionType,
 )
@@ -14,6 +16,7 @@ from lumen_api.repositories.models import (
     CategoryModel,
     TransactionModel,
     TransactionSplitModel,
+    WalletModel,
 )
 
 
@@ -252,3 +255,106 @@ class SqlAlchemyAnalyticsRepository:
             cid: sorted(day_map.items(), key=lambda x: x[0]) for cid, day_map in cat_by_day.items()
         }
         return total_series, cat_series
+
+    async def list_income_expense_events(
+        self,
+        user_id: UUID,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> list[tuple[datetime, TransactionType, int]]:
+        stmt = select(
+            TransactionModel.occurred_at,
+            TransactionModel.type,
+            TransactionModel.amount_minor,
+        ).where(
+            TransactionModel.user_id == user_id,
+            TransactionModel.type.in_(
+                [TransactionType.INCOME.value, TransactionType.EXPENSE.value]
+            ),
+            TransactionModel.occurred_at >= start_utc,
+            TransactionModel.occurred_at < end_utc,
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(occ, TransactionType(t), int(amount)) for occ, t, amount in rows]
+
+    async def get_flow_edge_totals(
+        self,
+        user_id: UUID,
+        *,
+        start_utc: datetime,
+        end_utc: datetime,
+    ) -> list[FlowEdgeTotal]:
+        stmt = select(TransactionModel).where(
+            TransactionModel.user_id == user_id,
+            TransactionModel.type.in_(
+                [TransactionType.INCOME.value, TransactionType.EXPENSE.value]
+            ),
+            TransactionModel.occurred_at >= start_utc,
+            TransactionModel.occurred_at < end_utc,
+        )
+        txns = list((await self._session.execute(stmt)).scalars().all())
+        if not txns:
+            return []
+
+        expense_ids = [t.id for t in txns if t.type == TransactionType.EXPENSE.value]
+        splits_by_txn: dict[UUID, list[TransactionSplitModel]] = defaultdict(list)
+        if expense_ids:
+            splits_stmt = select(TransactionSplitModel).where(
+                TransactionSplitModel.transaction_id.in_(expense_ids),
+                TransactionSplitModel.user_id == user_id,
+            )
+            for split in (await self._session.execute(splits_stmt)).scalars().all():
+                splits_by_txn[split.transaction_id].append(split)
+
+        # (kind, wallet_id, category_id) -> amount; expenses are split-aware, like the breakdown.
+        totals: dict[tuple[FlowNodeKind, UUID, UUID | None], int] = defaultdict(int)
+        for txn in txns:
+            if txn.type == TransactionType.INCOME.value:
+                totals[(FlowNodeKind.INCOME, txn.wallet_id, txn.category_id)] += int(
+                    txn.amount_minor
+                )
+                continue
+            txn_splits = splits_by_txn.get(txn.id)
+            if txn_splits:
+                for s in txn_splits:
+                    totals[(FlowNodeKind.EXPENSE, txn.wallet_id, s.category_id)] += int(
+                        s.amount_minor
+                    )
+            else:
+                totals[(FlowNodeKind.EXPENSE, txn.wallet_id, txn.category_id)] += int(
+                    txn.amount_minor
+                )
+
+        wallet_ids = {w for _, w, _ in totals}
+        wallet_names: dict[UUID, str] = {}
+        wallets_stmt = select(WalletModel.id, WalletModel.name).where(
+            WalletModel.id.in_(wallet_ids), WalletModel.user_id == user_id
+        )
+        for wid, wname in (await self._session.execute(wallets_stmt)).all():
+            wallet_names[wid] = wname
+
+        cat_ids = {c for _, _, c in totals if c is not None}
+        cat_names: dict[UUID, str] = {}
+        if cat_ids:
+            cats_stmt = select(CategoryModel.id, CategoryModel.name).where(
+                CategoryModel.id.in_(cat_ids),
+                or_(CategoryModel.is_system.is_(True), CategoryModel.user_id == user_id),
+            )
+            for cid, cname in (await self._session.execute(cats_stmt)).all():
+                cat_names[cid] = cname
+
+        edges = [
+            FlowEdgeTotal(
+                kind=kind,
+                wallet_id=wid,
+                wallet_name=wallet_names.get(wid, "Wallet"),
+                category_id=cid,
+                category_name=cat_names.get(cid, "Uncategorized") if cid else "Uncategorized",
+                amount_minor=amount,
+            )
+            for (kind, wid, cid), amount in totals.items()
+            if amount > 0
+        ]
+        edges.sort(key=lambda e: (e.kind.value, -e.amount_minor, e.category_name))
+        return edges

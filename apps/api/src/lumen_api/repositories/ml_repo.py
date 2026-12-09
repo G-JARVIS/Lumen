@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
@@ -211,6 +212,25 @@ class SqlAlchemyMlRepository:
         )
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return _to_prediction(row) if row is not None else None
+
+    async def get_latest_predictions_for_txns(
+        self, user_id: UUID, txn_ids: Sequence[UUID]
+    ) -> dict[UUID, MlPrediction]:
+        """Latest prediction per transaction for one page, in a single user-scoped query."""
+        if not txn_ids:
+            return {}
+        stmt = (
+            select(MlPredictionModel)
+            .where(
+                MlPredictionModel.user_id == user_id,
+                MlPredictionModel.txn_id.in_(list(txn_ids)),
+            )
+            .order_by(MlPredictionModel.created_at.asc(), MlPredictionModel.id.asc())
+        )
+        latest: dict[UUID, MlPrediction] = {}
+        for row in (await self._session.execute(stmt)).scalars().all():
+            latest[row.txn_id] = _to_prediction(row)  # ascending order: last write wins
+        return latest
 
     async def create_feedback(
         self,

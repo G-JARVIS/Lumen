@@ -2,10 +2,11 @@ from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 from lumen_api.domain.entities import (
     BudgetPeriod,
+    FlowNodeKind,
     GoalStatus,
     ImportBatchStatus,
     TransactionSource,
@@ -181,6 +182,34 @@ class TransactionUpdateRequest(BaseModel):
     splits: list[TransactionSplitRequest] | None = Field(default=None, max_length=50)
 
 
+class TransactionPredictionResponse(BaseModel):
+    """Latest categoriser prediction for a transaction (the UI's AI contract)."""
+
+    model_config = ConfigDict(from_attributes=True, protected_namespaces=())
+
+    prediction_id: UUID = Field(validation_alias=AliasChoices("prediction_id", "id"))
+    predicted_label: str
+    confidence: float
+    margin: float | None
+    band: str = Field(description="auto_apply | review | suggest_only")
+    is_ambiguous: bool
+    unseen_score: float | None
+    explanation: list[str] = Field(description="Top n-gram features behind the prediction")
+    model_name: str
+    model_version: str
+    created_at: datetime
+
+    @field_validator("explanation", mode="before")
+    @classmethod
+    def _top_features(cls, value: object) -> object:
+        # Stored as {"top_features": [...], "source": ...}; expose the features only,
+        # matching MlReviewQueueItemResponse.explanation.
+        if isinstance(value, dict):
+            features = value.get("top_features", [])
+            return [str(f) for f in features] if isinstance(features, list) else []
+        return value
+
+
 class TransactionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -200,6 +229,7 @@ class TransactionResponse(BaseModel):
     needs_review: bool = False
     tags: list[str]
     splits: list[TransactionSplitResponse]
+    prediction: TransactionPredictionResponse | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -343,6 +373,44 @@ class MonthlyTrendItemResponse(BaseModel):
     income_minor: int
     expense_minor: int
     net_savings_minor: int
+
+
+class DailyTotalsItemResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    day: date = Field(description="Calendar day in the user's timezone")
+    income_minor: int
+    expense_minor: int
+    transaction_count: int
+
+
+class FlowNodeResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    kind: FlowNodeKind
+    label: str
+    ref_id: UUID | None = Field(description="Wallet or category id; null for Uncategorized")
+    total_minor: int
+
+
+class FlowLinkResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    source: str
+    target: str
+    amount_minor: int
+
+
+class MoneyFlowsResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    start_day: date
+    end_day: date
+    nodes: list[FlowNodeResponse]
+    links: list[FlowLinkResponse]
+    total_income_minor: int
+    total_expense_minor: int
 
 
 # --- Notifications ---

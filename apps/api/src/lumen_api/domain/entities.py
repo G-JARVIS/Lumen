@@ -173,6 +173,9 @@ class Transaction:
     needs_review: bool = False
     tags: list[str] = field(default_factory=list)
     splits: list[TransactionSplit] = field(default_factory=list)
+    #: Latest categoriser prediction for this transaction, attached by the service layer
+    #: for read models. None when the transaction was never categorised (e.g. transfers).
+    prediction: "MlPrediction | None" = None
 
     def signed_amount_minor(self) -> int:
         if self.type == TransactionType.INCOME:
@@ -337,6 +340,62 @@ class MonthlyTrendItem:
     income_minor: int
     expense_minor: int
     net_savings_minor: int
+
+
+@dataclass(slots=True)
+class DailyTotalsItem:
+    """Income/expense totals for one calendar day in the user's timezone (transfers excluded)."""
+
+    day: date
+    income_minor: int
+    expense_minor: int
+    transaction_count: int
+
+
+class FlowNodeKind(StrEnum):
+    INCOME = "income"
+    WALLET = "wallet"
+    EXPENSE = "expense"
+
+
+@dataclass(slots=True)
+class FlowEdgeTotal:
+    """One aggregated ledger edge: income category → wallet, or wallet → expense category."""
+
+    kind: FlowNodeKind  # INCOME (category → wallet) or EXPENSE (wallet → category)
+    wallet_id: UUID
+    wallet_name: str
+    category_id: UUID | None
+    category_name: str
+    amount_minor: int
+
+
+@dataclass(slots=True)
+class FlowNode:
+    id: str
+    kind: FlowNodeKind
+    label: str
+    ref_id: UUID | None
+    total_minor: int
+
+
+@dataclass(slots=True)
+class FlowLink:
+    source: str
+    target: str
+    amount_minor: int
+
+
+@dataclass(slots=True)
+class MoneyFlows:
+    """Sankey-ready flows: income categories → wallets → expense categories."""
+
+    start_day: date
+    end_day: date
+    nodes: list[FlowNode]
+    links: list[FlowLink]
+    total_income_minor: int
+    total_expense_minor: int
 
 
 @dataclass(slots=True)

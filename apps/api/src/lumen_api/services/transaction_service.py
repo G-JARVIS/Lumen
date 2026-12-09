@@ -19,6 +19,7 @@ from lumen_api.domain.events import (
 )
 from lumen_api.domain.repositories import (
     CategoryRepository,
+    TransactionPredictionReader,
     TransactionRepository,
     WalletRepository,
 )
@@ -65,11 +66,23 @@ class TransactionService:
         wallet_repo: WalletRepository,
         category_repo: CategoryRepository,
         event_bus: EventBus | None = None,
+        prediction_reader: TransactionPredictionReader | None = None,
     ) -> None:
         self._transactions = transaction_repo
         self._wallets = wallet_repo
         self._categories = category_repo
         self._event_bus = event_bus
+        self._predictions = prediction_reader
+
+    async def _attach_predictions(self, user_id: UUID, txns: list[Transaction]) -> None:
+        """Attach each transaction's latest prediction (one batched, user-scoped query)."""
+        if self._predictions is None or not txns:
+            return
+        latest = await self._predictions.get_latest_predictions_for_txns(
+            user_id, [t.id for t in txns]
+        )
+        for txn in txns:
+            txn.prediction = latest.get(txn.id)
 
     async def _validate_category(self, user_id: UUID, category_id: UUID | None) -> None:
         if category_id is None:
@@ -128,6 +141,7 @@ class TransactionService:
         next_cursor = (
             _encode_cursor(items[-1].occurred_at, items[-1].id) if has_more and items else None
         )
+        await self._attach_predictions(user_id, items)
         return TransactionPage(items=items, next_cursor=next_cursor, has_more=has_more)
 
     async def get_transaction(self, *, user_id: UUID, transaction_id: UUID) -> Transaction:
@@ -137,6 +151,7 @@ class TransactionService:
                 code="TRANSACTION_NOT_FOUND",
                 message="Transaction not found.",
             )
+        await self._attach_predictions(user_id, [txn])
         return txn
 
     async def create_transaction(
@@ -216,6 +231,7 @@ class TransactionService:
             refreshed = await self._transactions.get_for_user(user_id, txn.id)
             if refreshed is not None:
                 txn = refreshed
+        await self._attach_predictions(user_id, [txn])
         return txn
 
     async def update_transaction(
@@ -334,6 +350,7 @@ class TransactionService:
             refreshed = await self._transactions.get_for_user(user_id, updated.id)
             if refreshed is not None:
                 updated = refreshed
+        await self._attach_predictions(user_id, [updated])
         return updated
 
     async def delete_transaction(self, *, user_id: UUID, transaction_id: UUID) -> None:

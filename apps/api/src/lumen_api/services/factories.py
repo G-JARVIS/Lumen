@@ -249,6 +249,7 @@ def build_transaction_service(
         wallet_repo=SqlAlchemyWalletRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
         event_bus=event_bus,
+        prediction_reader=SqlAlchemyMlRepository(session),
     )
 
 
@@ -265,6 +266,7 @@ def build_analytics_service(session: AsyncSession) -> AnalyticsService:
     return AnalyticsService(
         analytics_repo=SqlAlchemyAnalyticsRepository(session),
         wallet_service=build_wallet_service(session),
+        user_repo=SqlAlchemyUserRepository(session),
     )
 
 
