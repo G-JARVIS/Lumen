@@ -3,12 +3,14 @@ import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 
 import { ReviewPanel } from '../components/ai/ReviewPanel';
+import { useInsightActions } from '../components/ai/useInsightActions';
 import { useRowFeedback } from '../components/ai/useRowFeedback';
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
 import { Button } from '../components/ui/button';
 import { InlineError, LoadState, Panel, fromQuery } from '../components/ui/panel';
 import { BentoCell, BentoGrid } from '../components/widgets/Bento';
+import { InsightStories } from '../components/widgets/Insights';
 import {
   StatCard,
   StatCardSkeleton,
@@ -23,6 +25,7 @@ import { monthToDate, sameDaysLastMonth, toInstantRange } from '../lib/dates';
 import {
   useAnalyticsSummary,
   useCategories,
+  useInsights,
   useMonthlyTrend,
   useTransactions,
   useWallets,
@@ -248,6 +251,19 @@ function RecentTransactions() {
   );
 }
 
+function InsightsStrip() {
+  const insights = useInsights({ status: 'open', limit: 12 });
+  const { onFeedback, pending } = useInsightActions();
+  return (
+    <InsightStories
+      {...fromQuery(insights)}
+      onFeedback={onFeedback}
+      pending={pending}
+      title="Worth a look"
+    />
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useSession();
   const today = useMemo(() => new Date(), []);
@@ -273,6 +289,9 @@ export default function DashboardPage() {
         </BentoCell>
         <BentoCell lg={4}>
           <WalletsPanel />
+        </BentoCell>
+        <BentoCell lg={8}>
+          <InsightsStrip />
         </BentoCell>
       </BentoGrid>
     </>

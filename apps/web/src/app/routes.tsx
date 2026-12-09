@@ -61,13 +61,16 @@ export const routes: RouteObject[] = [
                   { path: '/goals', lazy: page(() => import('../pages/GoalsPage'), 'default') },
                   {
                     path: '/recurring',
-                    lazy: page(() => import('../pages/pages'), 'RecurringPage'),
+                    lazy: page(() => import('../pages/RecurringPage'), 'default'),
                   },
                   {
                     path: '/analytics',
                     lazy: page(() => import('../pages/AnalyticsPage'), 'default'),
                   },
-                  { path: '/insights', lazy: page(() => import('../pages/pages'), 'InsightsPage') },
+                  {
+                    path: '/insights',
+                    lazy: page(() => import('../pages/InsightsPage'), 'default'),
+                  },
                   {
                     path: '/settings',
                     lazy: page(() => import('../pages/SettingsPage'), 'default'),

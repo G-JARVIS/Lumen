@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema';
 import { qk, type InsightFilters } from './keys';
-import { invalidateAll, optimisticPatch } from './optimistic';
+import { invalidateAll, optimisticPatch, singleFlight } from './optimistic';
 
 type InsightResponse = components['schemas']['InsightResponse'];
 
@@ -56,10 +56,20 @@ export function useInsights(filters: InsightFilters = {}) {
   });
 }
 
+export interface InsightFeedbackInput {
+  id: string;
+  feedback: InsightFeedback;
+}
+
+/**
+ * Correct / Not useful / Dismiss. Optimistic: the cached status changes at once and is rolled back
+ * if the API refuses. `submit` sends one request per insight at a time, so a double press is one
+ * piece of feedback. `pending` names the answer in flight, for the button spinner.
+ */
 export function useInsightFeedback() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, feedback }: { id: string; feedback: InsightFeedback }) =>
+  const mutation = useMutation({
+    mutationFn: ({ id, feedback }: InsightFeedbackInput) =>
       unwrap(
         api.POST('/api/v1/insights/{insight_id}/feedback', {
           params: { path: { insight_id: id } },
@@ -73,4 +83,13 @@ export function useInsightFeedback() {
     onError: (_e, _vars, ctx) => ctx?.rollback(),
     onSettled: () => invalidateAll(qc, [qk.insights.all, qk.notifications.all]),
   });
+
+  const submit = (input: InsightFeedbackInput) =>
+    singleFlight(qc, `insight-feedback:${input.id}`, () => mutation.mutateAsync(input));
+
+  return {
+    submit,
+    pending: mutation.isPending ? (mutation.variables ?? null) : null,
+    error: mutation.error,
+  };
 }

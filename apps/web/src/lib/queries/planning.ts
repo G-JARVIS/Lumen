@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema';
 import { qk, type RecurringStatus } from './keys';
-import { invalidateAll } from './optimistic';
+import { invalidateAll, optimisticPatch, singleFlight } from './optimistic';
 
 type S = components['schemas'];
 export type BudgetStatus = S['BudgetStatusResponse'];
@@ -119,10 +119,20 @@ export function useRecurring(status?: RecurringStatus) {
   });
 }
 
+export type RecurringDecision = 'confirm' | 'reject';
+export interface RecurringDecisionInput {
+  id: string;
+  decision: RecurringDecision;
+}
+
+/**
+ * Confirm / Not recurring. Optimistic with rollback, one request per candidate at a time (see
+ * `useInsightFeedback`).
+ */
 export function useRecurringDecision() {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, decision }: { id: string; decision: 'confirm' | 'reject' }) =>
+  const mutation = useMutation({
+    mutationFn: ({ id, decision }: RecurringDecisionInput) =>
       decision === 'confirm'
         ? unwrap(
             api.POST('/api/v1/recurring/{candidate_id}/confirm', {
@@ -134,6 +144,22 @@ export function useRecurringDecision() {
               params: { path: { candidate_id: id } },
             }),
           ),
+    onMutate: ({ id, decision }) =>
+      optimisticPatch<RecurringCandidate[]>(qc, qk.recurring.all, (list) =>
+        list.map((c) =>
+          c.id === id ? { ...c, status: decision === 'confirm' ? 'confirmed' : 'rejected' } : c,
+        ),
+      ),
+    onError: (_e, _vars, ctx) => ctx?.rollback(),
     onSettled: () => invalidateAll(qc, [qk.recurring.all, qk.insights.all]),
   });
+
+  const submit = (input: RecurringDecisionInput) =>
+    singleFlight(qc, `recurring-decision:${input.id}`, () => mutation.mutateAsync(input));
+
+  return {
+    submit,
+    pending: mutation.isPending ? (mutation.variables ?? null) : null,
+    error: mutation.error,
+  };
 }

@@ -9,19 +9,3 @@ export function BudgetsPage() {
     />
   );
 }
-export function RecurringPage() {
-  return (
-    <StagePage
-      title="Recurring"
-      description="Subscriptions and bills the detector found, for you to confirm."
-    />
-  );
-}
-export function InsightsPage() {
-  return (
-    <StagePage
-      title="Insights"
-      description="Unusual activity the models noticed, with their reasons."
-    />
-  );
-}

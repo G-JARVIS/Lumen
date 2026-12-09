@@ -36,6 +36,7 @@ a client guess.
 | Recent activity (TransactionRow ×8) | `GET /transactions?limit=8`, `GET /categories`, `GET /wallets` | `useTransactions`, `useCategories`, `useWallets` | Category state from the row's `prediction` (band contract below) |
 | Review Stack | `GET /ml/review-queue?limit=20`, `GET /categories`; answers via `POST /ml/feedback`, undo via `POST /ml/feedback/{id}/undo` | `useReviewQueue`, `useCategories`, `useFeedbackActions` | See "Category feedback" below; E opens the WhyDrawer |
 | Wallets (WalletCard ×3) | `GET /wallets` | `useWallets` | Card opens `/transactions?wallet=<id>` |
+| InsightStories "Worth a look" | `GET /insights?status=open&limit=12`; `POST /insights/{id}/feedback` | `useInsights`, `useInsightActions` | See "Insights" below |
 
 ## Wallets (`/wallets`) — `pages/WalletsPage.tsx`
 
@@ -68,6 +69,20 @@ a client guess.
 | Undo (toast "Undo (Z)", or Z while the toast is open) | `POST /ml/feedback/{feedback_id}/undo` | **New in Stage 4C.** Restores the transaction's category and review flag, plus the merchant override and "seen merchant" state when no later answer depends on them, and excludes the answer from retraining. Undo is idempotent and works on the latest answer per transaction only; an older one returns `409 FEEDBACK_SUPERSEDED`, and another user's id returns `404`. |
 | After either | — | Invalidates `transactions`, `ml` (review queue, predictions), `budgets` and `analytics`, so the new category and its totals show everywhere. The toast is the screen-reader announcement (sonner's live region). |
 
+## Insights (`/insights`) — `pages/InsightsPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| InsightCard grid ("Open" / "All", `?view=all`) | `GET /insights?status=open&limit=100` or `GET /insights?limit=100` | `useInsights` | `payload` validated with Zod; a malformed payload shows the card without ML detail |
+| Correct / Not useful / Dismiss | `POST /insights/{id}/feedback` `{feedback}` | `useInsightFeedback` via `useInsightActions` | Optimistic status change with rollback, one request per insight in flight, result toast. `payload.low_confidence` → muted dashed card without the aurora edge. |
+
+## Recurring (`/recurring`) — `pages/RecurringPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| SubscriptionCard, grouped To confirm / Confirmed / Not recurring | `GET /recurring/detected` | `useRecurring` | "Around" for the inferred next date until confirmed. The yearly total sums the API's `annualised_cost_minor` for confirmed items (integer paise). |
+| It’s recurring / Not recurring | `POST /recurring/{id}/confirm`, `POST /recurring/{id}/reject` | `useRecurringDecision` via `useRecurringActions` | Optimistic move between groups with rollback, one request per candidate in flight, result toast |
+
 ## Analytics (`/analytics`) — `pages/AnalyticsPage.tsx`
 
 | Widget | Endpoint | Hook | Notes |
@@ -98,4 +113,6 @@ a client guess.
 | `UserResponse` has no `timezone` | Instant ranges use the browser's timezone; day-bucketed endpoints use the server's. They agree when both are the same zone. |
 | No net-worth history endpoint | The net-worth StatCard has no sparkline. |
 | No `needs_review` filter on `GET /transactions` | The review backlog is reached through `/ml/review-queue` (Review Stack), not as a list filter. |
+| `POST /insights/{id}/feedback` is not idempotent: a repeat writes another feedback row, and "not useful"/"dismiss" lower the anomaly weight again | The client sends one request per insight at a time and hides the buttons once answered. A server-side guard like the one on `/ml/feedback` is a follow-up. |
+| No undo for insight feedback or recurring decisions | No Undo in those toasts; only category feedback has one. |
 | `monthly-trend` buckets by UTC month | Month edges can differ from the daily view for late-night transactions (deferred since Stage 0). |

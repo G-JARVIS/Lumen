@@ -12,8 +12,10 @@ import {
   shouldRetry,
   useCategoryFeedback,
   useInsightFeedback,
+  useRecurringDecision,
   useTransactions,
   type Insight,
+  type RecurringCandidate,
   type ReviewQueue,
   type Transaction,
 } from './index';
@@ -105,15 +107,65 @@ describe('useInsightFeedback (optimistic)', () => {
     const { open } = gatedFetch(500, { error: { code: 'BOOM', message: 'x' } });
 
     const { result } = renderHook(() => useInsightFeedback(), { wrapper });
-    act(() => result.current.mutate({ id: ID(1), feedback: 'dismiss' }));
+    let done!: Promise<unknown>;
+    act(() => {
+      done = result.current.submit({ id: ID(1), feedback: 'dismiss' });
+    });
 
     await waitFor(() =>
       expect(qc.getQueryData<Insight[]>(key)?.map((i) => i.status)).toEqual(['dismissed', 'open']),
     );
+    expect(result.current.pending).toEqual({ id: ID(1), feedback: 'dismiss' });
     open();
-    await waitFor(() => expect(result.current.isError).toBe(true));
+    await expect(done).rejects.toBeInstanceOf(ApiError);
+    await waitFor(() => expect(result.current.error).toBeInstanceOf(ApiError));
     expect(qc.getQueryData<Insight[]>(key)?.map((i) => i.status)).toEqual(['open', 'open']);
-    expect(result.current.error).toBeInstanceOf(ApiError);
+  });
+
+  it('sends one request when the same insight is answered twice while in flight', async () => {
+    session.signIn('t', { id: ID(99) } as never);
+    const { qc, wrapper } = setup();
+    qc.setQueryData<Insight[]>(qk.insights.list({}), [parseInsight(insight(1))]);
+    const { spy, open } = gatedFetch(200, { feedback_id: ID(300) });
+
+    const { result } = renderHook(() => useInsightFeedback(), { wrapper });
+    let a!: Promise<unknown>;
+    let b!: Promise<unknown>;
+    act(() => {
+      a = result.current.submit({ id: ID(1), feedback: 'correct' });
+      b = result.current.submit({ id: ID(1), feedback: 'correct' });
+    });
+    expect(b).toBe(a);
+    open();
+    await a;
+    const posts = spy.mock.calls.filter(([req]) => (req as Request).method === 'POST');
+    expect(posts).toHaveLength(1);
+  });
+});
+
+describe('useRecurringDecision (optimistic)', () => {
+  it('moves the candidate at once and restores it when the API fails', async () => {
+    session.signIn('t', { id: ID(99) } as never);
+    const { qc, wrapper } = setup();
+    const key = qk.recurring.list(undefined);
+    qc.setQueryData<RecurringCandidate[]>(key, [
+      { id: ID(1), status: 'detected' } as RecurringCandidate,
+    ]);
+    const { open } = gatedFetch(404, {
+      error: { code: 'RECURRING_CANDIDATE_NOT_FOUND', message: 'x' },
+    });
+
+    const { result } = renderHook(() => useRecurringDecision(), { wrapper });
+    let done!: Promise<unknown>;
+    act(() => {
+      done = result.current.submit({ id: ID(1), decision: 'confirm' });
+    });
+    await waitFor(() =>
+      expect(qc.getQueryData<RecurringCandidate[]>(key)?.[0]?.status).toBe('confirmed'),
+    );
+    open();
+    await expect(done).rejects.toBeInstanceOf(ApiError);
+    expect(qc.getQueryData<RecurringCandidate[]>(key)?.[0]?.status).toBe('detected');
   });
 });
 
