@@ -1,7 +1,12 @@
 /**
  * Showcase fixtures for /dev/components ONLY. Typed as API responses so the widgets render exactly
  * what the API would send; merchants, reasons and predictions are copied from the seeded demo
- * account. App code cannot import this module (ESLint no-restricted-imports).
+ * account. App code cannot import this module (ESLint no-restricted-imports), and
+ * scripts/check-dist.mjs fails the build if any of it reaches a production bundle.
+ *
+ * Contract rule: every object literal here is checked against a generated schema type at the point
+ * it is written (annotated variable, annotated helper return, or annotated callback return), so a
+ * field the API adds, renames or drops is a compile error here, not a silent drift. No `as` casts.
  */
 import { addDays, format, subDays } from 'date-fns';
 
@@ -272,7 +277,7 @@ const TOP_MERCHANTS = ['swiggy', 'bigbasket', 'uber', 'amazon', 'zomato', 'india
 /** 90 days of history (the forecast below covers the next 30). */
 export const dailyActuals: S['DailyTotalsItemResponse'][] = (() => {
   const r = rng(7);
-  return Array.from({ length: 90 }, (_, i) => {
+  return Array.from({ length: 90 }, (_, i): S['DailyTotalsItemResponse'] => {
     const d = subDays(TODAY, 89 - i);
     const weekend = d.getDay() === 0 || d.getDay() === 6;
     const quiet = r() < 0.12;
@@ -290,7 +295,7 @@ export const dailyActuals: S['DailyTotalsItemResponse'][] = (() => {
 
 export const forecast: S['MlForecastResponse'] = (() => {
   const r = rng(11);
-  const daily = Array.from({ length: 30 }, (_, i) => {
+  const daily = Array.from({ length: 30 }, (_, i): S['ForecastDayResponse'] => {
     const d = addDays(TODAY, i + 1);
     const weekend = d.getDay() === 0 || d.getDay() === 6;
     const p50 = Math.round((1400 + (weekend ? 900 : 0) + r() * 300) * 100);
@@ -441,26 +446,29 @@ export const breakdown: S['CategoryBreakdownItemResponse'][] = (
     ['Pharmacy', 1_240_00],
     ['OTT & Streaming', 948_00],
   ] as const
-).map(([name, amt]) => ({
+).map(([name, amt]): S['CategoryBreakdownItemResponse'] => ({
   category_id: cat(name),
   category_name: name,
   total_amount_minor: amt,
   percentage: (amt * 100) / 80_618_00,
 }));
 
-export const monthlyTrend: S['MonthlyTrendItemResponse'][] = [
+const trendRows: [month: string, income: number, expense: number][] = [
   ['2026-07', 1_12_000_00, 71_240_00],
   ['2026-08', 1_12_000_00, 84_910_00],
   ['2026-09', 1_24_500_00, 76_380_00],
   ['2026-10', 1_12_000_00, 98_760_00],
   ['2026-11', 1_30_000_00, 81_120_00],
   ['2026-12', 1_12_000_00, 29_870_00],
-].map(([m, inc, exp]) => ({
-  month: m as string,
-  income_minor: inc as number,
-  expense_minor: exp as number,
-  net_savings_minor: (inc as number) - (exp as number),
-}));
+];
+export const monthlyTrend: S['MonthlyTrendItemResponse'][] = trendRows.map(
+  ([month, inc, exp]): S['MonthlyTrendItemResponse'] => ({
+    month,
+    income_minor: inc,
+    expense_minor: exp,
+    net_savings_minor: inc - exp,
+  }),
+);
 
 const goal = (
   n: number,
