@@ -12,21 +12,13 @@ import { useState } from 'react';
 import { DayPicker, type DateRange as PickerRange } from 'react-day-picker';
 
 import { cn } from '../../lib/cn';
+import type { DayRange } from '../../lib/dates';
 import { useIsMobile } from '../../lib/useMediaQuery';
 import { Button } from './button';
 import { PopoverContent, PopoverRoot, PopoverTrigger } from './overlays';
 
-/** A whole-day range in the user's local calendar (inclusive). */
-export interface DayRange {
-  from: Date;
-  to: Date;
-}
-
-/** The API's `start_date`/`end_date` query strings (yyyy-MM-dd, inclusive). */
-export const toApiRange = (r: DayRange) => ({
-  start_date: format(r.from, 'yyyy-MM-dd'),
-  end_date: format(r.to, 'yyyy-MM-dd'),
-});
+/** A whole-day range in the user's local calendar (inclusive). Query strings: lib/dates. */
+export type { DayRange };
 
 export function formatDayRange(r: DayRange): string {
   if (isSameDay(r.from, r.to)) return format(r.from, 'd MMM yyyy');

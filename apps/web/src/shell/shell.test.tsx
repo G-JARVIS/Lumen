@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 import { bindCacheToSession } from '../app/providers';
 import { safeNext } from '../app/guards';
@@ -17,6 +17,12 @@ const signedInApi = (extra: Record<string, unknown> = {}) =>
     'GET /api/v1/auth/me': TEST_USER,
     ...extra,
   });
+
+// The dashboard route pulls in the widget tree; transform it once up front (several seconds cold in
+// jsdom) so each test's waits measure the app, not the module transform.
+beforeAll(async () => {
+  await import('../pages/DashboardPage');
+}, 60_000);
 
 describe('command palette (Ctrl/Cmd + K)', () => {
   it('opens with Ctrl+K, filters, navigates on Enter and closes', async () => {

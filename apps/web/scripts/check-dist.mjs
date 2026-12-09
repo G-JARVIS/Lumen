@@ -36,10 +36,12 @@ for (const file of walk(fixtureDir).filter((f) => /\.(ts|tsx)$/.test(f))) {
 // The fixture id prefix (a UUID family) catches ids even when no long literal survives.
 needles.add('00000000-0000-4000-8000-');
 // Not fixture data: API enum values (bare identifiers such as "credit_card") are part of the
-// contract, and the onboarding form shows "e.g. HDFC Savings" as its placeholder.
+// contract, date-fns format patterns ("yyyy-MM-dd") are code, and the onboarding form shows
+// "e.g. HDFC Savings" as its placeholder.
 const SHARED = new Set(['HDFC Savings']);
+const DATE_PATTERN = /^[yMdEHhmsSaxX'\-:. T]+$/;
 for (const n of [...needles]) {
-  if (/^[a-z][a-z0-9_]*$/.test(n) || SHARED.has(n)) needles.delete(n);
+  if (/^[a-z][a-z0-9_]*$/.test(n) || DATE_PATTERN.test(n) || SHARED.has(n)) needles.delete(n);
 }
 
 const files = walk(dist).filter((f) => /\.(js|css|html)$/.test(f));

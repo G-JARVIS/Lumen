@@ -59,6 +59,19 @@ describe('AI band contract', () => {
     expect(categoryState(corrected, 'Transport')).toEqual({ kind: 'plain', name: 'Transport' });
   });
 
+  it('never shows a suggest_only prediction as applied, in the shape the API stores it', () => {
+    // ml_service leaves category_id null and sets needs_review for every non-auto band.
+    const apiShape = { ...fx.transactions[2], category_id: null, needs_review: true };
+    expect(categoryState(apiShape, null)).toEqual({
+      kind: 'suggested',
+      suggestion: 'Bills & Utilities',
+      name: null,
+    });
+    ui(<TransactionRow txn={apiShape} categoryName={null} onAccept={() => {}} />);
+    expect(screen.getByText('Suggested: Bills & Utilities')).toBeInTheDocument();
+    expect(screen.queryByText('Needs review')).not.toBeInTheDocument();
+  });
+
   it('offers confirm and change on a needs-review row', async () => {
     const onAccept = vi.fn();
     ui(

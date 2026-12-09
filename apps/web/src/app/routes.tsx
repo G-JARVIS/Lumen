@@ -52,20 +52,20 @@ export const routes: RouteObject[] = [
                 errorElement: <RouteError />,
                 children: [
                   { index: true, lazy: page(() => import('../pages/DashboardPage'), 'default') },
-                  { path: '/wallets', lazy: page(() => import('../pages/pages'), 'WalletsPage') },
+                  { path: '/wallets', lazy: page(() => import('../pages/WalletsPage'), 'default') },
                   {
                     path: '/transactions',
-                    lazy: page(() => import('../pages/pages'), 'TransactionsPage'),
+                    lazy: page(() => import('../pages/TransactionsPage'), 'default'),
                   },
                   { path: '/budgets', lazy: page(() => import('../pages/pages'), 'BudgetsPage') },
-                  { path: '/goals', lazy: page(() => import('../pages/pages'), 'GoalsPage') },
+                  { path: '/goals', lazy: page(() => import('../pages/GoalsPage'), 'default') },
                   {
                     path: '/recurring',
                     lazy: page(() => import('../pages/pages'), 'RecurringPage'),
                   },
                   {
                     path: '/analytics',
-                    lazy: page(() => import('../pages/pages'), 'AnalyticsPage'),
+                    lazy: page(() => import('../pages/AnalyticsPage'), 'default'),
                   },
                   { path: '/insights', lazy: page(() => import('../pages/pages'), 'InsightsPage') },
                   {

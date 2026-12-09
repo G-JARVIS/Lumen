@@ -1,13 +1,16 @@
-import { LogOut, Moon, Sun } from 'lucide-react';
+import { subDays } from 'date-fns';
+import { LogOut, Moon, Sparkles, Sun } from 'lucide-react';
+import { toast } from 'sonner';
 
 import { PageHeader } from '../components/layout/PageHeader';
-import { ErrorState } from '../components/layout/states';
+import { ErrorState, errorMessage } from '../components/layout/states';
 import { Button } from '../components/ui/button';
 import { SegmentedControl } from '../components/ui/segmented';
 import { setTheme, type Theme } from '../design/theme';
 import { useTheme } from '../design/useTheme';
 import { logout } from '../lib/api/client';
-import { useMe } from '../lib/queries';
+import { dayParam } from '../lib/dates';
+import { useMe, useSimulateDemo } from '../lib/queries';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -15,6 +18,57 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
       <dt className="text-body-sm text-ink-muted">{label}</dt>
       <dd className="text-body text-ink">{children}</dd>
     </div>
+  );
+}
+
+/**
+ * Dev builds only: fills the account through the `simulator` TransactionSource (POST /demo/simulate)
+ * so every page has real, server-computed data to show. Idempotent per seed: a repeat run skips
+ * duplicates.
+ */
+function DemoData() {
+  const simulate = useSimulateDemo();
+  const run = (days: number) =>
+    simulate.mutate(
+      // Ends yesterday: the simulator fills whole days, so a run ending today would write rows
+      // later than now.
+      { days, persona: 'salaried', seed: 42, start_date: dayParam(subDays(new Date(), days)) },
+      {
+        onSuccess: (r) =>
+          toast.success(
+            `Imported ${r.imported_rows} transactions` +
+              (r.duplicates_skipped ? ` (${r.duplicates_skipped} already there)` : ''),
+          ),
+        onError: (e) => toast.error(errorMessage(e)),
+      },
+    );
+  return (
+    <section
+      aria-labelledby="demo-h"
+      className="rounded-md border border-hairline bg-surface p-6 lg:col-span-2"
+    >
+      <h2 id="demo-h" className="font-display text-h2">
+        Demo data
+      </h2>
+      <p className="mt-1 max-w-prose text-body-sm text-ink-muted">
+        Development builds only. Generates realistic transactions up to yesterday with the simulator
+        source; the categoriser, forecasts and insights then run on them like any other data.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {[30, 90].map((days) => (
+          <Button
+            key={days}
+            variant={days === 90 ? 'primary' : 'secondary'}
+            loading={simulate.isPending && simulate.variables?.days === days}
+            disabled={simulate.isPending}
+            onClick={() => run(days)}
+          >
+            <Sparkles aria-hidden />
+            Simulate {days} days
+          </Button>
+        ))}
+      </div>
+    </section>
   );
 }
 
@@ -99,6 +153,7 @@ export default function SettingsPage() {
             ]}
           />
         </section>
+        {import.meta.env.DEV ? <DemoData /> : null}
       </div>
     </>
   );

@@ -1,6 +1,31 @@
+import { format } from 'date-fns';
+import { useMemo } from 'react';
+import { Link, useNavigate } from 'react-router';
+
 import { PageHeader } from '../components/layout/PageHeader';
+import { EmptyState } from '../components/layout/states';
+import { Button } from '../components/ui/button';
+import { InlineError, LoadState, Panel, fromQuery } from '../components/ui/panel';
+import { BentoCell, BentoGrid } from '../components/widgets/Bento';
+import {
+  StatCard,
+  StatCardSkeleton,
+  moneyTrendLabel,
+  percentChange,
+  type StatDelta,
+} from '../components/widgets/StatCard';
+import { TransactionRow, TransactionRowSkeleton } from '../components/widgets/TransactionRow';
+import { WalletCard, WalletCardSkeleton } from '../components/widgets/WalletCard';
 import { useSession } from '../lib/api/session';
-import { StageNotice } from './StagePage';
+import { monthToDate, sameDaysLastMonth, toInstantRange } from '../lib/dates';
+import {
+  useAnalyticsSummary,
+  useCategories,
+  useMonthlyTrend,
+  useTransactions,
+  useWallets,
+  type AnalyticsSummary,
+} from '../lib/queries';
 
 export function greeting(hour: number): string {
   if (hour < 5) return 'Good evening';
@@ -9,22 +34,237 @@ export function greeting(hour: number): string {
   return 'Good evening';
 }
 
+/** A change vs the previous period, or null when there is nothing to compare against. */
+export function deltaFrom(
+  current: number,
+  previous: number | undefined,
+  context: string,
+  goodWhen: StatDelta['goodWhen'],
+): StatDelta | null {
+  if (previous === undefined) return null;
+  const percent = percentChange(current, previous);
+  return percent === null ? null : { percent, context, goodWhen };
+}
+
+function Kpis({ today }: { today: Date }) {
+  const mtd = monthToDate(today);
+  const prev = sameDaysLastMonth(today);
+  const summary = useAnalyticsSummary(toInstantRange(mtd));
+  const previous = useAnalyticsSummary(toInstantRange(prev));
+  const trend = useMonthlyTrend({ months: 6 });
+  const wallets = useWallets();
+
+  if (summary.data === undefined) {
+    if (summary.error)
+      return (
+        <BentoCell>
+          <Panel title="This month">
+            <InlineError
+              title="This month's figures could not be loaded"
+              error={summary.error}
+              onRetry={() => void summary.refetch()}
+            />
+          </Panel>
+        </BentoCell>
+      );
+    return (
+      <>
+        {[0, 1, 2, 3].map((i) => (
+          <BentoCell key={i} md={4} lg={3}>
+            <StatCardSkeleton />
+          </BentoCell>
+        ))}
+      </>
+    );
+  }
+
+  const s: AnalyticsSummary = summary.data;
+  const p: AnalyticsSummary | undefined = previous.data;
+  const context = `vs 1–${format(prev.to, 'd MMM')}`;
+  const months = trend.data ?? [];
+  const expenses = months.map((m) => m.expense_minor);
+  const incomes = months.map((m) => m.income_minor);
+  const activeWallets = (wallets.data ?? []).filter((w) => !w.is_archived).length;
+
+  return (
+    <>
+      <BentoCell md={4} lg={3}>
+        <StatCard
+          label="Net worth"
+          minor={s.net_worth_minor}
+          footnote={
+            wallets.data
+              ? `Across ${activeWallets} wallet${activeWallets === 1 ? '' : 's'}`
+              : undefined
+          }
+        />
+      </BentoCell>
+      <BentoCell md={4} lg={3}>
+        <StatCard
+          label="Spent this month"
+          minor={s.total_expense_minor}
+          delta={deltaFrom(s.total_expense_minor, p?.total_expense_minor, context, 'down')}
+          trend={expenses}
+          trendTone="expense"
+          trendLabel={moneyTrendLabel(`Spending, last ${expenses.length} months`, expenses)}
+        />
+      </BentoCell>
+      <BentoCell md={4} lg={3}>
+        <StatCard
+          label="Income this month"
+          minor={s.total_income_minor}
+          delta={deltaFrom(s.total_income_minor, p?.total_income_minor, context, 'up')}
+          trend={incomes}
+          trendLabel={moneyTrendLabel(`Income, last ${incomes.length} months`, incomes)}
+        />
+      </BentoCell>
+      <BentoCell md={4} lg={3}>
+        <StatCard
+          label="Savings rate"
+          percent={s.total_income_minor > 0 ? s.savings_rate_percent : undefined}
+          footnote={
+            s.total_income_minor > 0
+              ? `${format(today, 'MMMM')} to date`
+              : 'No income recorded this month yet'
+          }
+        />
+      </BentoCell>
+    </>
+  );
+}
+
+function WalletsPanel() {
+  const navigate = useNavigate();
+  const wallets = useWallets();
+  return (
+    <Panel
+      title="Wallets"
+      action={
+        <Button size="sm" variant="quiet" asChild>
+          <Link to="/wallets">See all</Link>
+        </Button>
+      }
+    >
+      <LoadState
+        state={fromQuery(wallets)}
+        errorTitle="Wallets could not be loaded"
+        skeleton={
+          <div className="flex flex-col gap-3">
+            <WalletCardSkeleton />
+            <WalletCardSkeleton />
+          </div>
+        }
+        isEmpty={(d) => d.every((w) => w.is_archived)}
+        empty={
+          <EmptyState
+            illustration="ledger"
+            title="No active wallets"
+            body="Add a bank account, UPI or cash wallet to begin."
+          />
+        }
+      >
+        {(list) => (
+          <div className="flex flex-col gap-3">
+            {list
+              .filter((w) => !w.is_archived)
+              .sort((a, b) => b.balance_minor - a.balance_minor)
+              .slice(0, 3)
+              .map((w) => (
+                <WalletCard
+                  key={w.id}
+                  wallet={w}
+                  onOpen={() => navigate(`/transactions?wallet=${w.id}`)}
+                  className="p-4"
+                />
+              ))}
+          </div>
+        )}
+      </LoadState>
+    </Panel>
+  );
+}
+
+function RecentTransactions() {
+  const txns = useTransactions({ limit: 8 });
+  const categories = useCategories();
+  const wallets = useWallets();
+  const names = useMemo(
+    () => new Map((categories.data ?? []).map((c) => [c.id, c.name])),
+    [categories.data],
+  );
+  const walletNames = useMemo(
+    () => new Map((wallets.data ?? []).map((w) => [w.id, w.name])),
+    [wallets.data],
+  );
+  const first = txns.data?.pages[0]?.items;
+
+  return (
+    <Panel
+      title="Recent activity"
+      action={
+        <Button size="sm" variant="quiet" asChild>
+          <Link to="/transactions">All transactions</Link>
+        </Button>
+      }
+      bodyClassName="-mx-3 sm:-mx-4"
+    >
+      <LoadState
+        state={{ ...fromQuery(txns), data: first }}
+        errorTitle="Transactions could not be loaded"
+        skeleton={[0, 1, 2, 3].map((i) => (
+          <TransactionRowSkeleton key={i} />
+        ))}
+        isEmpty={(d) => d.length === 0}
+        empty={
+          <EmptyState
+            illustration="ledger"
+            title="No transactions yet"
+            body="Add one from the top bar, import a CSV, or simulate a few weeks from Settings."
+          />
+        }
+      >
+        {(items) => (
+          <ul className="divide-y divide-hairline">
+            {items.map((t) => (
+              <li key={t.id}>
+                <TransactionRow
+                  txn={t}
+                  categoryName={t.category_id ? (names.get(t.category_id) ?? null) : null}
+                  walletName={walletNames.get(t.wallet_id)}
+                />
+              </li>
+            ))}
+          </ul>
+        )}
+      </LoadState>
+    </Panel>
+  );
+}
+
 export default function DashboardPage() {
   const { user } = useSession();
-  const now = new Date();
+  const today = useMemo(() => new Date(), []);
   const first = user?.full_name?.trim().split(/\s+/)[0];
   return (
     <>
       <PageHeader
-        eyebrow={now.toLocaleDateString('en-IN', {
+        eyebrow={today.toLocaleDateString('en-IN', {
           weekday: 'long',
           day: 'numeric',
           month: 'long',
         })}
-        title={first ? `${greeting(now.getHours())}, ${first}` : greeting(now.getHours())}
+        title={first ? `${greeting(today.getHours())}, ${first}` : greeting(today.getHours())}
         className="mb-6"
       />
-      <StageNotice />
+      <BentoGrid>
+        <Kpis today={today} />
+        <BentoCell lg={8}>
+          <RecentTransactions />
+        </BentoCell>
+        <BentoCell lg={4}>
+          <WalletsPanel />
+        </BentoCell>
+      </BentoGrid>
     </>
   );
 }

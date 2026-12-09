@@ -1,0 +1,90 @@
+# Frontend → API map
+
+Which endpoint feeds each widget, through which hook. Every call goes through the typed client
+(`apps/web/src/lib/api/client.ts`, generated from `openapi.json`) and a TanStack Query hook in
+`apps/web/src/lib/queries/`. Components never call `fetch`.
+
+**Money:** every amount is an integer number of paise from the API (`*_minor`) to the screen.
+`formatMoney` formats integers; `parseMoney` turns typed input into integer paise. There is no float
+arithmetic on money anywhere in the client.
+
+**States:** each widget takes a `Loadable<T>` built by `fromQuery(query)`:
+
+- pending → skeleton (`aria-busy`)
+- error with no data → inline error with **Try again** (`refetch`)
+- data that fails a refetch stays on screen
+- empty → an empty state that says why
+
+"Limited data" comes from the API's own flags (`low_data_confidence`, `low_confidence`), never from
+a client guess.
+
+**Date ranges** (`lib/dates.ts`):
+
+- `/analytics/daily` and `/analytics/flows` take local calendar days (`yyyy-MM-dd`); the server
+  buckets them in the user's timezone.
+- `summary`, `category-breakdown`, `monthly-trend` and `/transactions` compare instants with
+  `>= start` and `<= end`. The client sends local midnight → 23:59:59.999 with the UTC offset.
+
+## Dashboard (`/`) — `pages/DashboardPage.tsx`
+
+| Widget | Endpoint(s) | Hook | Notes |
+|---|---|---|---|
+| StatCard "Net worth" | `GET /analytics/summary` | `useAnalyticsSummary` | `net_worth_minor` (sum of ledger-derived wallet balances); no sparkline: there is no net-worth history endpoint |
+| StatCard "Spent this month" | `GET /analytics/summary` ×2, `GET /analytics/monthly-trend?months=6` | `useAnalyticsSummary`, `useMonthlyTrend` | Delta compares month-to-date with the same days of last month; no delta when last month is zero |
+| StatCard "Income this month" | same as above | same | |
+| StatCard "Savings rate" | `GET /analytics/summary` | `useAnalyticsSummary` | Hidden ("No income recorded this month yet") when income is 0 |
+| Recent activity (TransactionRow ×8) | `GET /transactions?limit=8`, `GET /categories`, `GET /wallets` | `useTransactions`, `useCategories`, `useWallets` | Category state from the row's `prediction` (band contract below) |
+| Wallets (WalletCard ×3) | `GET /wallets` | `useWallets` | Card opens `/transactions?wallet=<id>` |
+
+## Wallets (`/wallets`) — `pages/WalletsPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| WalletCard (all types) | `GET /wallets` | `useWallets` | Net worth in the header is the sum of `balance_minor`; credit cards show utilisation from `credit_utilization_percent` |
+
+## Transactions (`/transactions`) — `pages/TransactionsPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| TransactionRow list (cursor-paginated, "Load more") | `GET /transactions?start_date&end_date&type&category_id&wallet_id&search&limit=50&cursor` | `useTransactions` (infinite) | Filters live in the URL (`from,to,type,category,wallet,q`), so charts deep-link here; search is debounced 300 ms |
+| Category / wallet filter options | `GET /categories`, `GET /wallets` | `useCategories`, `useWallets` | |
+
+**Band contract** (`categoryState` in `TransactionRow.tsx`), from `TransactionResponse.prediction`:
+
+| Band | Row shows |
+|---|---|
+| `auto_apply` | The applied category plus the AI badge, only while the category still equals the model's label. |
+| `review` | The label with "Needs review". |
+| `suggest_only` | "Suggested: X" and nothing applied. The API stores these with `category_id = null` and `needs_review = true`, so the band is checked first. |
+
+## Analytics (`/analytics`) — `pages/AnalyticsPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| MoneyRiver | `GET /analytics/flows?start_date&end_date` (days) | `useMoneyFlows` | Node click → `/transactions` filtered by wallet or category |
+| HeatCalendar | `GET /analytics/daily?start_date&end_date` (days) | `useDailyTotals` | Day description includes `top_merchant` when not null; click → that day's expenses |
+| CategoryDonut | `GET /analytics/category-breakdown?type=expense&start_date&end_date` (instants) | `useCategoryBreakdown` | Top 5 plus an integer "Other" |
+| SpendingTrend | `GET /analytics/monthly-trend?months=6\|12` | `useMonthlyTrend` | Buckets by UTC month on the server (known, deferred since Stage 0) |
+
+## Goals (`/goals`) — `pages/GoalsPage.tsx`
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| GoalRing (+ what-if slider) | `GET /goals` | `useGoals` | What-if is client arithmetic on integer paise, labelled as such |
+| New goal form | `POST /goals` | `useCreateGoal` | `target_amount_minor` from `parseMoney` |
+| Add money form | `POST /goals/{id}/contributions` | `useAddGoalContribution` | |
+
+## Settings (`/settings`), development builds only
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| Demo data → Simulate 30/90 days | `POST /demo/simulate` | `useSimulateDemo` | `simulator` TransactionSource; history ends today |
+
+## API gaps found while wiring (not faked)
+
+| Gap | Effect in the UI |
+|---|---|
+| `UserResponse` has no `timezone` | Instant ranges use the browser's timezone; day-bucketed endpoints use the server's. They agree when both are the same zone. |
+| No net-worth history endpoint | The net-worth StatCard has no sparkline. |
+| No `needs_review` filter on `GET /transactions` | The review backlog is reached through `/ml/review-queue` (Review Stack), not as a list filter. |
+| `monthly-trend` buckets by UTC month | Month edges can differ from the daily view for late-night transactions (deferred since Stage 0). |

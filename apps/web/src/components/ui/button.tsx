@@ -44,6 +44,14 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
   ref,
 ) {
   const Comp = asChild ? Slot : 'button';
+  if (asChild) {
+    // Slot needs exactly one element child: no spinner sibling (even a null one).
+    return (
+      <Slot ref={ref} className={cn(buttonVariants({ variant, size }), className)} {...props}>
+        {children}
+      </Slot>
+    );
+  }
   return (
     <Comp
       ref={ref}

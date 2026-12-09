@@ -27,9 +27,11 @@ export function categoryState(txn: Transaction, categoryName: string | null): Ca
   const p = txn.prediction;
   if (!p || txn.type === 'transfer') return { kind: 'plain', name: categoryName };
   const band = asBand(p.band);
-  if (txn.needs_review) return { kind: 'review', name: categoryName ?? p.predicted_label };
+  // The API stores a suggest_only result as category_id = null AND needs_review = true, so the band
+  // must be checked first: a suggestion is never shown as an applied (even tentative) category.
   if (band === 'suggest_only' && !txn.category_id)
     return { kind: 'suggested', suggestion: p.predicted_label, name: categoryName };
+  if (txn.needs_review) return { kind: 'review', name: categoryName ?? p.predicted_label };
   if (band === 'auto_apply' && categoryName === p.predicted_label)
     return { kind: 'ai', name: categoryName };
   return { kind: 'plain', name: categoryName };

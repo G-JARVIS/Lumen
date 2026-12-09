@@ -90,6 +90,21 @@ export interface Loadable<T> {
   onRetry?: () => void;
 }
 
+/** Adapts a TanStack query result: pending → skeleton, error → retry, data kept on refetch errors. */
+export function fromQuery<T>(q: {
+  data: T | undefined;
+  isPending: boolean;
+  error: unknown;
+  refetch: () => unknown;
+}): Loadable<T> {
+  return {
+    data: q.data,
+    isLoading: q.isPending,
+    error: q.error ?? undefined,
+    onRetry: () => void q.refetch(),
+  };
+}
+
 /** Compact error for inside a panel (the panel already provides the card). */
 export function InlineError({
   title,

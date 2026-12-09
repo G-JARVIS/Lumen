@@ -1,10 +1,14 @@
 import '@testing-library/jest-dom/vitest';
 
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
 import { afterEach } from 'vitest';
 
 import { session } from '../lib/api/session';
 import { installMatchMedia, resetMedia } from './media';
+
+// Routes are lazy modules: the first render of a page transforms its whole widget tree in jsdom,
+// which can take longer than Testing Library's 1 s default on a cold run.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   cleanup();
