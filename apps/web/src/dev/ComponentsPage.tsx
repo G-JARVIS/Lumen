@@ -221,14 +221,16 @@ export default function ComponentsPage() {
               {...L(fx.reviewQueue, [])}
               total={12}
               categories={fx.categories}
-              onDecide={(e) =>
+              onDecide={(e) => {
                 toast(
                   e.decision.kind === 'confirm'
                     ? `Confirmed ${e.item.predicted_label}`
                     : 'Category changed',
-                )
-              }
-              onUndo={() => toast('Undone')}
+                );
+              }}
+              onUndo={() => {
+                toast('Undone');
+              }}
               onEdit={() => toast('Edit transaction')}
             />
           </BentoCell>

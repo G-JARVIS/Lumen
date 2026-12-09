@@ -573,6 +573,20 @@ class MlFeedbackResponse(BaseModel):
     merchant_norm: str | None
     override_saved: bool
     seen_merchant_saved: bool
+    created: bool = Field(
+        description=(
+            "False when this answer was already the latest one for the transaction: the "
+            "existing feedback is returned (HTTP 200) and nothing changes"
+        )
+    )
+
+
+class MlFeedbackUndoResponse(BaseModel):
+    feedback_id: UUID
+    transaction_id: UUID
+    category_id: UUID | None = Field(description="The transaction's category after the undo")
+    needs_review: bool = Field(description="The transaction's review flag after the undo")
+    undone_at: datetime
 
 
 class MlReviewQueueItemResponse(BaseModel):

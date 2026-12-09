@@ -8,6 +8,7 @@ from lumen_api.domain.entities import (
     BudgetPeriod,
     Category,
     CategoryBreakdownItem,
+    FeedbackUndoResult,
     FlowEdgeTotal,
     Goal,
     GoalContribution,
@@ -469,7 +470,29 @@ class MlRepository(Protocol):
         band: str,
     ) -> MlFeedback: ...
 
-    async def list_all_feedback(self) -> list[MlFeedback]: ...
+    async def record_feedback(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        prediction_id: UUID,
+        category_id: UUID,
+        category_name: str,
+        merchant_norm: str | None,
+        description: str | None,
+        predicted_label: str,
+        band: str,
+    ) -> tuple[MlFeedback, bool] | None:
+        """Apply an answer atomically; (feedback, created). None if not the user's transaction."""
+        ...
+
+    async def undo_feedback(self, *, user_id: UUID, feedback_id: UUID) -> FeedbackUndoResult:
+        """Restore what one answer changed (user-scoped; latest answer per transaction only)."""
+        ...
+
+    async def list_all_feedback(self) -> list[MlFeedback]:
+        """Active (not undone) answers: the retraining set."""
+        ...
 
     async def get_override_for_user(
         self, user_id: UUID, merchant_norm: str

@@ -125,16 +125,17 @@ describe('useCategoryFeedback (optimistic)', () => {
       items: [reviewItem(1), reviewItem(2)],
       total: 7,
     });
-    const { open } = gatedFetch(201, {});
+    const { open } = gatedFetch(201, { feedback_id: ID(300), created: true });
 
     const { result } = renderHook(() => useCategoryFeedback(), { wrapper });
-    act(() =>
-      result.current.mutate({
-        transaction_id: ID(1),
-        prediction_id: ID(201),
-        user_label: 'Groceries',
-      }),
-    );
+    let done!: Promise<unknown>;
+    act(() => {
+      done = result.current.submit({
+        transactionId: ID(1),
+        predictionId: ID(201),
+        categoryId: ID(400),
+      });
+    });
 
     await waitFor(() =>
       expect(qc.getQueryData<ReviewQueue>(qk.ml.reviewQueue(50))).toMatchObject({
@@ -143,7 +144,7 @@ describe('useCategoryFeedback (optimistic)', () => {
       }),
     );
     open();
-    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    await expect(done).resolves.toMatchObject({ feedback_id: ID(300) });
   });
 });
 

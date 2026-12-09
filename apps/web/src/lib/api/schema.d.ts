@@ -480,8 +480,31 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Submit user category correction and store per-user merchant override */
+        /**
+         * Submit user category correction and store per-user merchant override
+         * @description Idempotent per answer: repeating the latest answer for a transaction returns the existing feedback with HTTP 200 and created=false.
+         */
         post: operations["submit_ml_feedback_api_v1_ml_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ml/feedback/{feedback_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo a category answer: restore the transaction and merchant rule it changed
+         * @description Idempotent: undoing an already-undone answer returns the same result. Only the latest answer on a transaction can be undone (409 FEEDBACK_SUPERSEDED otherwise). Undone answers are kept for audit and excluded from retraining.
+         */
+        post: operations["undo_ml_feedback_api_v1_ml_feedback__feedback_id__undo_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1466,6 +1489,11 @@ export interface components {
              */
             category_id: string;
             /**
+             * Created
+             * @description False when this answer was already the latest one for the transaction: the existing feedback is returned (HTTP 200) and nothing changes
+             */
+            created: boolean;
+            /**
              * Feedback Id
              * Format: uuid
              */
@@ -1488,6 +1516,34 @@ export interface components {
             transaction_id: string;
             /** User Label */
             user_label: string;
+        };
+        /** MlFeedbackUndoResponse */
+        MlFeedbackUndoResponse: {
+            /**
+             * Category Id
+             * @description The transaction's category after the undo
+             */
+            category_id: string | null;
+            /**
+             * Feedback Id
+             * Format: uuid
+             */
+            feedback_id: string;
+            /**
+             * Needs Review
+             * @description The transaction's review flag after the undo
+             */
+            needs_review: boolean;
+            /**
+             * Transaction Id
+             * Format: uuid
+             */
+            transaction_id: string;
+            /**
+             * Undone At
+             * Format: date-time
+             */
+            undone_at: string;
         };
         /** MlForecastResponse */
         MlForecastResponse: {
@@ -3662,6 +3718,15 @@ export interface operations {
             };
         };
         responses: {
+            /** @description Repeat of the latest answer */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MlFeedbackResponse"];
+                };
+            };
             /** @description Successful Response */
             201: {
                 headers: {
@@ -3696,6 +3761,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    undo_ml_feedback_api_v1_ml_feedback__feedback_id__undo_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                feedback_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MlFeedbackUndoResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

@@ -1,6 +1,7 @@
 from typing import Annotated
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from lumen_api.api.deps import get_current_user, get_forecast_service, get_ml_service
 from lumen_api.api.schemas import (
@@ -13,6 +14,7 @@ from lumen_api.api.schemas import (
     MlCategorizeResponse,
     MlFeedbackRequest,
     MlFeedbackResponse,
+    MlFeedbackUndoResponse,
     MlForecastResponse,
     MlReviewQueueItemResponse,
     MlReviewQueueResponse,
@@ -64,7 +66,12 @@ async def categorize_live(
     response_model=MlFeedbackResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Submit user category correction and store per-user merchant override",
+    description=(
+        "Idempotent per answer: repeating the latest answer for a transaction returns the "
+        "existing feedback with HTTP 200 and created=false."
+    ),
     responses={
+        200: {"model": MlFeedbackResponse, "description": "Repeat of the latest answer"},
         401: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
         422: {"model": ErrorResponse},
@@ -72,6 +79,7 @@ async def categorize_live(
 )
 async def submit_ml_feedback(
     payload: MlFeedbackRequest,
+    response: Response,
     current_user: Annotated[User, Depends(get_current_user)],
     ml_service: Annotated[MlService, Depends(get_ml_service)],
 ) -> MlFeedbackResponse:
@@ -82,6 +90,8 @@ async def submit_ml_feedback(
         category_id=payload.category_id,
         user_label=payload.user_label,
     )
+    if not result.created:
+        response.status_code = status.HTTP_200_OK
     return MlFeedbackResponse(
         feedback_id=result.feedback.id,
         transaction_id=result.feedback.txn_id,
@@ -91,6 +101,41 @@ async def submit_ml_feedback(
         merchant_norm=result.merchant_norm,
         override_saved=result.override_saved,
         seen_merchant_saved=result.seen_merchant_saved,
+        created=result.created,
+    )
+
+
+@router.post(
+    "/feedback/{feedback_id}/undo",
+    response_model=MlFeedbackUndoResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Undo a category answer: restore the transaction and merchant rule it changed",
+    description=(
+        "Idempotent: undoing an already-undone answer returns the same result. Only the latest "
+        "answer on a transaction can be undone (409 FEEDBACK_SUPERSEDED otherwise). Undone "
+        "answers are kept for audit and excluded from retraining."
+    ),
+    responses={
+        401: {"model": ErrorResponse},
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
+)
+async def undo_ml_feedback(
+    feedback_id: UUID,
+    current_user: Annotated[User, Depends(get_current_user)],
+    ml_service: Annotated[MlService, Depends(get_ml_service)],
+) -> MlFeedbackUndoResponse:
+    result = await ml_service.undo_feedback(user_id=current_user.id, feedback_id=feedback_id)
+    fb = result.feedback
+    if fb is None or fb.undone_at is None:  # the service maps every other outcome to an error
+        raise RuntimeError(f"undo returned {result.status} without an undone feedback row")
+    return MlFeedbackUndoResponse(
+        feedback_id=fb.id,
+        transaction_id=fb.txn_id,
+        category_id=result.category_id,
+        needs_review=bool(result.needs_review),
+        undone_at=fb.undone_at,
     )
 
 

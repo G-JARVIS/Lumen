@@ -34,6 +34,7 @@ a client guess.
 | StatCard "Income this month" | same as above | same | |
 | StatCard "Savings rate" | `GET /analytics/summary` | `useAnalyticsSummary` | Hidden ("No income recorded this month yet") when income is 0 |
 | Recent activity (TransactionRow ×8) | `GET /transactions?limit=8`, `GET /categories`, `GET /wallets` | `useTransactions`, `useCategories`, `useWallets` | Category state from the row's `prediction` (band contract below) |
+| Review Stack | `GET /ml/review-queue?limit=20`, `GET /categories`; answers via `POST /ml/feedback`, undo via `POST /ml/feedback/{id}/undo` | `useReviewQueue`, `useCategories`, `useFeedbackActions` | See "Category feedback" below; E opens the WhyDrawer |
 | Wallets (WalletCard ×3) | `GET /wallets` | `useWallets` | Card opens `/transactions?wallet=<id>` |
 
 ## Wallets (`/wallets`) — `pages/WalletsPage.tsx`
@@ -57,6 +58,16 @@ a client guess.
 | `review` | The label with "Needs review". |
 | `suggest_only` | "Suggested: X" and nothing applied. The API stores these with `category_id = null` and `needs_review = true`, so the band is checked first. |
 
+## Category feedback (rows, Review Stack, WhyDrawer)
+
+`lib/queries/feedback.ts` + `components/ai/FeedbackProvider.tsx`, used by the dashboard, `/transactions` and the Review Stack.
+
+| Action | Endpoint | Behaviour |
+|---|---|---|
+| Confirm (Y, or the row's ✓) / Change (N, or the WhyDrawer picker) | `POST /ml/feedback` `{transaction_id, prediction_id, category_id}` | Optimistic: the transactions and review-queue caches are patched first and rolled back on error. One request in flight per transaction, so a double press sends one POST. The server also dedupes: a repeat of the latest active answer returns `200` with `created: false` instead of a new row. |
+| Undo (toast "Undo (Z)", or Z while the toast is open) | `POST /ml/feedback/{feedback_id}/undo` | **New in Stage 4C.** Restores the transaction's category and review flag, plus the merchant override and "seen merchant" state when no later answer depends on them, and excludes the answer from retraining. Undo is idempotent and works on the latest answer per transaction only; an older one returns `409 FEEDBACK_SUPERSEDED`, and another user's id returns `404`. |
+| After either | — | Invalidates `transactions`, `ml` (review queue, predictions), `budgets` and `analytics`, so the new category and its totals show everywhere. The toast is the screen-reader announcement (sonner's live region). |
+
 ## Analytics (`/analytics`) — `pages/AnalyticsPage.tsx`
 
 | Widget | Endpoint | Hook | Notes |
@@ -78,7 +89,7 @@ a client guess.
 
 | Widget | Endpoint | Hook | Notes |
 |---|---|---|---|
-| Demo data → Simulate 30/90 days | `POST /demo/simulate` | `useSimulateDemo` | `simulator` TransactionSource; history ends today |
+| Demo data → Simulate 30/90 days | `POST /demo/simulate` | `useSimulateDemo` | `simulator` TransactionSource; history ends yesterday (the simulator can write times later than now on the current day) |
 
 ## API gaps found while wiring (not faked)
 

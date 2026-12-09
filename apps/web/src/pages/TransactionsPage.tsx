@@ -3,6 +3,7 @@ import { Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { useRowFeedback } from '../components/ai/useRowFeedback';
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
 import { Button } from '../components/ui/button';
@@ -88,6 +89,7 @@ export default function TransactionsPage() {
     [wallets.data],
   );
   const rows = useMemo(() => txns.data?.pages.flatMap((p) => p.items), [txns.data]);
+  const { rowProps, drawer } = useRowFeedback(categories.data);
 
   const active = [
     f.category && {
@@ -216,6 +218,7 @@ export default function TransactionsPage() {
                       txn={t}
                       categoryName={t.category_id ? (names.get(t.category_id) ?? null) : null}
                       walletName={walletNames.get(t.wallet_id)}
+                      {...rowProps(t)}
                     />
                   </li>
                 ))}
@@ -235,6 +238,7 @@ export default function TransactionsPage() {
           )}
         </LoadState>
       </Panel>
+      {drawer}
     </>
   );
 }

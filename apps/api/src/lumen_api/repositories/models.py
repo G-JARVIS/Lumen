@@ -490,6 +490,7 @@ class MlPredictionModel(Base):
 
 class MlFeedbackModel(Base):
     __tablename__ = "ml_feedback"
+    __table_args__ = (Index("ix_ml_feedback_user_txn_created", "user_id", "txn_id", "created_at"),)
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
     user_id: Mapped[UUID] = mapped_column(
@@ -518,6 +519,17 @@ class MlFeedbackModel(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False
     )
+    # Undo snapshot (migration 0006). Null on rows written before it: those cannot be undone.
+    category_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    prev_category_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
+    prev_needs_review: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    prev_merchant_norm: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    prev_override_category_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), nullable=True
+    )
+    prev_override_category_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    merchant_was_seen: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    undone_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class UserMerchantOverrideModel(Base):

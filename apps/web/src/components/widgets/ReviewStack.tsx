@@ -28,11 +28,19 @@ interface ReviewStackProps extends Loadable<Item[]> {
   categories: readonly Category[];
   /** Total in the queue (the API pages it); defaults to the items loaded. */
   total?: number;
-  onDecide: (entry: ReviewEntry) => void;
-  /** Z / Undo: the caller reverts or cancels the last decision. */
-  onUndo?: (entry: ReviewEntry) => void;
-  /** E: open the full transaction editor. */
+  /**
+   * Y / N: the caller saves the answer. Returning a promise that rejects puts the card back
+   * (optimistic with rollback).
+   */
+  onDecide: (entry: ReviewEntry) => void | Promise<unknown>;
+  /** Z / Undo: the caller reverts the last answer; a rejected promise keeps it answered. */
+  onUndo?: (entry: ReviewEntry) => void | Promise<unknown>;
+  /** E: edit the item (category and explanation). */
   onEdit?: (item: Item) => void;
+  /**
+   * An answer undone outside the stack (toast, global Z): bump `seq` and the card comes back.
+   */
+  restored?: { transactionId: string; seq: number } | null;
 }
 
 const isTyping = (t: EventTarget) =>
@@ -47,6 +55,7 @@ function Stack({
   onDecide,
   onUndo,
   onEdit,
+  restored,
 }: Omit<ReviewStackProps, keyof Loadable<Item[]>> & { items: Item[]; total: number }) {
   const [history, setHistory] = useState<ReviewEntry[]>([]);
   const [index, setIndex] = useState(0);
@@ -66,6 +75,27 @@ function Stack({
     if (changing) selectRef.current?.focus();
   }, [changing]);
 
+  // Bring a card back to the top of the stack.
+  const reinstate = (txnId: string) => {
+    setHistory((h) => h.filter((x) => x.item.transaction_id !== txnId));
+    const rest = new Set(
+      history.filter((x) => x.item.transaction_id !== txnId).map((x) => x.item.transaction_id),
+    );
+    const visible = items.filter((i) => !rest.has(i.transaction_id));
+    setIndex(
+      Math.max(
+        visible.findIndex((i) => i.transaction_id === txnId),
+        0,
+      ),
+    );
+    setExit(-1);
+  };
+  const reinstateRef = useRef(reinstate);
+  reinstateRef.current = reinstate;
+  useEffect(() => {
+    if (restored) reinstateRef.current(restored.transactionId);
+  }, [restored]);
+
   const decide = (decision: ReviewDecision) => {
     if (!cur) return;
     const entry = { item: cur, decision };
@@ -73,7 +103,9 @@ function Stack({
     setHistory((h) => [...h, entry]);
     setChanging(false);
     setChoice('');
-    onDecide(entry);
+    const saved = onDecide(entry);
+    if (saved instanceof Promise)
+      saved.catch(() => reinstateRef.current(entry.item.transaction_id));
     regionRef.current?.focus();
   };
   const undo = () => {
@@ -89,7 +121,8 @@ function Stack({
       ),
     );
     setExit(-1);
-    onUndo?.(last);
+    const undone = onUndo?.(last);
+    if (undone instanceof Promise) undone.catch(() => setHistory((h) => [...h, last]));
   };
   const go = (d: 1 | -1) => {
     if (queue.length < 2) return;
@@ -121,7 +154,11 @@ function Stack({
     }
   };
 
-  const reviewed = total - items.length + history.length;
+  // `total` is the server's count of items still to review; answered items the cache has not
+  // dropped yet are still in it (and in `items`), so subtract those. Works whether or not the
+  // caller removes answered items optimistically.
+  const answeredStillListed = items.length - queue.length;
+  const remaining = Math.max(total - answeredStillListed, queue.length);
   const transition = reduced ? { duration: 0 } : transitions.spring;
 
   return (
@@ -138,11 +175,10 @@ function Stack({
         <p className="num text-body-sm text-ink-muted" aria-live="polite">
           {cur ? (
             <>
-              <span className="font-medium text-ink">{Math.min(reviewed + pos + 1, total)}</span> of{' '}
-              {total}
+              <span className="font-medium text-ink">{pos + 1}</span> of {remaining} to review
             </>
           ) : (
-            `${reviewed} of ${total} reviewed`
+            `${history.length} reviewed`
           )}
         </p>
         <div className="flex items-center gap-1">
@@ -332,6 +368,7 @@ export function ReviewStack({
   onDecide,
   onUndo,
   onEdit,
+  restored,
   ...state
 }: ReviewStackProps) {
   return (
@@ -361,6 +398,7 @@ export function ReviewStack({
             onDecide={onDecide}
             onUndo={onUndo}
             onEdit={onEdit}
+            restored={restored}
           />
         )}
       </LoadState>

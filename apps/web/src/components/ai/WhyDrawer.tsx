@@ -38,6 +38,8 @@ interface WhyDrawerProps {
   onConfirm: () => void;
   onCorrect: (categoryId: string) => void;
   busy?: boolean;
+  /** Open with the category picker showing (a row's "change category"). Remount to re-apply. */
+  startCorrecting?: boolean;
 }
 
 /** Per-prediction explanation: the words that drove it, the confidence, the model, and a way to disagree. */
@@ -50,8 +52,9 @@ export function WhyDrawer({
   onConfirm,
   onCorrect,
   busy,
+  startCorrecting = false,
 }: WhyDrawerProps) {
-  const [correcting, setCorrecting] = useState(false);
+  const [correcting, setCorrecting] = useState(startCorrecting);
   const [choice, setChoice] = useState('');
   const band = asBand(p.band);
   const grams = p.explanation.map(parseFeature);

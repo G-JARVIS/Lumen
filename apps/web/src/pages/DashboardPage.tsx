@@ -2,6 +2,8 @@ import { format } from 'date-fns';
 import { useMemo } from 'react';
 import { Link, useNavigate } from 'react-router';
 
+import { ReviewPanel } from '../components/ai/ReviewPanel';
+import { useRowFeedback } from '../components/ai/useRowFeedback';
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
 import { Button } from '../components/ui/button';
@@ -197,47 +199,52 @@ function RecentTransactions() {
     [wallets.data],
   );
   const first = txns.data?.pages[0]?.items;
+  const { rowProps, drawer } = useRowFeedback(categories.data);
 
   return (
-    <Panel
-      title="Recent activity"
-      action={
-        <Button size="sm" variant="quiet" asChild>
-          <Link to="/transactions">All transactions</Link>
-        </Button>
-      }
-      bodyClassName="-mx-3 sm:-mx-4"
-    >
-      <LoadState
-        state={{ ...fromQuery(txns), data: first }}
-        errorTitle="Transactions could not be loaded"
-        skeleton={[0, 1, 2, 3].map((i) => (
-          <TransactionRowSkeleton key={i} />
-        ))}
-        isEmpty={(d) => d.length === 0}
-        empty={
-          <EmptyState
-            illustration="ledger"
-            title="No transactions yet"
-            body="Add one from the top bar, import a CSV, or simulate a few weeks from Settings."
-          />
+    <>
+      <Panel
+        title="Recent activity"
+        action={
+          <Button size="sm" variant="quiet" asChild>
+            <Link to="/transactions">All transactions</Link>
+          </Button>
         }
+        bodyClassName="-mx-3 sm:-mx-4"
       >
-        {(items) => (
-          <ul className="divide-y divide-hairline">
-            {items.map((t) => (
-              <li key={t.id}>
-                <TransactionRow
-                  txn={t}
-                  categoryName={t.category_id ? (names.get(t.category_id) ?? null) : null}
-                  walletName={walletNames.get(t.wallet_id)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </LoadState>
-    </Panel>
+        <LoadState
+          state={{ ...fromQuery(txns), data: first }}
+          errorTitle="Transactions could not be loaded"
+          skeleton={[0, 1, 2, 3].map((i) => (
+            <TransactionRowSkeleton key={i} />
+          ))}
+          isEmpty={(d) => d.length === 0}
+          empty={
+            <EmptyState
+              illustration="ledger"
+              title="No transactions yet"
+              body="Add one from the top bar, import a CSV, or simulate a few weeks from Settings."
+            />
+          }
+        >
+          {(items) => (
+            <ul className="divide-y divide-hairline">
+              {items.map((t) => (
+                <li key={t.id}>
+                  <TransactionRow
+                    txn={t}
+                    categoryName={t.category_id ? (names.get(t.category_id) ?? null) : null}
+                    walletName={walletNames.get(t.wallet_id)}
+                    {...rowProps(t)}
+                  />
+                </li>
+              ))}
+            </ul>
+          )}
+        </LoadState>
+      </Panel>
+      {drawer}
+    </>
   );
 }
 
@@ -258,8 +265,11 @@ export default function DashboardPage() {
       />
       <BentoGrid>
         <Kpis today={today} />
-        <BentoCell lg={8}>
+        <BentoCell lg={7}>
           <RecentTransactions />
+        </BentoCell>
+        <BentoCell lg={5}>
+          <ReviewPanel />
         </BentoCell>
         <BentoCell lg={4}>
           <WalletsPanel />

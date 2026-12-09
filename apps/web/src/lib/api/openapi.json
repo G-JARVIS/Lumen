@@ -1990,6 +1990,11 @@
             "title": "Category Id",
             "type": "string"
           },
+          "created": {
+            "description": "False when this answer was already the latest one for the transaction: the existing feedback is returned (HTTP 200) and nothing changes",
+            "title": "Created",
+            "type": "boolean"
+          },
           "feedback_id": {
             "format": "uuid",
             "title": "Feedback Id",
@@ -2037,9 +2042,56 @@
           "category_id",
           "merchant_norm",
           "override_saved",
-          "seen_merchant_saved"
+          "seen_merchant_saved",
+          "created"
         ],
         "title": "MlFeedbackResponse",
+        "type": "object"
+      },
+      "MlFeedbackUndoResponse": {
+        "properties": {
+          "category_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The transaction's category after the undo",
+            "title": "Category Id"
+          },
+          "feedback_id": {
+            "format": "uuid",
+            "title": "Feedback Id",
+            "type": "string"
+          },
+          "needs_review": {
+            "description": "The transaction's review flag after the undo",
+            "title": "Needs Review",
+            "type": "boolean"
+          },
+          "transaction_id": {
+            "format": "uuid",
+            "title": "Transaction Id",
+            "type": "string"
+          },
+          "undone_at": {
+            "format": "date-time",
+            "title": "Undone At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feedback_id",
+          "transaction_id",
+          "category_id",
+          "needs_review",
+          "undone_at"
+        ],
+        "title": "MlFeedbackUndoResponse",
         "type": "object"
       },
       "MlForecastResponse": {
@@ -5968,6 +6020,7 @@
     },
     "/api/v1/ml/feedback": {
       "post": {
+        "description": "Idempotent per answer: repeating the latest answer for a transaction returns the existing feedback with HTTP 200 and created=false.",
         "operationId": "submit_ml_feedback_api_v1_ml_feedback_post",
         "requestBody": {
           "content": {
@@ -5980,6 +6033,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MlFeedbackResponse"
+                }
+              }
+            },
+            "description": "Repeat of the latest answer"
+          },
           "201": {
             "content": {
               "application/json": {
@@ -6027,6 +6090,85 @@
           }
         ],
         "summary": "Submit user category correction and store per-user merchant override",
+        "tags": [
+          "ml"
+        ]
+      }
+    },
+    "/api/v1/ml/feedback/{feedback_id}/undo": {
+      "post": {
+        "description": "Idempotent: undoing an already-undone answer returns the same result. Only the latest answer on a transaction can be undone (409 FEEDBACK_SUPERSEDED otherwise). Undone answers are kept for audit and excluded from retraining.",
+        "operationId": "undo_ml_feedback_api_v1_ml_feedback__feedback_id__undo_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "feedback_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Feedback Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MlFeedbackUndoResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Undo a category answer: restore the transaction and merchant rule it changed",
         "tags": [
           "ml"
         ]

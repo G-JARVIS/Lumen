@@ -11,12 +11,14 @@ from uuid import UUID
 import joblib  # type: ignore[import-untyped]
 
 from lumen_api.domain.entities import (
+    FeedbackUndoResult,
+    FeedbackUndoStatus,
     MlFeedback,
     MlPrediction,
     MlReviewQueueItem,
     TransactionType,
 )
-from lumen_api.domain.errors import NotFoundError, ValidationError
+from lumen_api.domain.errors import ConflictError, NotFoundError, ValidationError
 from lumen_api.domain.events import (
     EventBus,
     TransactionCategorized,
@@ -94,6 +96,8 @@ class FeedbackSubmissionResult:
     merchant_norm: str | None
     override_saved: bool
     seen_merchant_saved: bool
+    #: False when the same answer was already the latest one (a repeat, nothing changed).
+    created: bool = True
 
 
 def _resolve_path(path_str: str) -> Path:
@@ -562,45 +566,52 @@ class MlService:
                 )
 
         merchant_norm = self._normalize_merchant(txn.merchant_raw, txn.description)
-        feedback = await self._ml.create_feedback(
+        # One database transaction: the row lock on the transaction serialises a double press, and
+        # repeating the latest answer returns that answer instead of writing a duplicate.
+        recorded = await self._ml.record_feedback(
             user_id=user_id,
             txn_id=transaction_id,
             prediction_id=pred.id,
+            category_id=resolved_cat.id,
+            category_name=resolved_cat.name,
             merchant_norm=merchant_norm,
             description=txn.description or txn.merchant_raw,
             predicted_label=pred.predicted_label,
-            user_label=resolved_cat.name,
             band=pred.band,
         )
-
-        await self._ml.set_transaction_classification(
-            user_id=user_id,
-            txn_id=transaction_id,
-            category_id=resolved_cat.id,
-            needs_review=False,
-            merchant_norm=merchant_norm,
-        )
-
-        override_saved = False
-        seen_saved = False
-        if merchant_norm is not None:
-            await self._ml.upsert_override_for_user(
-                user_id=user_id,
-                merchant_norm=merchant_norm,
-                category_id=resolved_cat.id,
-                category_name=resolved_cat.name,
-            )
-            await self._ml.mark_merchant_seen_for_user(user_id, merchant_norm)
-            override_saved = True
-            seen_saved = True
+        if recorded is None:
+            raise NotFoundError(code="TRANSACTION_NOT_FOUND", message="Transaction not found.")
+        feedback, created = recorded
 
         return FeedbackSubmissionResult(
             feedback=feedback,
             category_id=resolved_cat.id,
             merchant_norm=merchant_norm,
-            override_saved=override_saved,
-            seen_merchant_saved=seen_saved,
+            override_saved=merchant_norm is not None,
+            seen_merchant_saved=merchant_norm is not None,
+            created=created,
         )
+
+    async def undo_feedback(self, *, user_id: UUID, feedback_id: UUID) -> FeedbackUndoResult:
+        """Reverse one answer: the transaction, merchant rule and seen state go back.
+
+        Repeating an undo returns the same result. Only the latest answer on a transaction can be
+        undone (409 otherwise), so undo works as a stack per transaction.
+        """
+        result = await self._ml.undo_feedback(user_id=user_id, feedback_id=feedback_id)
+        if result.status == FeedbackUndoStatus.NOT_FOUND:
+            raise NotFoundError(code="FEEDBACK_NOT_FOUND", message="Feedback not found.")
+        if result.status == FeedbackUndoStatus.SUPERSEDED:
+            raise ConflictError(
+                code="FEEDBACK_SUPERSEDED",
+                message="A later answer exists for this transaction; undo that one first.",
+            )
+        if result.status == FeedbackUndoStatus.NOT_UNDOABLE:
+            raise ConflictError(
+                code="FEEDBACK_NOT_UNDOABLE",
+                message="This answer was recorded before undo was available.",
+            )
+        return result
 
     async def get_review_queue(
         self,

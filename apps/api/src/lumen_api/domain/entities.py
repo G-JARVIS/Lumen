@@ -470,6 +470,29 @@ class MlFeedback:
     user_label: str
     band: str
     created_at: datetime
+    #: The category the answer applied; None on rows written before undo existed.
+    category_id: UUID | None = None
+    #: Set when the answer was undone; undone rows are kept for audit, never used for training.
+    undone_at: datetime | None = None
+
+
+class FeedbackUndoStatus(StrEnum):
+    UNDONE = "undone"
+    ALREADY_UNDONE = "already_undone"
+    NOT_FOUND = "not_found"
+    #: A later answer on the same transaction exists; undo that one first.
+    SUPERSEDED = "superseded"
+    #: Written before undo snapshots existed (migration 0006).
+    NOT_UNDOABLE = "not_undoable"
+
+
+@dataclass(slots=True)
+class FeedbackUndoResult:
+    status: FeedbackUndoStatus
+    feedback: MlFeedback | None = None
+    #: The transaction's state after the call.
+    category_id: UUID | None = None
+    needs_review: bool | None = None
 
 
 @dataclass(slots=True)

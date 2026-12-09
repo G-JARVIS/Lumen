@@ -3,10 +3,12 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.domain.entities import (
+    FeedbackUndoResult,
+    FeedbackUndoStatus,
     MlFeedback,
     MlPrediction,
     MlReviewQueueItem,
@@ -67,6 +69,8 @@ def _to_feedback(m: MlFeedbackModel) -> MlFeedback:
         user_label=m.user_label,
         band=m.band,
         created_at=m.created_at,
+        category_id=m.category_id,
+        undone_at=m.undone_at,
     )
 
 
@@ -259,8 +263,242 @@ class SqlAlchemyMlRepository:
         await self._session.refresh(model)
         return _to_feedback(model)
 
+    async def _latest_active_feedback(self, user_id: UUID, txn_id: UUID) -> MlFeedbackModel | None:
+        stmt = (
+            select(MlFeedbackModel)
+            .where(
+                MlFeedbackModel.user_id == user_id,
+                MlFeedbackModel.txn_id == txn_id,
+                MlFeedbackModel.undone_at.is_(None),
+            )
+            .order_by(MlFeedbackModel.created_at.desc(), MlFeedbackModel.id.desc())
+            .limit(1)
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def _locked_txn(self, user_id: UUID, txn_id: UUID) -> TransactionModel | None:
+        """The user's transaction, row-locked so feedback on it is serialised (Postgres)."""
+        stmt = (
+            select(TransactionModel)
+            .where(TransactionModel.id == txn_id, TransactionModel.user_id == user_id)
+            .with_for_update()
+        )
+        return (await self._session.execute(stmt)).scalar_one_or_none()
+
+    async def record_feedback(
+        self,
+        *,
+        user_id: UUID,
+        txn_id: UUID,
+        prediction_id: UUID,
+        category_id: UUID,
+        category_name: str,
+        merchant_norm: str | None,
+        description: str | None,
+        predicted_label: str,
+        band: str,
+    ) -> tuple[MlFeedback, bool] | None:
+        """Apply a category answer in one database transaction; (feedback, created).
+
+        Repeating the latest active answer for a transaction returns that row (created=False)
+        and changes nothing. Otherwise the transaction, merchant override and seen-merchant
+        state are updated, and the row keeps a snapshot of what they were for undo.
+        Returns None when the transaction does not belong to the user.
+        """
+        txn = await self._locked_txn(user_id, txn_id)
+        if txn is None:
+            await self._session.rollback()
+            return None
+        latest = await self._latest_active_feedback(user_id, txn_id)
+        if (
+            latest is not None
+            and latest.category_id == category_id
+            and txn.category_id == category_id
+            and not txn.needs_review
+        ):
+            await self._session.commit()
+            return _to_feedback(latest), False
+
+        override: UserMerchantOverrideModel | None = None
+        seen: UserSeenMerchantModel | None = None
+        if merchant_norm is not None:
+            override = (
+                await self._session.execute(
+                    select(UserMerchantOverrideModel).where(
+                        UserMerchantOverrideModel.user_id == user_id,
+                        UserMerchantOverrideModel.merchant_norm == merchant_norm,
+                    )
+                )
+            ).scalar_one_or_none()
+            seen = (
+                await self._session.execute(
+                    select(UserSeenMerchantModel).where(
+                        UserSeenMerchantModel.user_id == user_id,
+                        UserSeenMerchantModel.merchant_norm == merchant_norm,
+                    )
+                )
+            ).scalar_one_or_none()
+
+        now = datetime.now(UTC)
+        feedback = MlFeedbackModel(
+            user_id=user_id,
+            txn_id=txn_id,
+            prediction_id=prediction_id,
+            merchant_norm=merchant_norm,
+            description=description,
+            predicted_label=predicted_label,
+            user_label=category_name,
+            band=band,
+            created_at=now,
+            category_id=category_id,
+            prev_category_id=txn.category_id,
+            prev_needs_review=txn.needs_review,
+            prev_merchant_norm=txn.merchant_norm,
+            prev_override_category_id=override.category_id if override else None,
+            prev_override_category_name=override.category_name if override else None,
+            merchant_was_seen=seen is not None if merchant_norm is not None else None,
+        )
+        self._session.add(feedback)
+
+        txn.category_id = category_id
+        txn.needs_review = False
+        if merchant_norm is not None:
+            txn.merchant_norm = merchant_norm
+        txn.updated_at = now
+
+        if merchant_norm is not None:
+            if override is not None:
+                override.category_id = category_id
+                override.category_name = category_name
+                override.updated_at = now
+            else:
+                self._session.add(
+                    UserMerchantOverrideModel(
+                        user_id=user_id,
+                        merchant_norm=merchant_norm,
+                        category_id=category_id,
+                        category_name=category_name,
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+            if seen is not None:
+                seen.last_seen_at = now
+            else:
+                self._session.add(
+                    UserSeenMerchantModel(
+                        user_id=user_id,
+                        merchant_norm=merchant_norm,
+                        first_seen_at=now,
+                        last_seen_at=now,
+                    )
+                )
+
+        await self._session.commit()
+        await self._session.refresh(feedback)
+        return _to_feedback(feedback), True
+
+    async def undo_feedback(self, *, user_id: UUID, feedback_id: UUID) -> FeedbackUndoResult:
+        """Put back what one feedback row changed, in one database transaction.
+
+        Only the latest active answer on a transaction can be undone. The merchant override and
+        seen-merchant state are restored only while no later answer for the same merchant exists
+        and the override still holds this answer's category.
+        """
+        fb = (
+            await self._session.execute(
+                select(MlFeedbackModel).where(
+                    MlFeedbackModel.id == feedback_id, MlFeedbackModel.user_id == user_id
+                )
+            )
+        ).scalar_one_or_none()
+        if fb is None:
+            await self._session.rollback()
+            return FeedbackUndoResult(FeedbackUndoStatus.NOT_FOUND)
+        txn = await self._locked_txn(user_id, fb.txn_id)
+        if txn is None:
+            await self._session.rollback()
+            return FeedbackUndoResult(FeedbackUndoStatus.NOT_FOUND)
+
+        def result(status: FeedbackUndoStatus) -> FeedbackUndoResult:
+            return FeedbackUndoResult(
+                status,
+                feedback=_to_feedback(fb),
+                category_id=txn.category_id,
+                needs_review=txn.needs_review,
+            )
+
+        if fb.undone_at is not None:
+            await self._session.commit()
+            return result(FeedbackUndoStatus.ALREADY_UNDONE)
+        if fb.prev_needs_review is None:
+            await self._session.commit()
+            return result(FeedbackUndoStatus.NOT_UNDOABLE)
+        latest = await self._latest_active_feedback(user_id, fb.txn_id)
+        if latest is None or latest.id != fb.id:
+            await self._session.commit()
+            return result(FeedbackUndoStatus.SUPERSEDED)
+
+        now = datetime.now(UTC)
+        txn.category_id = fb.prev_category_id
+        txn.needs_review = fb.prev_needs_review
+        txn.merchant_norm = fb.prev_merchant_norm
+        txn.updated_at = now
+
+        if fb.merchant_norm is not None:
+            later_for_merchant = (
+                await self._session.execute(
+                    select(
+                        exists().where(
+                            MlFeedbackModel.user_id == user_id,
+                            MlFeedbackModel.merchant_norm == fb.merchant_norm,
+                            MlFeedbackModel.undone_at.is_(None),
+                            MlFeedbackModel.id != fb.id,
+                            MlFeedbackModel.created_at >= fb.created_at,
+                        )
+                    )
+                )
+            ).scalar_one()
+            if not later_for_merchant:
+                override = (
+                    await self._session.execute(
+                        select(UserMerchantOverrideModel).where(
+                            UserMerchantOverrideModel.user_id == user_id,
+                            UserMerchantOverrideModel.merchant_norm == fb.merchant_norm,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if override is not None and override.category_id == fb.category_id:
+                    if (
+                        fb.prev_override_category_id is not None
+                        and fb.prev_override_category_name is not None
+                    ):
+                        override.category_id = fb.prev_override_category_id
+                        override.category_name = fb.prev_override_category_name
+                        override.updated_at = now
+                    else:
+                        await self._session.delete(override)
+                if fb.merchant_was_seen is False:
+                    await self._session.execute(
+                        delete(UserSeenMerchantModel).where(
+                            UserSeenMerchantModel.user_id == user_id,
+                            UserSeenMerchantModel.merchant_norm == fb.merchant_norm,
+                        )
+                    )
+
+        fb.undone_at = now
+        await self._session.commit()
+        await self._session.refresh(fb)
+        await self._session.refresh(txn)
+        return result(FeedbackUndoStatus.UNDONE)
+
     async def list_all_feedback(self) -> list[MlFeedback]:
-        stmt = select(MlFeedbackModel).order_by(MlFeedbackModel.created_at.asc())
+        """Every active (not undone) answer, oldest first: the retraining set."""
+        stmt = (
+            select(MlFeedbackModel)
+            .where(MlFeedbackModel.undone_at.is_(None))
+            .order_by(MlFeedbackModel.created_at.asc())
+        )
         rows = (await self._session.execute(stmt)).scalars().all()
         return [_to_feedback(r) for r in rows]
 

@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 
+import { FeedbackProvider } from '../components/ai/FeedbackProvider';
 import { RouteTransition } from '../motion/RouteTransition';
 import { BottomTabs } from './BottomTabs';
 import { ShellContext, type ShellActions } from './ShellContext';
@@ -46,32 +47,36 @@ export function AppShell() {
 
   return (
     <ShellContext.Provider value={actions}>
-      <a
-        href="#main"
-        className="sr-only z-50 rounded-sm bg-accent px-4 py-2 text-on-accent focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-      >
-        Skip to content
-      </a>
-      <div className="min-h-dvh sm:grid sm:grid-cols-[auto_minmax(0,1fr)]">
-        <Sidebar />
-        <div className="flex min-w-0 flex-col">
-          <TopBar />
-          <main
-            id="main"
-            tabIndex={-1}
-            className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-6 pb-28 outline-none sm:px-6 sm:pt-8 sm:pb-16"
-          >
-            <RouteTransition routeKey={location.pathname}>
-              <Outlet />
-            </RouteTransition>
-          </main>
+      <FeedbackProvider>
+        <a
+          href="#main"
+          className="sr-only z-50 rounded-sm bg-accent px-4 py-2 text-on-accent focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
+        >
+          Skip to content
+        </a>
+        <div className="min-h-dvh sm:grid sm:grid-cols-[auto_minmax(0,1fr)]">
+          <Sidebar />
+          <div className="flex min-w-0 flex-col">
+            <TopBar />
+            <main
+              id="main"
+              tabIndex={-1}
+              className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-6 pb-28 outline-none sm:px-6 sm:pt-8 sm:pb-16"
+            >
+              <RouteTransition routeKey={location.pathname}>
+                <Outlet />
+              </RouteTransition>
+            </main>
+          </div>
         </div>
-      </div>
-      <BottomTabs />
-      <Suspense fallback={null}>
-        {paletteLoaded ? <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} /> : null}
-        {addLoaded ? <AddTransactionSheet open={addOpen} onOpenChange={setAddOpen} /> : null}
-      </Suspense>
+        <BottomTabs />
+        <Suspense fallback={null}>
+          {paletteLoaded ? (
+            <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />
+          ) : null}
+          {addLoaded ? <AddTransactionSheet open={addOpen} onOpenChange={setAddOpen} /> : null}
+        </Suspense>
+      </FeedbackProvider>
     </ShellContext.Provider>
   );
 }
