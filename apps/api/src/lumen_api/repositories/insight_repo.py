@@ -3,6 +3,7 @@ from decimal import Decimal
 from uuid import UUID
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.domain.entities import Insight, InsightFeedback, RecurringCandidateEntity
@@ -262,9 +263,10 @@ class SqlAlchemyRecurringRepository:
             RecurringCandidateModel.user_id == user_id,
             RecurringCandidateModel.merchant_norm == merchant_norm,
         )
-        existing = (await self._session.execute(stmt)).scalar_one_or_none()
         now = datetime.now(UTC)
-        if existing is not None:
+        confidence_dec = Decimal(f"{max(0.0, min(1.0, confidence)):.4f}")
+
+        async def _update(existing: RecurringCandidateModel) -> RecurringCandidateEntity | None:
             # Never re-suggest a rejected merchant or overwrite a confirmed one's status
             if existing.status == "rejected":
                 return None
@@ -272,7 +274,7 @@ class SqlAlchemyRecurringRepository:
             existing.amount_minor = amount_minor
             existing.annualised_cost_minor = annualised_cost_minor
             existing.expected_next_date = expected_next_date
-            existing.confidence = Decimal(f"{max(0.0, min(1.0, confidence)):.4f}")
+            existing.confidence = confidence_dec
             existing.is_variable = is_variable
             existing.occurrence_count = occurrence_count
             existing.reason = reason
@@ -282,6 +284,10 @@ class SqlAlchemyRecurringRepository:
             await self._session.refresh(existing)
             return _to_recurring(existing)
 
+        existing = (await self._session.execute(stmt)).scalar_one_or_none()
+        if existing is not None:
+            return await _update(existing)
+
         model = RecurringCandidateModel(
             user_id=user_id,
             merchant_norm=merchant_norm,
@@ -289,7 +295,7 @@ class SqlAlchemyRecurringRepository:
             amount_minor=amount_minor,
             annualised_cost_minor=annualised_cost_minor,
             expected_next_date=expected_next_date,
-            confidence=Decimal(f"{max(0.0, min(1.0, confidence)):.4f}"),
+            confidence=confidence_dec,
             is_variable=is_variable,
             occurrence_count=occurrence_count,
             reason=reason,
@@ -299,7 +305,18 @@ class SqlAlchemyRecurringRepository:
             updated_at=now,
         )
         self._session.add(model)
-        await self._session.commit()
+        try:
+            await self._session.commit()
+        except IntegrityError:
+            # A concurrent analysis task inserted the same (user_id, merchant_norm) between
+            # our SELECT and INSERT (uq_recurring_candidates_user_merchant). Every earlier
+            # write in this session was already committed, so the rollback only drops this
+            # INSERT; update the winner's row instead of failing the whole analysis.
+            await self._session.rollback()
+            winner = (await self._session.execute(stmt)).scalar_one_or_none()
+            if winner is None:
+                raise
+            return await _update(winner)
         await self._session.refresh(model)
         return _to_recurring(model)
 
