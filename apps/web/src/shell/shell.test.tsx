@@ -1,0 +1,204 @@
+import { QueryClient } from '@tanstack/react-query';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it } from 'vitest';
+
+import { bindCacheToSession } from '../app/providers';
+import { safeNext } from '../app/guards';
+import { session } from '../lib/api/session';
+import { setMedia } from '../test/media';
+import { renderApp, stubApi, TEST_USER, TEST_WALLET } from '../test/renderApp';
+
+const signedInApi = (extra: Record<string, unknown> = {}) =>
+  stubApi({
+    'GET /api/v1/wallets': [TEST_WALLET],
+    'GET /api/v1/notifications': [],
+    'GET /api/v1/categories': [],
+    'GET /api/v1/auth/me': TEST_USER,
+    ...extra,
+  });
+
+describe('command palette (Ctrl/Cmd + K)', () => {
+  it('opens with Ctrl+K, filters, navigates on Enter and closes', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi();
+    const user = userEvent.setup();
+    const { router } = renderApp('/');
+    await screen.findByRole('heading', {
+      level: 1,
+      name: /good (morning|afternoon|evening), asha/i,
+    });
+
+    await user.keyboard('{Control>}k{/Control}');
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' });
+    const input = within(dialog).getByRole('combobox');
+    expect(input).toHaveFocus();
+
+    await user.type(input, 'budg');
+    const options = within(dialog).getAllByRole('option');
+    expect(options.map((o) => o.textContent)).toEqual(['Budgets']);
+
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/budgets'));
+    expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Budgets' })).toBeInTheDocument();
+  });
+
+  it('matches page keywords and closes on Escape', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi();
+    const user = userEvent.setup();
+    renderApp('/');
+    await screen.findByRole('heading', { level: 1 });
+
+    await user.keyboard('{Meta>}k{/Meta}');
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette' });
+    await user.type(within(dialog).getByRole('combobox'), 'subscriptions');
+    expect(
+      within(dialog)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['Recurring']);
+
+    await user.keyboard('{Escape}');
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Command palette' })).not.toBeInTheDocument(),
+    );
+  });
+
+  it('is also reachable from the top-bar search button', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi();
+    const user = userEvent.setup();
+    renderApp('/');
+    // Two triggers share the name (wide field ≥ 640px, icon on phones); CSS shows one of them.
+    const [wide] = await screen.findAllByRole('button', { name: /search or jump to/i });
+    await user.click(wide);
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
+  });
+});
+
+describe('route guards', () => {
+  it('sends a signed-out visitor to /login, keeping where they were going', async () => {
+    stubApi({ 'POST /api/v1/auth/refresh': new Response('{}', { status: 401 }) });
+    const { router } = renderApp('/transactions?type=expense');
+    await screen.findByRole('heading', { name: 'Welcome back' });
+    expect(router.state.location.pathname).toBe('/login');
+    expect(router.state.location.search).toBe(
+      `?next=${encodeURIComponent('/transactions?type=expense')}`,
+    );
+  });
+
+  it('shows a retry screen, not the login page, when the refresh is rate-limited', async () => {
+    let refreshCalls = 0;
+    stubApi({
+      'POST /api/v1/auth/refresh': () =>
+        ++refreshCalls === 1
+          ? new Response(JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'x' } }), {
+              status: 429,
+            })
+          : {
+              access_token: 'fresh',
+              token_type: 'bearer',
+              expires_in: 900,
+              user: TEST_USER,
+            },
+      'GET /api/v1/wallets': [TEST_WALLET],
+      'GET /api/v1/notifications': [],
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp('/settings');
+
+    await screen.findByRole('heading', { name: /couldn't reach lumen/i });
+    expect(router.state.location.pathname).toBe('/settings');
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+  });
+
+  it('restores the session from the refresh cookie on boot', async () => {
+    stubApi({
+      'POST /api/v1/auth/refresh': {
+        access_token: 'fresh',
+        token_type: 'bearer',
+        expires_in: 900,
+        user: TEST_USER,
+      },
+      'GET /api/v1/wallets': [TEST_WALLET],
+      'GET /api/v1/notifications': [],
+    });
+    renderApp('/');
+    expect(await screen.findByRole('heading', { level: 1, name: /asha/i })).toBeInTheDocument();
+  });
+
+  it('sends a user with no wallets to onboarding', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi({ 'GET /api/v1/wallets': [] });
+    const { router } = renderApp('/');
+    expect(
+      await screen.findByRole('heading', { name: 'Add your first wallet' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/onboarding');
+  });
+
+  it.each([
+    ['/budgets', '/budgets'],
+    ['/transactions?type=income', '/transactions?type=income'],
+    ['//evil.example', '/'],
+    ['https://evil.example', '/'],
+    ['/\\evil.example', '/'],
+    [null, '/'],
+  ])('safeNext(%j) → %j', (raw, expected) => expect(safeNext(raw)).toBe(expected));
+});
+
+describe('session-bound cache', () => {
+  it('clears cached data on sign-out and when a different user signs in', () => {
+    const qc = new QueryClient();
+    session.signIn('t1', TEST_USER);
+    const unbind = bindCacheToSession(qc);
+
+    qc.setQueryData(['wallets'], [TEST_WALLET]);
+    session.signIn('t2', TEST_USER); // same user, token rotated: keep the cache
+    expect(qc.getQueryData(['wallets'])).toBeDefined();
+
+    session.signIn('t3', { ...TEST_USER, id: '00000000-0000-0000-0000-0000000000a2' });
+    expect(qc.getQueryData(['wallets'])).toBeUndefined();
+
+    qc.setQueryData(['wallets'], [TEST_WALLET]);
+    session.signOut();
+    expect(qc.getQueryData(['wallets'])).toBeUndefined();
+    unbind();
+  });
+});
+
+describe('responsive shell', () => {
+  it('uses the bottom tab bar below 640px and the sidebar above', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi();
+    setMedia({ width: 390 });
+    renderApp('/');
+    await screen.findByRole('heading', { level: 1 });
+    const navs = screen.getAllByRole('navigation', { name: 'Primary' });
+    // Both are in the DOM (CSS decides visibility); the phone bar carries Add + More.
+    const bottom = navs.find((n) => within(n).queryByRole('button', { name: 'More' }));
+    expect(bottom).toBeDefined();
+    expect(within(bottom!).getByRole('button', { name: 'Add transaction' })).toBeInTheDocument();
+  });
+
+  it('shows the collapsed icon rail between 640 and 1023px', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi();
+    setMedia({ width: 800 });
+    renderApp('/');
+    await screen.findByRole('heading', { level: 1 });
+    const sidebar = screen.getByRole('complementary', { name: 'Primary' });
+    expect(sidebar).toHaveClass('w-[72px]');
+    // The active page is still marked in the rail (regression: tooltip slot dropped it).
+    const active = within(sidebar).getByRole('link', { name: 'Dashboard' });
+    expect(active).toHaveAttribute('aria-current', 'page');
+    expect(active).toHaveClass('bg-accent-soft', 'text-accent-text');
+    expect(
+      within(sidebar).queryByRole('button', { name: /collapse sidebar/i }),
+    ).not.toBeInTheDocument();
+  });
+});
