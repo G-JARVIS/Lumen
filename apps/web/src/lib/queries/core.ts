@@ -1,0 +1,125 @@
+/** Session-adjacent resources: me, wallets (+ transfers), categories, notifications, demo data. */
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { api, unwrap } from '../api/client';
+import type { components } from '../api/schema';
+import { TRANSACTION_DEPENDENTS, qk } from './keys';
+import { invalidateAll, optimisticPatch } from './optimistic';
+
+type S = components['schemas'];
+export type Wallet = S['WalletResponse'];
+export type Category = S['CategoryResponse'];
+export type Notification = S['NotificationResponse'];
+
+export function useMe() {
+  return useQuery({
+    queryKey: qk.me,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/auth/me', { signal })),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useWallets() {
+  return useQuery({
+    queryKey: qk.wallets.all,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/wallets', { signal })),
+  });
+}
+
+export function useCreateWallet() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S['WalletCreateRequest']) => unwrap(api.POST('/api/v1/wallets', { body })),
+    onSettled: () => invalidateAll(qc, [qk.wallets.all, qk.analytics.all]),
+  });
+}
+
+export function useUpdateWallet() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: S['WalletUpdateRequest'] }) =>
+      unwrap(
+        api.PATCH('/api/v1/wallets/{wallet_id}', { params: { path: { wallet_id: id } }, body }),
+      ),
+    onSettled: () => invalidateAll(qc, [qk.wallets.all, qk.analytics.all]),
+  });
+}
+
+export function useTransferPreview() {
+  return useMutation({
+    mutationFn: ({ fromId, body }: { fromId: string; body: S['TransferRequest'] }) =>
+      unwrap(
+        api.POST('/api/v1/wallets/{wallet_id}/transfer/preview', {
+          params: { path: { wallet_id: fromId } },
+          body,
+        }),
+      ),
+  });
+}
+
+export function useTransfer() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ fromId, body }: { fromId: string; body: S['TransferRequest'] }) =>
+      unwrap(
+        api.POST('/api/v1/wallets/{wallet_id}/transfer', {
+          params: { path: { wallet_id: fromId } },
+          body,
+        }),
+      ),
+    onSettled: () => invalidateAll(qc, TRANSACTION_DEPENDENTS),
+  });
+}
+
+export function useCategories() {
+  return useQuery({
+    queryKey: qk.categories.all,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/categories', { signal })),
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useCreateCategory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S['CategoryCreateRequest']) =>
+      unwrap(api.POST('/api/v1/categories', { body })),
+    onSettled: () => invalidateAll(qc, [qk.categories.all]),
+  });
+}
+
+export function useNotifications() {
+  return useQuery({
+    queryKey: qk.notifications.all,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/notifications', { signal })),
+    refetchInterval: 60_000,
+  });
+}
+
+export function useMarkNotificationRead() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(
+        api.PATCH('/api/v1/notifications/{notification_id}/read', {
+          params: { path: { notification_id: id } },
+        }),
+      ),
+    onMutate: (id) =>
+      optimisticPatch<Notification[]>(qc, qk.notifications.all, (list) =>
+        list.map((n) => (n.id === id ? { ...n, is_read: true } : n)),
+      ),
+    onError: (_e, _id, ctx) => ctx?.rollback(),
+    onSettled: () => invalidateAll(qc, [qk.notifications.all]),
+  });
+}
+
+/** Dev/demo only: ingest simulated history through the `simulator` TransactionSource. */
+export function useSimulateDemo() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S['DemoSimulateRequest']) =>
+      unwrap(api.POST('/api/v1/demo/simulate', { body })),
+    onSettled: () => invalidateAll(qc, [...TRANSACTION_DEPENDENTS, qk.notifications.all]),
+  });
+}
