@@ -76,7 +76,24 @@
 - **Pre-existing lint drift**: 11 `apps/api` files fail `black --check` (ingestion/repository modules from earlier phases; not touched in 8b). Host-run API tests need `REDIS_URL` pointing at a reachable Redis (the default `redis://redis:6379` only resolves inside Compose).
 
 ## Phase 8c — Cleanup Before Frontend (alert cap, pipeline order, eval safety, re-measure, false alarms, hermetic tests, formatting, git)
+- **Status**: Verified (unit + integration + synthetic eval/replay + Docker Compose end-to-end); deferred items listed below
 - **Date**: 2026-12-09
+- **Decision record**: [ADR-0010](adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md)
+
+### Phase gates (measured 2026-12-09, at the final code commit)
+- `apps/api`:
+  - `ruff check .` -> clean;
+  - `black --check .` -> 97 files unchanged;
+  - `mypy src` -> 0 issues (70 files);
+  - `mypy --strict src/lumen_api/domain src/lumen_api/services` -> 0 issues (24 files);
+  - `pytest` with `REDIS_URL` unset -> **51 passed**.
+- `ml`:
+  - `pytest tests` -> **117 passed**;
+  - `mypy --strict models/anomaly models/recurring` -> 0 issues;
+  - `black --check .` -> 60 files unchanged;
+  - `ruff check .` -> 82 old errors (see deferred).
+- One run of the ML suite showed 1 failure: `test_eval_output_safety`, which hashes `ml/reports/anomaly_comparison.md`. That file was being replaced by hand during the run. The rerun passed 117/117 twice.
+- `apps/web` was not touched in 8c, and its gates were not re-run.
 
 ### Item 4 — Phase 8 anomaly evaluation re-measured (**synthetic only**, measured 2026-12-09)
 - Command: `ml/.venv/Scripts/python.exe -m ml.models.anomaly.evaluate` (no `--retune`, no `--promote`) at commit `5ed7fc0`; 12 min 32 s; exit 0. Outputs went to `ml/artifacts/_scratch/anomaly_eval/`; the report was then copied to [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md).
@@ -162,3 +179,79 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
   - The simulator injects small duplicates and never generates legitimate repeat small purchases. So this data can show only the floor's cost, not its intended benefit (fewer alerts on two coffees).
   - The floor is kept at the requested Rs 500 as a product choice. Its benefit is unmeasured until there is real data.
 - **The false alarms are fuel amount spikes** (see (a)). They are unchanged by (b).
+
+**Held-out eval after the duplicate floor** (**synthetic only**). This is the same command as item 4, run at commit `bb39ccc`. The committed YAML and joblib were confirmed byte-identical with `sha256sum -c` (both `OK`). [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md) now reflects this run.
+
+| At production thresholds | Before floor (item 4) | **After Rs 500 floor** |
+| :--- | :---: | :---: |
+| Duplicate rule, `duplicate_charge` event recall (20 events) | 100.0% (84–100%) | **45.0% (26–66%)** |
+| Frugal Union (prod), `duplicate_charge` event recall | 100.0% (84–100%) | **50.0% (30–70%)** |
+| Frugal Union (prod), overall event recall (Wilson 95% CI) | 63.3% (55.5–70.4%) | **57.0% (49.2–64.4%)** |
+| Frugal Union (prod), FP / user / month | 0.40 | **0.40** |
+
+- On held-out synthetic users, the floor **halves duplicate-charge recall with no false-positive reduction**.
+- The requested default (Rs 500) is kept because it is a product decision. **Recommendation**: revisit it with real data, or lower it (for example to Rs 200). This is a proposal only; nothing was changed.
+
+### Items 1, 2, 3, 6 and 7 — verified (measured 2026-12-09)
+- **Item 1, alert cap by event day** (`759e720`):
+  - New column `users.timezone` (default `Asia/Kolkata`; migration `0005_user_timezone`). The cap counts insights by the transaction's local event day.
+  - [test_alert_cap_event_day.py](../apps/api/tests/test_alert_cap_event_day.py), 90-day backdated import: 7 insights over 4 event days, at most 2 per day; an explicit overflow day yields exactly 2; re-running analysis adds 0 (idempotent).
+- **Item 2, pipeline ordering** (`bcf444e`):
+  - `chain(categorize.si, analyze.si)` for new transactions; `TransactionCategorized` event in-process.
+  - [test_pipeline_ordering.py](../apps/api/tests/test_pipeline_ordering.py), Celery dispatch path with categorisation delayed: the spike is analysed in "Food & Dining" and alerted as "15.6x your usual swiggy spend", not dropped as `Others`.
+- **Item 3, evaluation safety** (`5ed7fc0`):
+  - [ml/output_guard.py](../ml/output_guard.py) adds scratch-by-default and `--promote` (diff + confirmation).
+  - The earlier crash was `UnicodeEncodeError` on `₹` (cp1252 console) at `evaluate.py:549`. It was raised *after* the YAML and joblib had already been overwritten. Fixed with UTF-8 stdout and scratch output.
+  - [test_eval_output_safety.py](../ml/tests/test_eval_output_safety.py) covers this. Two full eval runs in this phase left the committed files byte-identical (sha256 `OK` both times).
+- **Item 6, hermetic tests** (`a2c5d09`): `cache_backend` defaults to memory; Redis has short timeouts and a circuit breaker. With `REDIS_URL` unset, the API suite passed with 45 tests at that commit and **51** at the end of the phase.
+- **Item 7, formatting and types**:
+  - `fd6f376` (apps/api, 11 files) and `5e9f86b` (ml, 23 files) are formatting-only black commits.
+  - After `5e9f86b`, ML tests still passed (117) and `black --check` is clean in both projects.
+  - `c6ad438` fixes the 7 old strict-mypy errors in `ml/models/anomaly`:
+    - `sklearn.*` and `joblib.*` were added to the existing `ignore_missing_imports` override (no new dependency);
+    - `IsolationForestDetector.load` now type-checks the unpickled object.
+  - Result: `mypy --strict models/anomaly models/recurring` -> **0 issues** (12 files).
+
+### Item 8 — Git hygiene (no push performed)
+- `.gitignore` covers the following, checked with `git check-ignore`:
+  - `.env` and `apps/api/.env`;
+  - `kaggle.json` and `ml/kaggle.json` (added in `d0d1ee3`);
+  - `ml/data/raw/`;
+  - `ml/artifacts/_scratch/`;
+  - `ml/data/own_eval/my_transactions.csv` and `ml/reports/own_eval_errors.csv`.
+- **Secrets scan.** No scanner is installed (gitleaks, trufflehog and detect-secrets are all absent, and none was installed). Instead, a regex scan ran over every blob of all 10 commits:
+  - AWS / GitHub / Slack / OpenAI / Anthropic / Google keys, PEM private keys and JWTs -> **0 hits**.
+  - Secret-like assignments -> only `.env.example` placeholders, test-only values (`test-secret-key-for-lumen-pytest-only-32chars`, `StrongPassword123!`) and variable names.
+  - Sensitive filenames ever committed -> only `.env.example`.
+  - 32-hex strings are MLflow model IDs.
+- **Personal data, not secrets**:
+  - Tracked `ml/mlflow.db` (1.1 MB) contains 99 absolute local paths that include the Windows username (`C:\Users\<name>`).
+  - `mlruns/` (72 MB, 26 tracked files) holds model binaries.
+  - Untracking either is the owner's decision (deferred).
+
+### Additional fix found by the end-to-end run
+- **Recurring-candidate upsert race** (`2d13ff2`):
+  - In the first Docker run, 1 of 439 `analyze_transaction_insights` tasks failed with `UniqueViolation` on `uq_recurring_candidates_user_merchant`. Two concurrent tasks for one user both inserted the same merchant.
+  - Fix: on `IntegrityError`, roll back and update the winner's row.
+  - [test_recurring_upsert_race.py](../apps/api/tests/test_recurring_upsert_race.py) forces the race deterministically. It **fails without the fix** (IntegrityError) and passes with it, and it also checks that user B's row is untouched.
+
+### End-to-end (Docker Compose; api/worker restarted on HEAD `2d13ff2`)
+- `alembic current` -> `0005_user_timezone (head)`.
+- Steps: register -> `POST /api/v1/demo/simulate` (salaried, seed 101, 90 days) -> 439 rows imported.
+- Worker log since the run: **439 `categorize_transaction` succeeded, 439 `analyze_transaction_insights` succeeded, 0 raised, 0 UniqueViolation**.
+- Each transaction has exactly 1 `ml_predictions` row, so each chain was dispatched once.
+- `GET /api/v1/insights` -> 3 insights on 3 distinct event days (2026-09-13, 09-28, 10-14):
+  - `amount_spike` bpcl "11.7x your usual Transport spend". This is a fuel false alarm; it now surfaces because categorisation precedes analysis.
+  - `burst_small` swiggy and apollo pharmacy, "Unusually many transactions: 4 in 60 minutes (…)".
+- `GET /api/v1/recurring/detected` -> 4 (cult.fit, amazon prime, netflix @ 0.855; landlord rent @ 0.7268).
+
+### Deferred & Known Limitations
+- **Fuel false alarms** (86.4% of replay false alarms; visible in the end-to-end run): a merchant-group / sub-category fuel baseline is proposed and needs validation-user evidence first.
+- **Duplicate floor recall cost**: Rs 500 halves synthetic duplicate recall; revisit with real data.
+- **`odd_hour`**: 0.0% (0–9%) recall in production; no detector feature covers it.
+- **`new_merchant_large`**: 29.2% production recall after 8b's low-history gating; Isolation Forest would reach 95.8% but is disabled.
+- **Equal-budget table caveat**: rule-based scores are tied, so the "2% budget" rows for the duplicate, velocity and Frugal methods flag 0.16% / 4.27% / 4.77% (and 0.07% / 4.27% / 4.71% after the floor).
+- **mypy outside anomaly/recurring**: `mypy --strict ml/` still reports 24 older errors in 11 files (categorizer embedding/tfidf/train/retrain/prepare_data/eval_own/finalize/run_ab_comparison, forecaster sarima, 2 tests). Mostly `no-any-return` and missing stubs. Not in the Phase 8c scope.
+- **ruff debt in ML**: `ruff check ml/` reports 196 errors before the ML black commit and **82** after it. Most are E501 in the historical categorizer and recurring evaluate scripts, plus 13 I001 and 2 B905. Not fixed in 8c.
+- **Tracked `ml/mlflow.db` / `mlruns/`**: these contain local paths and model binaries. Untracking is the owner's decision.
+- **Carried over**: MoneyData validation, the Phase 6 acceptance run, and own-data categoriser evaluation.
