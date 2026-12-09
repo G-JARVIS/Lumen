@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.domain.events import (
+    TransactionCategorized,
     TransactionCreated,
     TransactionDeleted,
     TransactionUpdated,
@@ -129,9 +130,25 @@ async def warmup_categorizer_from_registry(
 
 
 def _celery_dispatch(user_id: UUID, transaction_id: UUID, force: bool = False) -> None:
-    from lumen_api.workers.ml_tasks import categorize_transaction_task
+    """New transactions: categorise THEN analyse insights (Celery chain, strictly ordered).
 
-    categorize_transaction_task.delay(str(user_id), str(transaction_id), force=force)
+    Re-categorisation of an updated transaction (force=True) only re-categorises.
+    """
+    from celery import chain  # type: ignore[import-untyped]
+
+    from lumen_api.workers.ml_tasks import (
+        analyze_transaction_insights_task,
+        categorize_transaction_task,
+    )
+
+    uid, tid = str(user_id), str(transaction_id)
+    if force:
+        categorize_transaction_task.delay(uid, tid, force=True)
+        return
+    chain(
+        categorize_transaction_task.si(uid, tid, force=False),
+        analyze_transaction_insights_task.si(uid, tid),
+    ).apply_async()
 
 
 def build_ml_service(
@@ -140,6 +157,7 @@ def build_ml_service(
     *,
     categorizer_bundle: LoadedCategorizerBundle | None = None,
     async_dispatcher: Callable[..., None] | None = None,
+    event_bus: InProcessEventBus | None = None,
 ) -> MlService:
     """Construct MlService with repository interfaces and active Categorizer bundle."""
     cfg = settings or get_settings()
@@ -155,6 +173,7 @@ def build_ml_service(
         thresholds_path=cfg.ml_thresholds_path,
         mapping_path=cfg.ml_mapping_path,
         async_dispatcher=dispatcher,
+        event_bus=event_bus,
     )
 
 
@@ -190,30 +209,18 @@ def build_budget_service(session: AsyncSession) -> BudgetService:
     )
 
 
-def _celery_insight_dispatch(user_id: UUID, transaction_id: UUID) -> None:
-    from lumen_api.workers.ml_tasks import analyze_transaction_insights_task
-
-    analyze_transaction_insights_task.delay(str(user_id), str(transaction_id))
-
-
 def build_insight_service(
     session: AsyncSession,
     settings: Settings | None = None,
-    *,
-    async_dispatcher: Callable[[UUID, UUID], None] | None = None,
 ) -> InsightService:
     """Construct InsightService with repositories and Frugal Union + Recurring detectors."""
-    cfg = settings or get_settings()
-    dispatcher = async_dispatcher
-    if dispatcher is None and cfg.ml_celery_enabled:
-        dispatcher = _celery_insight_dispatch
+    _ = settings
     return InsightService(
         insight_repo=SqlAlchemyInsightRepository(session),
         recurring_repo=SqlAlchemyRecurringRepository(session),
         transaction_repo=SqlAlchemyTransactionRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
         user_repo=SqlAlchemyUserRepository(session),
-        async_dispatcher=dispatcher,
     )
 
 
@@ -223,13 +230,14 @@ def build_transaction_service(
     """Construct TransactionService wired with the in-process domain event bus."""
     event_bus = InProcessEventBus()
     budget_service = build_budget_service(session)
-    ml_service = build_ml_service(session, settings)
+    ml_service = build_ml_service(session, settings, event_bus=event_bus)
     forecast_service = build_forecast_service(session, settings)
     insight_service = build_insight_service(session, settings)
     event_bus.subscribe(TransactionCreated, budget_service.handle_transaction_event)
     event_bus.subscribe(TransactionCreated, ml_service.handle_transaction_created)
     event_bus.subscribe(TransactionCreated, forecast_service.handle_transaction_event)
-    event_bus.subscribe(TransactionCreated, insight_service.handle_transaction_created)
+    # Insight analysis needs the category: run it only after categorisation completes
+    event_bus.subscribe(TransactionCategorized, insight_service.handle_transaction_categorized)
     event_bus.subscribe(TransactionUpdated, budget_service.handle_transaction_event)
     event_bus.subscribe(TransactionUpdated, ml_service.handle_transaction_updated)
     event_bus.subscribe(TransactionUpdated, forecast_service.handle_transaction_event)
@@ -271,13 +279,14 @@ def build_ingestion_service(
     """Construct IngestionService wired with the in-process domain event bus."""
     event_bus = InProcessEventBus()
     budget_service = build_budget_service(session)
-    ml_service = build_ml_service(session, settings)
+    ml_service = build_ml_service(session, settings, event_bus=event_bus)
     forecast_service = build_forecast_service(session, settings)
     insight_service = build_insight_service(session, settings)
     event_bus.subscribe(TransactionCreated, budget_service.handle_transaction_event)
     event_bus.subscribe(TransactionCreated, ml_service.handle_transaction_created)
     event_bus.subscribe(TransactionCreated, forecast_service.handle_transaction_event)
-    event_bus.subscribe(TransactionCreated, insight_service.handle_transaction_created)
+    # Insight analysis needs the category: run it only after categorisation completes
+    event_bus.subscribe(TransactionCategorized, insight_service.handle_transaction_categorized)
 
     return IngestionService(
         transaction_repo=SqlAlchemyTransactionRepository(session),

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import logging
 import sys
-from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta, tzinfo
 from pathlib import Path
 from uuid import UUID
@@ -17,7 +16,7 @@ from lumen_api.domain.entities import (
     TransactionType,
 )
 from lumen_api.domain.errors import NotFoundError, ValidationError
-from lumen_api.domain.events import TransactionCreated
+from lumen_api.domain.events import TransactionCategorized
 from lumen_api.domain.repositories import (
     CategoryRepository,
     InsightRepository,
@@ -126,7 +125,6 @@ class InsightService:
         user_repo: UserRepository,
         anomaly_thresholds: AnomalyThresholds | None = None,
         recurring_thresholds: RecurringThresholds | None = None,
-        async_dispatcher: Callable[[UUID, UUID], None] | None = None,
     ) -> None:
         self._insights = insight_repo
         self._recurring = recurring_repo
@@ -135,7 +133,6 @@ class InsightService:
         self._users = user_repo
         self._anom_cfg = anomaly_thresholds or load_anomaly_thresholds()
         self._rec_cfg = recurring_thresholds or load_recurring_thresholds()
-        self._async_dispatcher = async_dispatcher
 
         self._anom_detector = CombinedAnomalyDetector(
             zscore_detector=RobustZScoreDetector(thresholds=self._anom_cfg),
@@ -339,19 +336,13 @@ class InsightService:
             payload=payload,
         )
 
-    async def handle_transaction_created(self, event: TransactionCreated) -> None:
+    async def handle_transaction_categorized(self, event: TransactionCategorized) -> None:
+        """Inline-path handler: runs only after categorisation has completed.
+
+        (The Celery path runs analysis as the second step of the categorise -> analyse chain.)
+        """
         if event.type != TransactionType.EXPENSE:
             return
-        if self._async_dispatcher is not None:
-            try:
-                self._async_dispatcher(event.user_id, event.transaction_id)
-                return
-            except Exception as exc:
-                logger.warning(
-                    "Celery insight dispatch failed for txn %s (%s); running inline.",
-                    event.transaction_id,
-                    exc,
-                )
         await self.analyze_transaction(
             user_id=event.user_id,
             transaction_id=event.transaction_id,

@@ -17,7 +17,12 @@ from lumen_api.domain.entities import (
     TransactionType,
 )
 from lumen_api.domain.errors import NotFoundError, ValidationError
-from lumen_api.domain.events import TransactionCreated, TransactionUpdated
+from lumen_api.domain.events import (
+    EventBus,
+    TransactionCategorized,
+    TransactionCreated,
+    TransactionUpdated,
+)
 from lumen_api.domain.repositories import (
     CategoryRepository,
     MlRepository,
@@ -202,7 +207,12 @@ class MlService:
         thresholds_path: str | None = None,
         mapping_path: str | None = None,
         async_dispatcher: Callable[..., None] | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
+        """``async_dispatcher(user_id, txn_id)`` must enqueue categorisation *followed by*
+        insight analysis (a Celery chain); ``event_bus`` receives TransactionCategorized after
+        inline categorisation so the inline path keeps the same order."""
+        self._event_bus = event_bus
         self._ml = ml_repo
         self._transactions = transaction_repo
         self._categories = category_repo
@@ -436,7 +446,12 @@ class MlService:
         return prediction
 
     async def handle_transaction_created(self, event: TransactionCreated) -> None:
-        """EventBus handler for TransactionCreated (idempotent)."""
+        """EventBus handler for TransactionCreated (idempotent).
+
+        Celery path: the dispatcher enqueues categorise -> analyse as one chain.
+        Inline path (no broker, or dispatch failed): categorise here, then publish
+        TransactionCategorized so analysis runs strictly afterwards.
+        """
         if event.type == TransactionType.TRANSFER:
             return
         if self._async_dispatcher is not None:
@@ -454,6 +469,14 @@ class MlService:
             transaction_id=event.transaction_id,
             force=False,
         )
+        if self._event_bus is not None:
+            await self._event_bus.publish(
+                TransactionCategorized(
+                    user_id=event.user_id,
+                    transaction_id=event.transaction_id,
+                    type=event.type,
+                )
+            )
 
     async def handle_transaction_updated(self, event: TransactionUpdated) -> None:
         """EventBus handler for TransactionUpdated; re-predicts when description changes."""

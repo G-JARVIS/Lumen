@@ -47,6 +47,19 @@ class TransactionDeleted:
     split_category_ids: tuple[UUID, ...] = ()
 
 
+@dataclass(frozen=True, slots=True)
+class TransactionCategorized:
+    """Published after categorisation of a newly created transaction has completed.
+
+    Downstream consumers that depend on the category (e.g. insight analysis) subscribe to
+    this instead of TransactionCreated, so they never observe an uncategorised transaction.
+    """
+
+    user_id: UUID
+    transaction_id: UUID
+    type: TransactionType
+
+
 E = TypeVar("E")
 
 
