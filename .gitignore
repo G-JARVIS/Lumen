@@ -23,6 +23,8 @@ htmlcov/
 node_modules/
 apps/web/dist/
 apps/web/.vite/
+apps/web/test-results/
+apps/web/playwright-report/
 *.local
 
 # ML artifacts & local data

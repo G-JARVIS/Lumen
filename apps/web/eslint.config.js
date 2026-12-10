@@ -23,10 +23,11 @@ export default tseslint.config(
   // Motion rules (DESIGN_DIRECTION §6): animation libraries are reachable only through
   // src/motion, so every animation goes through the token-driven, reduced-motion-aware layer.
   // Showcase fixtures (src/dev/fixtures) may only be imported by /dev pages: app code never
-  // renders sample data.
+  // renders sample data. Tests may use the typed fixtures as API responses (MSW); production
+  // bundles are still checked for fixture strings by scripts/check-dist.mjs.
   {
     files: ['src/**/*.{ts,tsx}'],
-    ignores: ['src/motion/**', 'src/dev/**'],
+    ignores: ['src/motion/**', 'src/dev/**', 'src/**/*.test.{ts,tsx}', 'src/test/**'],
     rules: {
       'no-restricted-imports': [
         'error',

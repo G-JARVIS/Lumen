@@ -70,6 +70,9 @@ jobs:
       - name: TypeScript typecheck
         run: npm run typecheck
 
-      - name: Build
+      - name: Tests (Vitest + MSW)
+        run: npm test
+
+      - name: Build (includes fixture and bundle-size gates)
         run: npm run build
 
