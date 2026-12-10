@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     ml_mapping_path: str = "ml/config/mapping.yaml"
     ml_celery_enabled: bool = False
     celery_task_always_eager: bool = False
+    #: Import processing: rows per model call / commit, and the worker lease length.
+    import_chunk_size: int = 256
+    import_lease_seconds: int = 60
 
 
 @lru_cache

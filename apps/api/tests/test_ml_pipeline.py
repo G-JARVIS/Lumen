@@ -306,7 +306,7 @@ async def test_simulate_month_auto_categorizes_and_correction_changes_next(
         },
         headers=headers,
     )
-    assert sim_res.status_code == 201
+    assert sim_res.status_code == 202
     assert sim_res.json()["imported_rows"] > 0
 
     async with session_factory() as session:

@@ -11,14 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.domain.entities import TransactionType
 from lumen_api.domain.errors import ValidationError
-from lumen_api.domain.events import TransactionCreated
 from lumen_api.ingestion import SimulatorSource, SmsAlertParser
 from lumen_api.repositories.category_repo import SqlAlchemyCategoryRepository
 from lumen_api.repositories.import_batch_repo import SqlAlchemyImportBatchRepository
 from lumen_api.repositories.transaction_repo import SqlAlchemyTransactionRepository
 from lumen_api.repositories.user_repo import SqlAlchemyUserRepository
 from lumen_api.repositories.wallet_repo import SqlAlchemyWalletRepository
-from lumen_api.services.event_bus import InProcessEventBus
 from lumen_api.services.ingestion_service import IngestionService
 
 FIXTURES_DIR = Path(__file__).resolve().parent / "fixtures"
@@ -111,7 +109,7 @@ async def test_csv_upload_preview_confirm_and_idempotent_reupload(
             "date_format": expected_date_fmt,
         },
     )
-    assert confirm_resp.status_code == 201, confirm_resp.text
+    assert confirm_resp.status_code == 202, confirm_resp.text
     confirm_data = confirm_resp.json()
     assert confirm_data["total_rows"] == expected_rows
     assert confirm_data["imported_rows"] == expected_rows
@@ -143,7 +141,7 @@ async def test_csv_upload_preview_confirm_and_idempotent_reupload(
             "mapping": mapping,
         },
     )
-    assert reupload_confirm.status_code == 201
+    assert reupload_confirm.status_code == 202
     reupload_data = reupload_confirm.json()
     assert reupload_data["imported_rows"] == 0
     assert reupload_data["duplicates_skipped"] == expected_rows
@@ -186,14 +184,14 @@ async def test_csv_preview_caps_at_20_rows(client: AsyncClient) -> None:
 
 
 @pytest.mark.asyncio
-async def test_ingestion_service_emits_transaction_created_events(
+async def test_ingestion_hands_each_batch_to_one_background_job(
     test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
 ) -> None:
     _, session_factory = test_app
-    emitted: list[TransactionCreated] = []
+    dispatched: list[tuple[UUID, UUID]] = []
 
-    async def _on_created(event: TransactionCreated) -> None:
-        emitted.append(event)
+    def _dispatch(user_id: UUID, batch_id: UUID) -> None:
+        dispatched.append((user_id, batch_id))
 
     async with session_factory() as session:
         user = await SqlAlchemyUserRepository(session).create(
@@ -201,15 +199,12 @@ async def test_ingestion_service_emits_transaction_created_events(
             password_hash="hashed",
             full_name="Event User",
         )
-        event_bus = InProcessEventBus()
-        event_bus.subscribe(TransactionCreated, _on_created)
-
         service = IngestionService(
             transaction_repo=SqlAlchemyTransactionRepository(session),
             wallet_repo=SqlAlchemyWalletRepository(session),
             category_repo=SqlAlchemyCategoryRepository(session),
             import_batch_repo=SqlAlchemyImportBatchRepository(session),
-            event_bus=event_bus,
+            batch_dispatcher=_dispatch,
         )
         source = SimulatorSource(
             persona="salaried",
@@ -223,8 +218,19 @@ async def test_ingestion_service_emits_transaction_created_events(
             auto_provision_demo_wallets=True,
         )
         assert result.imported_rows > 0
-        assert len(emitted) == result.imported_rows
-        assert all(isinstance(e.transaction_id, UUID) for e in emitted)
+        # One hand-off per import (not one event per row); the batch waits for the worker.
+        assert dispatched == [(user.id, result.batch.id)]
+        assert result.batch.status.value == "processing"
+        assert result.batch.imported_rows == result.imported_rows
+        assert result.batch.processed_rows == 0
+
+        # Re-importing the same rows stores nothing and dispatches nothing.
+        again = await service.ingest(
+            user_id=user.id, source=source, auto_provision_demo_wallets=True
+        )
+        assert again.imported_rows == 0
+        assert again.batch.status.value == "completed"
+        assert len(dispatched) == 1
 
 
 @pytest.mark.parametrize("persona", [Persona.STUDENT, Persona.SALARIED, Persona.FREELANCER])
@@ -277,7 +283,7 @@ async def test_demo_simulate_30_days_across_wallets_and_stream(
             "start_date": "2026-09-01",
         },
     )
-    assert sim_resp.status_code == 201, sim_resp.text
+    assert sim_resp.status_code == 202, sim_resp.text
     sim_data = sim_resp.json()
     assert 100 <= sim_data["imported_rows"] <= 150
     assert sim_data["batch"]["source"] == "simulator"
@@ -391,7 +397,7 @@ async def test_sms_ingest_endpoint_and_user_isolation(client: AsyncClient) -> No
             "mapping": up_a["suggested_mapping"],
         },
     )
-    assert imp_a.status_code == 201
+    assert imp_a.status_code == 202
     assert imp_a.json()["imported_rows"] == 6
 
     imp_b = await client.post(
@@ -403,5 +409,5 @@ async def test_sms_ingest_endpoint_and_user_isolation(client: AsyncClient) -> No
             "mapping": up_a["suggested_mapping"],
         },
     )
-    assert imp_b.status_code == 201
+    assert imp_b.status_code == 202
     assert imp_b.json()["imported_rows"] == 6

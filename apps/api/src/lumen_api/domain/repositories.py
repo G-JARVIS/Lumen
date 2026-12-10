@@ -24,6 +24,7 @@ from lumen_api.domain.entities import (
     ModelVersion,
     MonthlyTrendItem,
     Notification,
+    PredictionWrite,
     RecurringCandidateEntity,
     RefreshToken,
     Transaction,
@@ -195,6 +196,10 @@ class TransactionRepository(Protocol):
     async def get_existing_row_hashes(
         self, user_id: UUID, row_hashes: Sequence[str]
     ) -> set[str]: ...
+
+    async def list_for_import_batch(self, user_id: UUID, batch_id: UUID) -> list[Transaction]:
+        """Every transaction an import batch created, oldest first."""
+        ...
 
     async def create_many_for_user(
         self,
@@ -387,14 +392,47 @@ class ImportBatchRepository(Protocol):
         total_rows: int,
     ) -> ImportBatch: ...
 
+    async def mark_imported(
+        self, *, user_id: UUID, batch_id: UUID, imported_rows: int
+    ) -> ImportBatch | None: ...
+
     async def mark_completed(
         self,
         *,
         user_id: UUID,
         batch_id: UUID,
-        imported_rows: int,
         completed_at: datetime,
+        imported_rows: int | None = None,
+        processed_rows: int | None = None,
     ) -> ImportBatch | None: ...
+
+    async def try_claim(
+        self,
+        *,
+        user_id: UUID,
+        batch_id: UUID,
+        owner: str,
+        now: datetime,
+        lease_until: datetime,
+    ) -> bool:
+        """Atomically take or renew the processing lease of an unfinished batch."""
+        ...
+
+    async def update_progress(
+        self,
+        *,
+        user_id: UUID,
+        batch_id: UUID,
+        owner: str,
+        processed_rows: int,
+        lease_until: datetime,
+    ) -> bool:
+        """Record progress and extend the lease; False if the lease was lost."""
+        ...
+
+    async def list_unfinished(self, *, limit: int = 100) -> list[ImportBatch]:
+        """System-wide, for the worker start-up sweep only."""
+        ...
 
     async def mark_failed(
         self,
@@ -445,6 +483,20 @@ class MlRepository(Protocol):
         unseen_score: float | None,
         explanation: dict[str, object],
     ) -> MlPrediction: ...
+
+    async def save_predictions_bulk(
+        self, *, user_id: UUID, writes: Sequence[PredictionWrite]
+    ) -> list[MlPrediction]:
+        """Insert predictions and apply classifications in one commit (user-scoped)."""
+        ...
+
+    async def list_predicted_txn_ids(self, user_id: UUID, txn_ids: Sequence[UUID]) -> set[UUID]:
+        """Which of these transactions already have a prediction."""
+        ...
+
+    async def get_overrides_for_user(
+        self, user_id: UUID, merchant_norms: Sequence[str]
+    ) -> dict[str, UserMerchantOverride]: ...
 
     async def get_prediction_for_user(
         self, user_id: UUID, prediction_id: UUID

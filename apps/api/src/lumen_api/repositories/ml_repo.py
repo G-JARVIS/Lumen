@@ -1,9 +1,10 @@
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import cast
 from uuid import UUID
 
-from sqlalchemy import delete, exists, func, select, update
+from sqlalchemy import Table, bindparam, delete, exists, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.domain.entities import (
@@ -14,6 +15,7 @@ from lumen_api.domain.entities import (
     MlReviewQueueItem,
     ModelVersion,
     ModelVersionStatus,
+    PredictionWrite,
     UserMerchantOverride,
     UserSeenMerchant,
 )
@@ -191,6 +193,102 @@ class SqlAlchemyMlRepository:
         await self._session.commit()
         await self._session.refresh(model)
         return _to_prediction(model)
+
+    async def save_predictions_bulk(
+        self, *, user_id: UUID, writes: Sequence[PredictionWrite]
+    ) -> list[MlPrediction]:
+        """Insert many predictions and apply their classifications in ONE commit.
+
+        Only transactions owned by ``user_id`` are classified (the UPDATE is user-scoped).
+        """
+        if not writes:
+            return []
+        models = [
+            MlPredictionModel(
+                user_id=user_id,
+                txn_id=w.txn_id,
+                model_name=w.model_name,
+                model_version=w.model_version,
+                predicted_label=w.predicted_label,
+                confidence=Decimal(f"{max(0.0, min(1.0, float(w.confidence))):.4f}"),
+                band=w.band,
+                margin=(
+                    Decimal(f"{max(0.0, min(1.0, w.margin)):.4f}") if w.margin is not None else None
+                ),
+                is_ambiguous=w.is_ambiguous,
+                unseen_score=(
+                    Decimal(f"{max(0.0, min(1.0, w.unseen_score)):.4f}")
+                    if w.unseen_score is not None
+                    else None
+                ),
+                explanation=dict(w.explanation),
+            )
+            for w in writes
+        ]
+        self._session.add_all(models)
+        await self._session.flush()
+
+        classify = [w for w in writes if w.apply_classification]
+        if classify:
+            table = cast(Table, TransactionModel.__table__)
+            stmt = (
+                update(table)
+                .where(table.c.id == bindparam("b_id"), table.c.user_id == user_id)
+                .values(
+                    category_id=bindparam("b_category_id"),
+                    needs_review=bindparam("b_needs_review"),
+                    merchant_norm=func.coalesce(
+                        bindparam("b_merchant_norm"), table.c.merchant_norm
+                    ),
+                    updated_at=datetime.now(UTC),
+                )
+            )
+            await self._session.execute(
+                stmt,
+                [
+                    {
+                        "b_id": w.txn_id,
+                        "b_category_id": w.category_id,
+                        "b_needs_review": w.needs_review,
+                        "b_merchant_norm": w.merchant_norm,
+                    }
+                    for w in classify
+                ],
+            )
+        out = [_to_prediction(m) for m in models]
+        await self._session.commit()
+        return out
+
+    async def list_predicted_txn_ids(self, user_id: UUID, txn_ids: Sequence[UUID]) -> set[UUID]:
+        """Which of these transactions already have at least one prediction (user-scoped)."""
+        if not txn_ids:
+            return set()
+        stmt = (
+            select(MlPredictionModel.txn_id)
+            .where(
+                MlPredictionModel.user_id == user_id,
+                MlPredictionModel.txn_id.in_(list(txn_ids)),
+            )
+            .distinct()
+        )
+        return {UUID(str(r)) for r in (await self._session.execute(stmt)).scalars().all()}
+
+    async def get_overrides_for_user(
+        self, user_id: UUID, merchant_norms: Sequence[str]
+    ) -> dict[str, UserMerchantOverride]:
+        """The user's category overrides for these merchants, keyed by merchant_norm."""
+        norms = sorted(set(merchant_norms))
+        if not norms:
+            return {}
+        out: dict[str, UserMerchantOverride] = {}
+        for start in range(0, len(norms), 1000):
+            stmt = select(UserMerchantOverrideModel).where(
+                UserMerchantOverrideModel.user_id == user_id,
+                UserMerchantOverrideModel.merchant_norm.in_(norms[start : start + 1000]),
+            )
+            for row in (await self._session.execute(stmt)).scalars().all():
+                out[row.merchant_norm] = _to_override(row)
+        return out
 
     async def get_prediction_for_user(
         self, user_id: UUID, prediction_id: UUID

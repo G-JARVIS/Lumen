@@ -156,10 +156,11 @@ export function CommandPalette({
                   }),
                   {
                     loading: 'Simulating 7 days…',
+                    // Rows are stored; the import watcher's progress toast takes over from here.
                     success: (r) =>
-                      r.duplicates_skipped > 0
-                        ? `Added ${r.imported_rows} simulated transactions (${r.duplicates_skipped} already present)`
-                        : `Added ${r.imported_rows} simulated transactions`,
+                      r.imported_rows > 0
+                        ? `Added ${r.imported_rows} simulated transactions; categorising…`
+                        : `Nothing new: ${r.duplicates_skipped} already present`,
                     error: (e) => errorMessage(e),
                   },
                 ),

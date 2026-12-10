@@ -1,5 +1,7 @@
 import hashlib
+import logging
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
@@ -16,7 +18,6 @@ from lumen_api.domain.entities import (
     TransactionSource as TransactionSourceKind,
 )
 from lumen_api.domain.errors import NotFoundError, ValidationError
-from lumen_api.domain.events import EventBus, TransactionCreated
 from lumen_api.domain.repositories import (
     CategoryRepository,
     ImportBatchRepository,
@@ -24,6 +25,13 @@ from lumen_api.domain.repositories import (
     WalletRepository,
 )
 from lumen_api.ingestion.base import RawTransaction, TransactionSource
+
+logger = logging.getLogger("lumen_api.imports")
+
+#: Enqueue background processing of (user_id, batch_id); raises if the broker is unreachable.
+BatchDispatcher = Callable[[UUID, UUID], None]
+#: Process (user_id, batch_id) in this process (tests / no broker).
+InlineBatchRunner = Callable[[UUID, UUID], Awaitable[object]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -151,7 +159,13 @@ def _normalize_tags(tags: tuple[str, ...]) -> list[str]:
 
 
 class IngestionService:
-    """Normalises, deduplicates, records ImportBatch, persists, and emits TransactionCreated."""
+    """Normalises, deduplicates and bulk-inserts rows under an ImportBatch, then hands the batch
+    to background processing (categorise in chunks, then analyse once per batch).
+
+    ``batch_dispatcher`` enqueues the batch (Celery); if it is absent or raises, the batch runs
+    inline via ``inline_runner`` before ``ingest`` returns. With neither, rows are stored and
+    the batch stays ``processing`` for a worker to pick up.
+    """
 
     def __init__(
         self,
@@ -160,13 +174,34 @@ class IngestionService:
         wallet_repo: WalletRepository,
         category_repo: CategoryRepository,
         import_batch_repo: ImportBatchRepository,
-        event_bus: EventBus | None = None,
+        batch_dispatcher: BatchDispatcher | None = None,
+        inline_runner: InlineBatchRunner | None = None,
     ) -> None:
         self._transactions = transaction_repo
         self._wallets = wallet_repo
         self._categories = category_repo
         self._import_batches = import_batch_repo
-        self._event_bus = event_bus
+        self._dispatch = batch_dispatcher
+        self._inline = inline_runner
+
+    async def get_batch(self, *, user_id: UUID, batch_id: UUID) -> ImportBatch:
+        """One import batch with its progress; another user's batch is 'not found'."""
+        batch = await self._import_batches.get_for_user(user_id, batch_id)
+        if batch is None:
+            raise NotFoundError(code="IMPORT_BATCH_NOT_FOUND", message="Import batch not found.")
+        return batch
+
+    async def _start_processing(self, user_id: UUID, batch_id: UUID) -> None:
+        if self._dispatch is not None:
+            try:
+                self._dispatch(user_id, batch_id)
+                return
+            except Exception as exc:
+                logger.warning(
+                    "Could not enqueue import batch %s (%s); processing inline.", batch_id, exc
+                )
+        if self._inline is not None:
+            await self._inline(user_id, batch_id)
 
     async def _provision_demo_wallets(self, user_id: UUID) -> list[Wallet]:
         specs: tuple[tuple[str, WalletType, int, int | None], ...] = (
@@ -403,39 +438,18 @@ class IngestionService:
                 user_id=user_id,
                 items=to_insert,
             )
-            completed_batch = await self._import_batches.mark_completed(
-                user_id=user_id,
-                batch_id=batch.id,
-                imported_rows=len(created),
-                completed_at=datetime.now(UTC),
-            )
-            final_batch = completed_batch or batch
-
-            if self._event_bus is not None:
-                for txn in created:
-                    split_cats = tuple(
-                        s.category_id for s in txn.splits if s.category_id is not None
-                    )
-                    await self._event_bus.publish(
-                        TransactionCreated(
-                            user_id=user_id,
-                            transaction_id=txn.id,
-                            wallet_id=txn.wallet_id,
-                            amount_minor=txn.amount_minor,
-                            type=txn.type,
-                            category_id=txn.category_id,
-                            occurred_at=txn.occurred_at,
-                            split_category_ids=split_cats,
-                        )
-                    )
-
-            return IngestionResult(
-                batch=final_batch,
-                total_rows=total_rows,
-                imported_rows=len(created),
-                duplicates_skipped=total_rows - len(created),
-                transactions=created,
-            )
+            if created:
+                await self._import_batches.mark_imported(
+                    user_id=user_id, batch_id=batch.id, imported_rows=len(created)
+                )
+            else:
+                await self._import_batches.mark_completed(
+                    user_id=user_id,
+                    batch_id=batch.id,
+                    imported_rows=0,
+                    processed_rows=0,
+                    completed_at=datetime.now(UTC),
+                )
         except Exception as exc:
             await self._import_batches.mark_failed(
                 user_id=user_id,
@@ -444,3 +458,16 @@ class IngestionService:
                 completed_at=datetime.now(UTC),
             )
             raise
+
+        if created:
+            # Processing failures are recorded on the batch (status failed + error), never raised
+            # here: the rows are already stored and the import itself succeeded.
+            await self._start_processing(user_id, batch.id)
+        final_batch = await self._import_batches.get_for_user(user_id, batch.id) or batch
+        return IngestionResult(
+            batch=final_batch,
+            total_rows=total_rows,
+            imported_rows=len(created),
+            duplicates_skipped=total_rows - len(created),
+            transactions=created,
+        )

@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
@@ -16,6 +16,8 @@ from lumen_api.domain.entities import (
     MlFeedback,
     MlPrediction,
     MlReviewQueueItem,
+    PredictionWrite,
+    Transaction,
     TransactionType,
 )
 from lumen_api.domain.errors import ConflictError, NotFoundError, ValidationError
@@ -87,6 +89,14 @@ class CategorizePredictionResult:
     model_version: str
     explanation: list[str]
     source: str
+
+
+@dataclass(frozen=True, slots=True)
+class _PredictInput:
+    merchant_raw: str | None
+    description: str | None
+    amount_minor: int | None
+    txn_type: TransactionType | str | None
 
 
 @dataclass(slots=True)
@@ -285,14 +295,6 @@ class MlService:
         }
         prediction_logger.info(json.dumps(payload, sort_keys=True))
 
-    async def _resolve_category_id(self, user_id: UUID, label: str) -> UUID | None:
-        cats = await self._categories.list_for_user(user_id)
-        target = label.strip().lower()
-        for cat in cats:
-            if cat.name.strip().lower() == target:
-                return cat.id
-        return None
-
     async def _predict_internal(
         self,
         *,
@@ -302,89 +304,136 @@ class MlService:
         amount_minor: int | None = None,
         txn_type: TransactionType | str | None = None,
     ) -> CategorizePredictionResult:
-        merchant_norm = self._normalize_merchant(merchant_raw, description)
-        text = (merchant_raw or description or "").strip()
+        (result,) = await self._predict_many(
+            user_id=user_id,
+            inputs=[_PredictInput(merchant_raw, description, amount_minor, txn_type)],
+        )
+        return result
 
-        if merchant_norm is not None:
-            override = await self._ml.get_override_for_user(user_id, merchant_norm)
-            if override is not None:
-                return CategorizePredictionResult(
-                    merchant_norm=merchant_norm,
-                    predicted_label=override.category_name,
-                    category_id=override.category_id,
-                    confidence=1.0,
-                    margin=1.0,
-                    band=ConfidenceBand.AUTO_APPLY,
-                    needs_review=False,
-                    is_ambiguous=False,
-                    unseen_score=0.0,
+    async def _predict_many(
+        self, *, user_id: UUID, inputs: Sequence[_PredictInput]
+    ) -> list[CategorizePredictionResult]:
+        """Predict many rows with ONE model call; per-user state (overrides, seen merchants,
+        categories) is loaded once. Each row gets exactly what a one-row call would give it."""
+        if not inputs:
+            return []
+        norms = [self._normalize_merchant(i.merchant_raw, i.description) for i in inputs]
+        texts = [(i.merchant_raw or i.description or "").strip() for i in inputs]
+        overrides = await self._ml.get_overrides_for_user(
+            user_id, [n for n in norms if n is not None]
+        )
+
+        results: list[CategorizePredictionResult | None] = [None] * len(inputs)
+        model_rows: list[int] = []
+        for idx, norm in enumerate(norms):
+            override = overrides.get(norm) if norm is not None else None
+            if override is None:
+                model_rows.append(idx)
+                continue
+            results[idx] = CategorizePredictionResult(
+                merchant_norm=norm,
+                predicted_label=override.category_name,
+                category_id=override.category_id,
+                confidence=1.0,
+                margin=1.0,
+                band=ConfidenceBand.AUTO_APPLY,
+                needs_review=False,
+                is_ambiguous=False,
+                unseen_score=0.0,
+                model_name=self._bundle.model_name,
+                model_version=self._bundle.model_version,
+                explanation=["override:user_merchant"],
+                source="override",
+            )
+
+        if model_rows:
+            seen_merchants = await self._ml.list_seen_merchants_for_user(user_id)
+            categories = {
+                c.name.strip().lower(): c.id for c in await self._categories.list_for_user(user_id)
+            }
+            seen_vocab: set[str] | None = None
+            batch_texts = [texts[i] for i in model_rows]
+            amounts_raw = [inputs[i].amount_minor for i in model_rows]
+            amounts: list[int] | None = (
+                [a for a in amounts_raw if a is not None]
+                if all(a is not None for a in amounts_raw)
+                else None
+            )
+            # Money in can only be Income/Transfers/Investments/Others, money out never Income:
+            # the text-only model cannot see direction, so its label set is restricted by it.
+            directions = [_direction_for(inputs[i].txn_type) for i in model_rows]
+            preds = self._run_model(batch_texts, amounts, directions)
+
+            for idx, (label, confidence, features, margin, direction_conflict) in zip(
+                model_rows, preds, strict=True
+            ):
+                text, norm = texts[idx], norms[idx]
+                rule_matched = bool(
+                    features and features[0].startswith("rule:") and features[0] != "rule:unmatched"
+                )
+                ambiguous = is_ambiguous_merchant(text, self._ambiguous_merchants)
+                if (norm is not None and norm in seen_merchants) or rule_matched:
+                    unseen_score = 0.0
+                else:
+                    if seen_vocab is None:
+                        seen_vocab = set(self._bundle.train_vocab)
+                        for m in seen_merchants:
+                            seen_vocab.update(content_tokens(m))
+                    unseen_score = compute_unseen_score(text, seen_vocab)
+
+                band = assign_confidence_band(
+                    confidence,
+                    margin=margin,
+                    unseen_score=unseen_score,
+                    is_ambiguous=ambiguous,
+                    ab_disagree=False,
+                    direction_conflict=direction_conflict,
+                    thresholds=self._thresholds,
+                )
+                results[idx] = CategorizePredictionResult(
+                    merchant_norm=norm,
+                    predicted_label=label,
+                    category_id=categories.get(label.strip().lower()),
+                    confidence=confidence,
+                    margin=margin,
+                    band=band,
+                    needs_review=band != ConfidenceBand.AUTO_APPLY,
+                    is_ambiguous=ambiguous,
+                    unseen_score=unseen_score,
                     model_name=self._bundle.model_name,
                     model_version=self._bundle.model_version,
-                    explanation=["override:user_merchant"],
-                    source="override",
+                    explanation=list(features),
+                    source="rules" if rule_matched or self._bundle.is_fallback else "ml",
                 )
 
-        seen_merchants = await self._ml.list_seen_merchants_for_user(user_id)
-        is_user_seen = merchant_norm is not None and merchant_norm in seen_merchants
+        return [r for r in results if r is not None]
 
-        amounts = [amount_minor] if amount_minor is not None else None
-        # Money in can only be Income/Transfers/Investments/Others, money out never Income: the
-        # text-only model cannot see direction, so its label set is restricted by it.
-        direction = _direction_for(txn_type)
+    def _run_model(
+        self,
+        texts: list[str],
+        amounts: list[int] | None,
+        directions: list[str | None],
+    ) -> list[tuple[str, float, list[str], float, bool]]:
+        """(label, confidence, features, margin, direction_conflict) per text, one model call."""
         detailed = getattr(self._bundle.categorizer, "predict_detailed", None)
         if callable(detailed):
-            (pred,) = detailed([text], amounts=amounts, directions=[direction])
-            label, confidence = str(pred.label), float(pred.confidence)
-            features = list(pred.top_features)
-            margin = float(pred.margin)
-            direction_conflict = bool(pred.direction_conflict)
-        else:
-            label, confidence, features = self._bundle.categorizer.predict([text], amounts=amounts)[
-                0
+            return [
+                (
+                    str(p.label),
+                    float(p.confidence),
+                    list(p.top_features),
+                    float(p.margin),
+                    bool(p.direction_conflict),
+                )
+                for p in detailed(texts, amounts=amounts, directions=directions)
             ]
-            margin = _compute_margin(self._bundle.categorizer, text, confidence, features)
-            direction_conflict = False
-
-        rule_matched = bool(
-            features and features[0].startswith("rule:") and features[0] != "rule:unmatched"
-        )
-        ambiguous = is_ambiguous_merchant(text, self._ambiguous_merchants)
-
-        if is_user_seen or rule_matched:
-            unseen_score = 0.0
-        else:
-            seen_vocab = set(self._bundle.train_vocab)
-            for m in seen_merchants:
-                seen_vocab.update(content_tokens(m))
-            unseen_score = compute_unseen_score(text, seen_vocab)
-
-        band = assign_confidence_band(
-            confidence,
-            margin=margin,
-            unseen_score=unseen_score,
-            is_ambiguous=ambiguous,
-            ab_disagree=False,
-            direction_conflict=direction_conflict,
-            thresholds=self._thresholds,
-        )
-        needs_review = band != ConfidenceBand.AUTO_APPLY
-        category_id = await self._resolve_category_id(user_id, label)
-
-        return CategorizePredictionResult(
-            merchant_norm=merchant_norm,
-            predicted_label=label,
-            category_id=category_id,
-            confidence=confidence,
-            margin=margin,
-            band=band,
-            needs_review=needs_review,
-            is_ambiguous=ambiguous,
-            unseen_score=unseen_score,
-            model_name=self._bundle.model_name,
-            model_version=self._bundle.model_version,
-            explanation=list(features),
-            source="rules" if rule_matched or self._bundle.is_fallback else "ml",
-        )
+        out: list[tuple[str, float, list[str], float, bool]] = []
+        for text, (label, confidence, features) in zip(
+            texts, self._bundle.categorizer.predict(texts, amounts=amounts), strict=True
+        ):
+            margin = _compute_margin(self._bundle.categorizer, text, confidence, list(features))
+            out.append((str(label), float(confidence), list(features), margin, False))
+        return out
 
     async def predict_live(
         self,
@@ -474,6 +523,57 @@ class MlService:
 
         self._log_prediction(user_id=user_id, txn_id=txn.id, result=result)
         return prediction
+
+    async def predicted_txn_ids(self, *, user_id: UUID, txn_ids: Sequence[UUID]) -> set[UUID]:
+        """Transactions (of this user) that already have a prediction: the resume point."""
+        return await self._ml.list_predicted_txn_ids(user_id, txn_ids)
+
+    async def categorize_many(
+        self, *, user_id: UUID, transactions: Sequence[Transaction]
+    ) -> list[MlPrediction]:
+        """Bulk path for imports: one model call and one commit for the whole chunk.
+
+        Same per-row outcome as ``categorize_transaction`` (transfers skipped; a row that
+        already has a category keeps it). Callers skip rows that already have a prediction.
+        """
+        rows = [
+            t for t in transactions if t.user_id == user_id and t.type != TransactionType.TRANSFER
+        ]
+        if not rows:
+            return []
+        results = await self._predict_many(
+            user_id=user_id,
+            inputs=[
+                _PredictInput(t.merchant_raw, t.description, t.amount_minor, t.type) for t in rows
+            ],
+        )
+        writes: list[PredictionWrite] = []
+        for txn, result in zip(rows, results, strict=True):
+            auto = result.band == ConfidenceBand.AUTO_APPLY and result.category_id is not None
+            writes.append(
+                PredictionWrite(
+                    txn_id=txn.id,
+                    model_name=result.model_name,
+                    model_version=result.model_version,
+                    predicted_label=result.predicted_label,
+                    confidence=result.confidence,
+                    band=result.band.value,
+                    margin=result.margin,
+                    is_ambiguous=result.is_ambiguous,
+                    unseen_score=result.unseen_score,
+                    explanation={
+                        "top_features": result.explanation,
+                        "source": result.source,
+                        "band": result.band.value,
+                    },
+                    apply_classification=txn.category_id is None,
+                    category_id=result.category_id if auto else None,
+                    needs_review=not auto,
+                    merchant_norm=result.merchant_norm,
+                )
+            )
+            self._log_prediction(user_id=user_id, txn_id=txn.id, result=result)
+        return await self._ml.save_predictions_bulk(user_id=user_id, writes=writes)
 
     async def handle_transaction_created(self, event: TransactionCreated) -> None:
         """EventBus handler for TransactionCreated (idempotent).

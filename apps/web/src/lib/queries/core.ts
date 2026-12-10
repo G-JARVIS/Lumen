@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema';
+import { activeImports, isImportRunning } from './imports';
 import { TRANSACTION_DEPENDENTS, qk } from './keys';
 import { invalidateAll, optimisticPatch } from './optimistic';
 
@@ -114,12 +115,20 @@ export function useMarkNotificationRead() {
   });
 }
 
-/** Dev/demo only: ingest simulated history through the `simulator` TransactionSource. */
+/**
+ * Dev/demo only: ingest simulated history through the `simulator` TransactionSource. The API stores
+ * the rows and answers 202 at once; categorisation and analysis continue in the background, which
+ * the shell's import watcher polls (GET /imports/{id}) and refreshes the data after.
+ */
 export function useSimulateDemo() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: S['DemoSimulateRequest']) =>
       unwrap(api.POST('/api/v1/demo/simulate', { body })),
+    onSuccess: (r) => {
+      if (isImportRunning(r.batch)) activeImports.add(r.batch.id);
+    },
+    // The new rows are listed immediately (uncategorised until the batch finishes).
     onSettled: () => invalidateAll(qc, [...TRANSACTION_DEPENDENTS, qk.notifications.all]),
   });
 }

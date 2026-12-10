@@ -1564,6 +1564,11 @@
             "title": "Imported Rows",
             "type": "integer"
           },
+          "processed_rows": {
+            "default": 0,
+            "title": "Processed Rows",
+            "type": "integer"
+          },
           "source": {
             "$ref": "#/components/schemas/TransactionSource"
           },
@@ -1604,6 +1609,85 @@
         ],
         "title": "ImportBatchStatus",
         "type": "string"
+      },
+      "ImportBatchStatusResponse": {
+        "description": "Progress of an import: rows are stored at once; categorisation and analysis follow.",
+        "properties": {
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "imported_rows": {
+            "description": "New rows stored (duplicates skipped).",
+            "title": "Imported Rows",
+            "type": "integer"
+          },
+          "processed_rows": {
+            "description": "Imported rows categorised so far.",
+            "title": "Processed Rows",
+            "type": "integer"
+          },
+          "source": {
+            "$ref": "#/components/schemas/TransactionSource"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImportBatchStatus"
+          },
+          "total_rows": {
+            "description": "Rows in the uploaded source, duplicates included.",
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "filename",
+          "status",
+          "total_rows",
+          "imported_rows",
+          "processed_rows",
+          "created_at",
+          "completed_at"
+        ],
+        "title": "ImportBatchStatusResponse",
+        "type": "object"
       },
       "IngestionResultResponse": {
         "properties": {
@@ -3913,7 +3997,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Money flows: income categories → wallets → expense categories",
+        "summary": "Money flows: income categories \u00e2\u2020\u2019 wallets \u00e2\u2020\u2019 expense categories",
         "tags": [
           "analytics"
         ]
@@ -4793,7 +4877,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -4839,7 +4923,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Generate and ingest realistic Indian demo transactions",
+        "summary": "Generate demo transactions: rows are stored now, categorised in the background",
         "tags": [
           "demo"
         ]
@@ -5482,6 +5566,74 @@
         ]
       }
     },
+    "/api/v1/imports/{batch_id}": {
+      "get": {
+        "operationId": "get_import_batch_api_v1_imports__batch_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "batch_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Batch Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportBatchStatusResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Progress of an import batch (status, processed/total, errors)",
+        "tags": [
+          "ingestion"
+        ]
+      }
+    },
     "/api/v1/ingestion/csv/confirm": {
       "post": {
         "operationId": "confirm_csv_import_api_v1_ingestion_csv_confirm_post",
@@ -5496,7 +5648,7 @@
           "required": true
         },
         "responses": {
-          "201": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
@@ -5542,7 +5694,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Confirm column mapping and import CSV transactions idempotently",
+        "summary": "Import CSV rows idempotently; categorisation runs in the background",
         "tags": [
           "ingestion"
         ]

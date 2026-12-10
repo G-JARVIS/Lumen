@@ -197,6 +197,31 @@ class SqlAlchemyTransactionRepository:
             splits=splits_map.get(model.id, []),
         )
 
+    async def list_for_import_batch(self, user_id: UUID, batch_id: UUID) -> list[Transaction]:
+        """Every transaction an import batch created, oldest first (user-scoped)."""
+        stmt = (
+            select(TransactionModel)
+            .where(
+                TransactionModel.user_id == user_id,
+                TransactionModel.import_batch_id == batch_id,
+            )
+            .order_by(TransactionModel.occurred_at.asc(), TransactionModel.id.asc())
+        )
+        models = list((await self._session.execute(stmt)).scalars().all())
+        if not models:
+            return []
+        ids = [m.id for m in models]
+        tags_map: dict[UUID, list[str]] = {}
+        splits_map: dict[UUID, list[TransactionSplit]] = {}
+        for start in range(0, len(ids), 1000):  # stay far below driver bind-parameter limits
+            tags_part, splits_part = await self._load_relations(ids[start : start + 1000])
+            tags_map.update(tags_part)
+            splits_map.update(splits_part)
+        return [
+            _to_transaction(m, tags=tags_map.get(m.id, []), splits=splits_map.get(m.id, []))
+            for m in models
+        ]
+
     async def create_for_user(
         self,
         *,

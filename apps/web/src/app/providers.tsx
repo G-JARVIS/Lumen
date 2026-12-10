@@ -7,6 +7,7 @@ import { useTheme } from '../design/useTheme';
 import { refreshSession } from '../lib/api/client';
 import { session } from '../lib/api/session';
 import { createQueryClient } from '../lib/queries/queryClient';
+import { ImportWatcher } from '../shell/ImportWatcher';
 
 /**
  * Drop every cached query when the session ends or a different user signs in, so one user's
@@ -41,6 +42,7 @@ export function AppProviders({ children, client }: { children: ReactNode; client
           drawers) wrap themselves in <MotionProvider>, so the shell stays light. */}
       <TooltipProvider delayDuration={300}>
         {children}
+        <ImportWatcher />
         <Toaster
           theme={theme}
           position="bottom-right"

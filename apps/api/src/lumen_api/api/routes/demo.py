@@ -25,8 +25,8 @@ router = APIRouter(prefix="/api/v1/demo", tags=["demo"])
 @router.post(
     "/simulate",
     response_model=IngestionResultResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Generate and ingest realistic Indian demo transactions",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Generate demo transactions: rows are stored now, categorised in the background",
     responses={401: {"model": ErrorResponse}, 404: {"model": ErrorResponse}},
 )
 async def simulate_demo_transactions(

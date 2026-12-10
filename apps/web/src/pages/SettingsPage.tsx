@@ -1,5 +1,6 @@
 import { subDays } from 'date-fns';
 import { LogOut, Moon, Sparkles, Sun } from 'lucide-react';
+import { useState } from 'react';
 import { toast } from 'sonner';
 
 import { PageHeader } from '../components/layout/PageHeader';
@@ -10,7 +11,14 @@ import { setTheme, type Theme } from '../design/theme';
 import { useTheme } from '../design/useTheme';
 import { logout } from '../lib/api/client';
 import { dayParam } from '../lib/dates';
-import { useMe, useSimulateDemo } from '../lib/queries';
+import {
+  isImportRunning,
+  useActiveImports,
+  useImportBatch,
+  useMe,
+  useSimulateDemo,
+} from '../lib/queries';
+import { importProgressLabel } from '../shell/ImportWatcher';
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
@@ -26,19 +34,52 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
  * so every page has real, server-computed data to show. Idempotent per seed: a repeat run skips
  * duplicates.
  */
+function ImportProgress({ batchId }: { batchId: string }) {
+  const batch = useImportBatch(batchId);
+  const b = batch.data;
+  if (!b) return null;
+  const running = isImportRunning(b);
+  const total = Math.max(b.imported_rows, 1);
+  return (
+    <div className="mt-4 max-w-md">
+      <div
+        role="progressbar"
+        aria-label="Import progress"
+        aria-valuemin={0}
+        aria-valuemax={b.imported_rows}
+        aria-valuenow={b.processed_rows}
+        className="h-2 overflow-hidden rounded-full bg-surface-2"
+      >
+        <div
+          className="h-full rounded-full bg-accent-mark transition-[width] duration-300 motion-reduce:transition-none"
+          style={{ width: `${Math.round((b.processed_rows * 100) / total)}%` }}
+        />
+      </div>
+      <p className="mt-2 text-body-sm text-ink-muted" aria-live="polite">
+        {running
+          ? importProgressLabel(b)
+          : b.status === 'completed'
+            ? `Done: ${b.imported_rows.toLocaleString('en-IN')} transactions categorised and analysed.`
+            : (b.errors?.[0] ?? 'The import could not be processed.')}
+      </p>
+    </div>
+  );
+}
+
 function DemoData() {
   const simulate = useSimulateDemo();
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const running = useActiveImports().length > 0;
   const run = (days: number) =>
     simulate.mutate(
       // Ends yesterday: the simulator fills whole days, so a run ending today would write rows
       // later than now.
       { days, persona: 'salaried', seed: 42, start_date: dayParam(subDays(new Date(), days)) },
       {
-        onSuccess: (r) =>
-          toast.success(
-            `Imported ${r.imported_rows} transactions` +
-              (r.duplicates_skipped ? ` (${r.duplicates_skipped} already there)` : ''),
-          ),
+        onSuccess: (r) => {
+          if (r.imported_rows > 0) setBatchId(r.batch.id);
+          else toast.success(`Nothing new: all ${r.duplicates_skipped} transactions already there`);
+        },
         onError: (e) => toast.error(errorMessage(e)),
       },
     );
@@ -60,7 +101,7 @@ function DemoData() {
             key={days}
             variant={days === 90 ? 'primary' : 'secondary'}
             loading={simulate.isPending && simulate.variables?.days === days}
-            disabled={simulate.isPending}
+            disabled={simulate.isPending || running}
             onClick={() => run(days)}
           >
             <Sparkles aria-hidden />
@@ -68,6 +109,7 @@ function DemoData() {
           </Button>
         ))}
       </div>
+      {batchId ? <ImportProgress batchId={batchId} /> : null}
     </section>
   );
 }

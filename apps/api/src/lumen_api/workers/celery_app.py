@@ -13,7 +13,7 @@ def create_celery_app() -> Celery:
         "lumen",
         broker=settings.redis_url,
         backend=settings.redis_url,
-        include=["lumen_api.workers.ml_tasks"],
+        include=["lumen_api.workers.ml_tasks", "lumen_api.workers.import_tasks"],
     )
     app.conf.update(
         task_serializer="json",
@@ -53,3 +53,11 @@ def _on_worker_ready(**_kwargs: object) -> None:
             model_name=settings.ml_model_name,
             artifact_path=settings.ml_model_artifact_path,
         )
+
+    # Resume import batches a previous worker left unfinished (e.g. killed mid-batch).
+    from lumen_api.workers.import_tasks import resume_unfinished_import_batches
+
+    try:
+        resume_unfinished_import_batches()
+    except Exception:
+        logging.getLogger("lumen_api.imports").exception("Import batch resume sweep failed")

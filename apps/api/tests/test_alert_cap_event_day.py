@@ -83,7 +83,7 @@ async def test_backdated_90_day_import_caps_per_event_day_and_rerun_is_idempoten
 
     body = {"days": 90, "persona": "salaried", "seed": 7, "start_date": "2026-06-01"}
     sim = await client.post("/api/v1/demo/simulate", json=body, headers=headers)
-    assert sim.status_code in (200, 201), sim.text
+    assert sim.status_code == 202, sim.text
     assert sim.json()["imported_rows"] > 300
 
     ids_first, per_day = await _insights_by_event_day(session_factory, user_id)

@@ -54,6 +54,10 @@ export const qk = {
     list: (status?: RecurringStatus) => ['recurring', 'list', status ?? null] as const,
   },
   notifications: { all: ['notifications'] as const },
+  imports: {
+    all: ['imports'] as const,
+    detail: (batchId: string) => ['imports', batchId] as const,
+  },
   goals: {
     all: ['goals'] as const,
     detail: (id: string) => ['goals', 'detail', id] as const,

@@ -59,7 +59,7 @@ async def test_forecast_endpoint_cold_start_caching_and_invalidation(
         json={"days": 30, "persona": "salaried", "seed": 42, "wallet_id": wallet_id},
         headers=headers,
     )
-    assert sim.status_code == 201
+    assert sim.status_code == 202
 
     res1 = await client.get("/api/v1/ml/forecast?horizon=15", headers=headers)
     assert res1.status_code == 200

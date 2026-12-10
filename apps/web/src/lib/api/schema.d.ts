@@ -45,7 +45,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Money flows: income categories → wallets → expense categories */
+        /** Money flows: income categories â†’ wallets â†’ expense categories */
         get: operations["get_money_flows_api_v1_analytics_flows_get"];
         put?: never;
         post?: never;
@@ -238,7 +238,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Generate and ingest realistic Indian demo transactions */
+        /** Generate demo transactions: rows are stored now, categorised in the background */
         post: operations["simulate_demo_transactions_api_v1_demo_simulate_post"];
         delete?: never;
         options?: never;
@@ -335,6 +335,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/{batch_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Progress of an import batch (status, processed/total, errors) */
+        get: operations["get_import_batch_api_v1_imports__batch_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingestion/csv/confirm": {
         parameters: {
             query?: never;
@@ -344,7 +361,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirm column mapping and import CSV transactions idempotently */
+        /** Import CSV rows idempotently; categorisation runs in the background */
         post: operations["confirm_csv_import_api_v1_ingestion_csv_confirm_post"];
         delete?: never;
         options?: never;
@@ -1330,6 +1347,11 @@ export interface components {
             id: string;
             /** Imported Rows */
             imported_rows: number;
+            /**
+             * Processed Rows
+             * @default 0
+             */
+            processed_rows: number;
             source: components["schemas"]["TransactionSource"];
             status: components["schemas"]["ImportBatchStatus"];
             /** Total Rows */
@@ -1345,6 +1367,45 @@ export interface components {
          * @enum {string}
          */
         ImportBatchStatus: "pending" | "processing" | "completed" | "failed";
+        /**
+         * ImportBatchStatusResponse
+         * @description Progress of an import: rows are stored at once; categorisation and analysis follow.
+         */
+        ImportBatchStatusResponse: {
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Errors */
+            errors?: string[];
+            /** Filename */
+            filename: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Imported Rows
+             * @description New rows stored (duplicates skipped).
+             */
+            imported_rows: number;
+            /**
+             * Processed Rows
+             * @description Imported rows categorised so far.
+             */
+            processed_rows: number;
+            source: components["schemas"]["TransactionSource"];
+            status: components["schemas"]["ImportBatchStatus"];
+            /**
+             * Total Rows
+             * @description Rows in the uploaded source, duplicates included.
+             */
+            total_rows: number;
+        };
         /** IngestionResultResponse */
         IngestionResultResponse: {
             batch: components["schemas"]["ImportBatchResponse"];
@@ -2886,7 +2947,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3346,6 +3407,55 @@ export interface operations {
             };
         };
     };
+    get_import_batch_api_v1_imports__batch_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                batch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportBatchStatusResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     confirm_csv_import_api_v1_ingestion_csv_confirm_post: {
         parameters: {
             query?: never;
@@ -3360,7 +3470,7 @@ export interface operations {
         };
         responses: {
             /** @description Successful Response */
-            201: {
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };

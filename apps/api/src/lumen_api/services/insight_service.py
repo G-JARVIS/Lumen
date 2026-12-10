@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import logging
 import sys
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime, tzinfo
 from pathlib import Path
 from uuid import UUID
@@ -10,6 +12,7 @@ from lumen_api.domain.entities import (
     Insight,
     InsightFeedbackRecord,
     RecurringCandidateEntity,
+    Transaction,
     TransactionFilter,
     TransactionType,
 )
@@ -92,6 +95,15 @@ class _DisabledIfDetector:
         )
 
 
+@dataclass(slots=True)
+class _AnalysisContext:
+    history_rows: list[tuple[UUID, datetime, int, str, str, str]]
+    cat_map: dict[UUID, str]
+    confirmed_merchants: set[str]
+    active_rec_cands: list[RecurringCandidate]
+    tz: tzinfo
+
+
 class InsightService:
     """Application service for anomaly insights and recurring payment detection."""
 
@@ -159,19 +171,15 @@ class InsightService:
             out.append((t.id, t.occurred_at, t.amount_minor, m_norm, c_name, "upi"))
         return out
 
-    async def analyze_transaction(self, *, user_id: UUID, transaction_id: UUID) -> Insight | None:
-        """Run recurring + anomaly detection on a newly created transaction (idempotent)."""
-        txn = await self._transactions.get_for_user(user_id, transaction_id)
-        if txn is None or txn.type != TransactionType.EXPENSE:
-            return None
-
+    async def _build_context(self, user_id: UUID) -> _AnalysisContext:
+        """Everything one analysis pass needs, loaded once: expense history (oldest first),
+        recurring candidates (re-detected and upserted from that history), and the timezone."""
         history_rows = await self._load_user_history(user_id)
         rec_txns = [
             RecurringTxn(occurred_at=dt, amount_minor=amt, merchant_norm=m_norm)
             for _tid, dt, amt, m_norm, _cat, _w in history_rows
         ]
-        detected_cands = self._rec_detector.detect(rec_txns)
-        for cand in detected_cands:
+        for cand in self._rec_detector.detect(rec_txns):
             await self._recurring.upsert_detected_for_user(
                 user_id=user_id,
                 merchant_norm=cand.merchant_norm,
@@ -186,14 +194,75 @@ class InsightService:
                 config_version=cand.config_version,
             )
 
+        stored_cands = await self._recurring.list_for_user(user_id)
+        cats = await self._categories.list_for_user(user_id)
+        return _AnalysisContext(
+            history_rows=history_rows,
+            cat_map={c.id: c.name for c in cats},
+            confirmed_merchants={c.merchant_norm for c in stored_cands if c.status == "confirmed"},
+            active_rec_cands=[
+                RecurringCandidate(
+                    merchant_norm=c.merchant_norm,
+                    interval=c.interval,
+                    confidence=c.confidence,
+                    expected_next_date=c.expected_next_date,
+                    typical_amount_minor=c.amount_minor,
+                    annualised_cost_minor=c.annualised_cost_minor,
+                    is_variable=c.is_variable,
+                    occurrence_count=c.occurrence_count,
+                    reason=c.reason,
+                    config_version=c.config_version,
+                )
+                for c in stored_cands
+                if c.status != "rejected"
+            ],
+            tz=await self._user_timezone(user_id),
+        )
+
+    async def analyze_transaction(self, *, user_id: UUID, transaction_id: UUID) -> Insight | None:
+        """Run recurring + anomaly detection on a newly created transaction (idempotent)."""
+        txn = await self._transactions.get_for_user(user_id, transaction_id)
+        if txn is None or txn.type != TransactionType.EXPENSE:
+            return None
+        ctx = await self._build_context(user_id)
+        return await self._score_and_store(user_id, txn, ctx)
+
+    async def analyze_batch(
+        self, *, user_id: UUID, transactions: Sequence[Transaction]
+    ) -> list[Insight]:
+        """Analyse many new transactions in ONE pass (imports).
+
+        Same result as calling ``analyze_transaction`` on each expense in date order: history,
+        recurring detection and the timezone are loaded once instead of once per row, and each
+        expense is scored against the history before it with the same suppression, feedback
+        weight, per-transaction dedupe and per-day cap (the cap counts insights created earlier
+        in the pass, because each is stored before the next is scored).
+        """
+        expenses = sorted(
+            (t for t in transactions if t.user_id == user_id and t.type == TransactionType.EXPENSE),
+            key=lambda t: (t.occurred_at, str(t.id)),
+        )
+        if not expenses:
+            return []
+        ctx = await self._build_context(user_id)
+        created: list[Insight] = []
+        for txn in expenses:
+            insight = await self._score_and_store(user_id, txn, ctx)
+            if insight is not None:
+                created.append(insight)
+        return created
+
+    async def _score_and_store(
+        self, user_id: UUID, txn: Transaction, ctx: _AnalysisContext
+    ) -> Insight | None:
+        transaction_id = txn.id
+        history_rows = ctx.history_rows
         # Build prior history (strictly before or excluding target txn_id)
         target_row = next((r for r in history_rows if r[0] == transaction_id), None)
         if target_row is None:
             raw = txn.merchant_norm or txn.merchant_raw or txn.description or ""
             m_norm = extract_merchant(raw)
-            cats = await self._categories.list_for_user(user_id)
-            cat_map = {c.id: c.name for c in cats}
-            c_name = cat_map.get(txn.category_id, "Others") if txn.category_id else "Others"
+            c_name = ctx.cat_map.get(txn.category_id, "Others") if txn.category_id else "Others"
             target_atxn = AnomalyTxn(
                 txn_id=str(txn.id),
                 occurred_at=txn.occurred_at,
@@ -227,31 +296,12 @@ class InsightService:
         res = self._anom_detector.score(target_atxn, prior_history)
 
         # Check recurring suppression for amount-based anomalies
-        stored_cands = await self._recurring.list_for_user(user_id)
-        confirmed_merchants = {c.merchant_norm for c in stored_cands if c.status == "confirmed"}
-        active_rec_cands = [
-            RecurringCandidate(
-                merchant_norm=c.merchant_norm,
-                interval=c.interval,
-                confidence=c.confidence,
-                expected_next_date=c.expected_next_date,
-                typical_amount_minor=c.amount_minor,
-                annualised_cost_minor=c.annualised_cost_minor,
-                is_variable=c.is_variable,
-                occurrence_count=c.occurrence_count,
-                reason=c.reason,
-                config_version=c.config_version,
-            )
-            for c in stored_cands
-            if c.status != "rejected"
-        ]
-
         suppressed, rec_reason = should_suppress_amount_anomaly(
             merchant_norm=target_atxn.merchant_norm,
             amount_minor=target_atxn.amount_minor,
             occurred_date=target_atxn.occurred_at.date(),
-            recurring_candidates=active_rec_cands,
-            confirmed_merchants=confirmed_merchants,
+            recurring_candidates=ctx.active_rec_cands,
+            confirmed_merchants=ctx.confirmed_merchants,
             thresholds=self._rec_cfg,
         )
 
@@ -287,7 +337,7 @@ class InsightService:
 
         # Enforce per-user daily alert cap on the transaction's calendar day in the user's
         # timezone (not wall-clock time), so backdated imports are capped per event day.
-        tz = await self._user_timezone(user_id)
+        tz = ctx.tz
         start_utc, end_utc = event_day_window_utc(target_atxn.occurred_at, tz)
         day_count = await self._insights.count_for_user_txn_window(user_id, start_utc, end_utc)
         if day_count >= self._anom_cfg.daily_alert_cap_per_user:

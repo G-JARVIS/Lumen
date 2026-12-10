@@ -1,5 +1,5 @@
 from collections.abc import Callable
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -40,6 +40,7 @@ from lumen_api.services.forecast_service import (
     RedisWithFallbackForecastCache,
 )
 from lumen_api.services.goal_service import GoalService
+from lumen_api.services.import_processing_service import ImportBatchProcessor
 from lumen_api.services.ingestion_service import IngestionService
 from lumen_api.services.insight_service import InsightService
 from lumen_api.services.ml_service import (
@@ -293,25 +294,52 @@ def build_notification_service(session: AsyncSession) -> NotificationService:
     return NotificationService(notification_repo=SqlAlchemyNotificationRepository(session))
 
 
+def build_import_batch_processor(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    categorizer_bundle: LoadedCategorizerBundle | None = None,
+) -> ImportBatchProcessor:
+    """Chunked categorisation + once-per-batch analysis for an import batch."""
+    cfg = settings or get_settings()
+    return ImportBatchProcessor(
+        import_batch_repo=SqlAlchemyImportBatchRepository(session),
+        transaction_repo=SqlAlchemyTransactionRepository(session),
+        # No dispatcher and no event bus: the processor drives categorisation itself.
+        ml_service=build_ml_service(
+            session, cfg, categorizer_bundle=categorizer_bundle, async_dispatcher=None
+        ),
+        insight_service=build_insight_service(session, cfg),
+        budget_service=build_budget_service(session),
+        forecast_service=build_forecast_service(session, cfg),
+        chunk_size=cfg.import_chunk_size,
+        lease_seconds=cfg.import_lease_seconds,
+    )
+
+
+def _celery_dispatch_import_batch(user_id: UUID, batch_id: UUID) -> None:
+    from lumen_api.workers.import_tasks import process_import_batch_task
+
+    process_import_batch_task.delay(str(user_id), str(batch_id))
+
+
 def build_ingestion_service(
     session: AsyncSession, settings: Settings | None = None
 ) -> IngestionService:
-    """Construct IngestionService wired with the in-process domain event bus."""
-    event_bus = InProcessEventBus()
-    budget_service = build_budget_service(session)
-    ml_service = build_ml_service(session, settings, event_bus=event_bus)
-    forecast_service = build_forecast_service(session, settings)
-    insight_service = build_insight_service(session, settings)
-    event_bus.subscribe(TransactionCreated, budget_service.handle_transaction_event)
-    event_bus.subscribe(TransactionCreated, ml_service.handle_transaction_created)
-    event_bus.subscribe(TransactionCreated, forecast_service.handle_transaction_event)
-    # Insight analysis needs the category: run it only after categorisation completes
-    event_bus.subscribe(TransactionCategorized, insight_service.handle_transaction_categorized)
+    """Construct IngestionService: bulk insert, then batch processing (Celery, else inline)."""
+    cfg = settings or get_settings()
+
+    async def _inline(user_id: UUID, batch_id: UUID) -> object:
+        processor = build_import_batch_processor(session, cfg)
+        return await processor.process(
+            user_id=user_id, batch_id=batch_id, owner=f"inline-{uuid4().hex[:12]}"
+        )
 
     return IngestionService(
         transaction_repo=SqlAlchemyTransactionRepository(session),
         wallet_repo=SqlAlchemyWalletRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
         import_batch_repo=SqlAlchemyImportBatchRepository(session),
-        event_bus=event_bus,
+        batch_dispatcher=_celery_dispatch_import_batch if cfg.ml_celery_enabled else None,
+        inline_runner=_inline,
     )

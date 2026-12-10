@@ -412,6 +412,32 @@ class ImportBatch:
     error_message: str | None
     created_at: datetime
     completed_at: datetime | None
+    #: Rows categorised so far (transfers count as processed: they are never categorised).
+    processed_rows: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class PredictionWrite:
+    """One categoriser result to persist for a transaction, plus how to classify it.
+
+    ``apply_classification`` is False when the transaction already had a category (user-set or
+    from a CSV column): the prediction is still logged but the transaction is left alone.
+    """
+
+    txn_id: UUID
+    model_name: str
+    model_version: str
+    predicted_label: str
+    confidence: float
+    band: str
+    margin: float | None
+    is_ambiguous: bool
+    unseen_score: float | None
+    explanation: dict[str, object]
+    apply_classification: bool
+    category_id: UUID | None
+    needs_review: bool
+    merchant_norm: str | None
 
 
 @dataclass(slots=True)

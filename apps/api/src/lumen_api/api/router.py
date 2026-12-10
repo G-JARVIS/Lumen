@@ -7,6 +7,7 @@ from lumen_api.api.routes.categories import router as categories_router
 from lumen_api.api.routes.demo import router as demo_router
 from lumen_api.api.routes.goals import router as goals_router
 from lumen_api.api.routes.health import router as health_router
+from lumen_api.api.routes.imports import router as imports_router
 from lumen_api.api.routes.ingestion import router as ingestion_router
 from lumen_api.api.routes.insights import router as insights_router
 from lumen_api.api.routes.ml import router as ml_router
@@ -25,6 +26,7 @@ api_router.include_router(goals_router)
 api_router.include_router(analytics_router)
 api_router.include_router(notifications_router)
 api_router.include_router(ingestion_router)
+api_router.include_router(imports_router)
 api_router.include_router(ml_router)
 api_router.include_router(insights_router)
 api_router.include_router(demo_router)

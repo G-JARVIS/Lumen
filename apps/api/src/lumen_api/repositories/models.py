@@ -139,6 +139,7 @@ class ImportBatchModel(Base):
         ),
         CheckConstraint("total_rows >= 0", name="ck_import_batches_total_rows"),
         CheckConstraint("imported_rows >= 0", name="ck_import_batches_imported_rows"),
+        CheckConstraint("processed_rows >= 0", name="ck_import_batches_processed_rows"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
@@ -150,6 +151,14 @@ class ImportBatchModel(Base):
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     total_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     imported_rows: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    processed_rows: Mapped[int] = mapped_column(
+        Integer, default=0, server_default="0", nullable=False
+    )
+    #: Processing lease: only the holder writes; a crashed worker's lease simply expires.
+    lease_owner: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False
@@ -176,6 +185,7 @@ class TransactionModel(Base):
         UniqueConstraint("user_id", "row_hash", name="uq_transactions_user_row_hash"),
         Index("ix_transactions_user_occurred_at", "user_id", "occurred_at"),
         Index("ix_transactions_user_category_id", "user_id", "category_id"),
+        Index("ix_transactions_user_import_batch", "user_id", "import_batch_id"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)

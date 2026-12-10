@@ -506,7 +506,23 @@ class ImportBatchResponse(BaseModel):
     status: ImportBatchStatus
     total_rows: int
     imported_rows: int
+    processed_rows: int = 0
     error_message: str | None
+    created_at: datetime
+    completed_at: datetime | None
+
+
+class ImportBatchStatusResponse(BaseModel):
+    """Progress of an import: rows are stored at once; categorisation and analysis follow."""
+
+    id: UUID
+    source: TransactionSource
+    filename: str | None
+    status: ImportBatchStatus
+    total_rows: int = Field(description="Rows in the uploaded source, duplicates included.")
+    imported_rows: int = Field(description="New rows stored (duplicates skipped).")
+    processed_rows: int = Field(description="Imported rows categorised so far.")
+    errors: list[str] = Field(default_factory=list)
     created_at: datetime
     completed_at: datetime | None
 

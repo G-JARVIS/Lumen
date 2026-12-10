@@ -220,8 +220,8 @@ async def preview_csv(
 @router.post(
     "/csv/confirm",
     response_model=IngestionResultResponse,
-    status_code=status.HTTP_201_CREATED,
-    summary="Confirm column mapping and import CSV transactions idempotently",
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Import CSV rows idempotently; categorisation runs in the background",
     responses={
         401: {"model": ErrorResponse},
         404: {"model": ErrorResponse},
