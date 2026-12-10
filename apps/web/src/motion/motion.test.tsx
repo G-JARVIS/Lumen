@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { setMedia } from '../test/media';
 import { AnimatedMoney, ChartReveal, motionPrefsFor, StaggerItem } from './index';
+import { RouteTransition } from './RouteTransition';
 
 // NumberFlow is a custom element driven by the Web Animations API, which jsdom lacks. The test
 // checks what Lumen passes to it (integers only) and what assistive tech gets.
@@ -124,5 +125,23 @@ describe('<AnimatedMoney>', () => {
     numberFlowProps.length = 0;
     render(<AnimatedMoney minor={100} />);
     expect(numberFlowProps.at(-1)).toMatchObject({ transformTiming: { duration: 0 } });
+  });
+});
+
+describe('<RouteTransition>', () => {
+  it('does not fade the first route, then fades every navigation (including back)', () => {
+    const view = (key: string) => (
+      <RouteTransition routeKey={key}>
+        <p>{key}</p>
+      </RouteTransition>
+    );
+    const { rerender } = render(view('/'));
+    expect(screen.getByText('/').parentElement).not.toHaveClass('animate-fade-in');
+    rerender(view('/'));
+    expect(screen.getByText('/').parentElement).not.toHaveClass('animate-fade-in');
+    rerender(view('/wallets'));
+    expect(screen.getByText('/wallets').parentElement).toHaveClass('animate-fade-in');
+    rerender(view('/'));
+    expect(screen.getByText('/').parentElement).toHaveClass('animate-fade-in');
   });
 });

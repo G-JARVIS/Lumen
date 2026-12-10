@@ -59,6 +59,9 @@ function Donut({ slices, onSelect }: { slices: Slice[]; onSelect?: (s: Slice) =>
             stroke="var(--surface)"
             strokeWidth={2}
             isAnimationActive={false}
+            // The chart is aria-hidden (the table below is the accessible view); Recharts would
+            // otherwise make the sectors focusable (rootTabIndex defaults to 0).
+            rootTabIndex={-1}
             onMouseEnter={(_, i) => setActive(i)}
             onMouseLeave={() => setActive(null)}
             shape={(props) => {

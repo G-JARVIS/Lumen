@@ -46,7 +46,6 @@ export function SubscriptionCard({
       className={cn(
         'flex flex-col gap-4 rounded-md border bg-surface p-5',
         detected ? 'border-dashed border-border-strong' : 'border-hairline',
-        c.status === 'rejected' && 'opacity-70',
         className,
       )}
     >

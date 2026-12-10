@@ -172,27 +172,15 @@ function River({ data, onSelectNode }: { data: Flows; onSelectNode?: (node: Flow
               const cy = ((n.y0 ?? 0) + (n.y1 ?? 0)) / 2;
               const name = `${n.label}, ${n.kind === 'wallet' ? 'wallet' : n.kind}, ${rupees(n.total_minor)}`;
               return (
+                // The button is the node's bar, not the group: the group's visible label is
+                // abbreviated ("₹1.1L"), so a name on the group would not contain its text
+                // (WCAG 2.5.3). The label stays clickable through the group's pointer handlers.
                 <g
                   key={n.id}
-                  role={onSelectNode ? 'button' : undefined}
-                  tabIndex={onSelectNode ? 0 : undefined}
-                  aria-label={onSelectNode ? `${name}. Show transactions.` : undefined}
-                  className={cn(
-                    'outline-none',
-                    onSelectNode &&
-                      'cursor-pointer [&:focus-visible>rect]:stroke-focus-ring [&:focus-visible>rect]:stroke-2',
-                  )}
+                  className={cn(onSelectNode && 'cursor-pointer')}
                   onPointerEnter={() => setFocus({ node: n.id })}
                   onPointerLeave={() => setFocus(null)}
-                  onFocus={() => setFocus({ node: n.id })}
-                  onBlur={() => setFocus(null)}
                   onClick={() => onSelectNode?.(n)}
-                  onKeyDown={(e) => {
-                    if (onSelectNode && (e.key === 'Enter' || e.key === ' ')) {
-                      e.preventDefault();
-                      onSelectNode(n);
-                    }
-                  }}
                 >
                   <rect
                     x={n.x0}
@@ -200,7 +188,22 @@ function River({ data, onSelectNode }: { data: Flows; onSelectNode?: (node: Flow
                     width={(n.x1 ?? 0) - (n.x0 ?? 0)}
                     height={Math.max((n.y1 ?? 0) - (n.y0 ?? 0), 2)}
                     rx={3}
-                    className={KIND_FILL[n.kind]}
+                    role={onSelectNode ? 'button' : undefined}
+                    tabIndex={onSelectNode ? 0 : undefined}
+                    aria-label={onSelectNode ? `${name}. Show transactions.` : undefined}
+                    className={cn(
+                      KIND_FILL[n.kind],
+                      'outline-none',
+                      onSelectNode && 'focus-visible:stroke-focus-ring focus-visible:stroke-2',
+                    )}
+                    onFocus={() => setFocus({ node: n.id })}
+                    onBlur={() => setFocus(null)}
+                    onKeyDown={(e) => {
+                      if (onSelectNode && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault();
+                        onSelectNode(n);
+                      }
+                    }}
                   />
                   <text
                     x={lx}

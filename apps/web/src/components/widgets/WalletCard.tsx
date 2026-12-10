@@ -45,7 +45,6 @@ export function WalletCard({ wallet: w, onOpen, footer, className }: WalletCardP
       className={cn(
         'flex min-w-0 flex-col gap-4 rounded-md border border-hairline bg-surface p-5 text-left',
         onOpen && 'lift cursor-pointer hover:border-border-strong',
-        w.is_archived && 'opacity-70',
         className,
       )}
     >

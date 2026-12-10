@@ -1,7 +1,6 @@
 import { isRouteErrorResponse, useRouteError, type RouteObject } from 'react-router';
 
 import { ErrorState } from '../components/layout/states';
-import { AppShell } from '../shell/AppShell';
 import { BootSplash } from './BootSplash';
 import { GuestOnly, OnboardingGate, RequireAuth } from './guards';
 
@@ -48,7 +47,9 @@ export const routes: RouteObject[] = [
             element: <OnboardingGate />,
             children: [
               {
-                element: <AppShell />,
+                // The shell (sidebar, menus, popovers, palette) is its own chunk: /login and
+                // /register never load it.
+                lazy: page(() => import('../shell/AppShell'), 'AppShell'),
                 errorElement: <RouteError />,
                 children: [
                   { index: true, lazy: page(() => import('../pages/DashboardPage'), 'default') },

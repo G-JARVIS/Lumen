@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router';
 import { ReviewPanel } from '../components/ai/ReviewPanel';
 import { useInsightActions } from '../components/ai/useInsightActions';
 import { useRowFeedback } from '../components/ai/useRowFeedback';
+import { LazyMount } from '../components/layout/LazyMount';
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
 import { Button } from '../components/ui/button';
@@ -284,6 +285,9 @@ function InsightsStrip() {
   );
 }
 
+// Off-screen panels skip style, layout and paint until scrolled near (still in the a11y tree).
+const BELOW_FOLD = '[content-visibility:auto] [contain-intrinsic-size:auto_520px]';
+
 export default function DashboardPage() {
   const { user } = useSession();
   const today = useMemo(() => new Date(), []);
@@ -307,17 +311,27 @@ export default function DashboardPage() {
         <BentoCell lg={4}>
           <Budgets />
         </BentoCell>
-        <BentoCell lg={7}>
-          <RecentTransactions />
+        {/* Below the fold at 1440×900 and on phones: mounted on approach or when idle, so they
+            are not part of the first render (Stage 4F, Lighthouse TBT). */}
+        <BentoCell lg={7} className={BELOW_FOLD}>
+          <LazyMount label="recent activity">
+            <RecentTransactions />
+          </LazyMount>
         </BentoCell>
-        <BentoCell lg={5}>
-          <ReviewPanel />
+        <BentoCell lg={5} className={BELOW_FOLD}>
+          <LazyMount label="review suggestions">
+            <ReviewPanel />
+          </LazyMount>
         </BentoCell>
-        <BentoCell lg={8}>
-          <InsightsStrip />
+        <BentoCell lg={8} className={BELOW_FOLD}>
+          <LazyMount label="insights">
+            <InsightsStrip />
+          </LazyMount>
         </BentoCell>
-        <BentoCell lg={4}>
-          <WalletsPanel />
+        <BentoCell lg={4} className={BELOW_FOLD}>
+          <LazyMount label="wallets">
+            <WalletsPanel />
+          </LazyMount>
         </BentoCell>
       </BentoGrid>
     </>

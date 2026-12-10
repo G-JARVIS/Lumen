@@ -48,7 +48,9 @@ export function FilterChips<T extends string>({
             {on ? <Check aria-hidden /> : null}
             {o.label}
             {o.count !== undefined ? (
-              <span className="num text-caption text-ink-muted">{o.count}</span>
+              <span className={cn('num text-caption', on ? 'text-accent-text' : 'text-ink-muted')}>
+                {o.count}
+              </span>
             ) : null}
           </button>
         );

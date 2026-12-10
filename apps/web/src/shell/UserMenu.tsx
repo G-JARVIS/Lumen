@@ -30,8 +30,9 @@ export function UserMenu() {
 
   return (
     <MenuRoot>
+      {/* The accessible name starts with the visible initials (WCAG 2.5.3, label in name). */}
       <MenuTrigger
-        aria-label={`Account menu for ${user?.full_name || user?.email || 'you'}`}
+        aria-label={`${initials(user?.full_name, user?.email)}: account menu for ${user?.full_name || user?.email || 'you'}`}
         className="grid size-9 place-items-center rounded-full border border-hairline bg-surface-2 text-caption font-semibold text-ink"
       >
         {initials(user?.full_name, user?.email)}
