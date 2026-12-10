@@ -50,3 +50,14 @@ ml/artifacts/_scratch/
 # Credentials
 kaggle.json
 **/kaggle.json
+
+# Model binaries and experiment stores (rebuilt locally; see README "ML artifacts")
+*.pkl
+*.joblib
+*.npy
+mlruns/
+ml/mlflow.db
+
+# Local editor / assistant configuration
+CLAUDE.md
+.claude/
