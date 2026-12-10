@@ -83,7 +83,7 @@ a client guess.
 | Widget | Endpoint | Hook | Notes |
 |---|---|---|---|
 | InsightCard grid ("Open" / "All", `?view=all`) | `GET /insights?status=open&limit=100` or `GET /insights?limit=100` | `useInsights` | `payload` validated with Zod; a malformed payload shows the card without ML detail |
-| Correct / Not useful / Dismiss | `POST /insights/{id}/feedback` `{feedback}` | `useInsightFeedback` via `useInsightActions` | Optimistic status change with rollback, one request per insight in flight, result toast. `payload.low_confidence` → muted dashed card without the aurora edge. |
+| Correct / Not useful / Dismiss | `POST /insights/{id}/feedback` `{feedback}` | `useInsightFeedback` via `useInsightActions` | Optimistic status change with rollback, one request per insight in flight, result toast. The server is idempotent too: repeating the latest answer returns `created: false`, writes nothing and does not lower the anomaly weight again. `payload.low_confidence` → muted dashed card without the aurora edge. |
 
 ## Recurring (`/recurring`) — `pages/RecurringPage.tsx`
 
@@ -122,7 +122,12 @@ a client guess.
 | `UserResponse` has no `timezone` | Instant ranges use the browser's timezone; day-bucketed endpoints use the server's. They agree when both are the same zone. |
 | No net-worth history endpoint | The net-worth StatCard has no sparkline. |
 | No `needs_review` filter on `GET /transactions` | The review backlog is reached through `/ml/review-queue` (Review Stack), not as a list filter. |
-| `POST /insights/{id}/feedback` is not idempotent: a repeat writes another feedback row, and "not useful"/"dismiss" lower the anomaly weight again | The client sends one request per insight at a time and hides the buttons once answered. A server-side guard like the one on `/ml/feedback` is a follow-up. |
-| **Bug:** creating, updating or deleting a budget does not invalidate the cached `/ml/budget-risk` result. The forecast cache (`ml:budget_risk:{user}:{month}`, TTL 1 h) is cleared only on transaction events. | A new budget shows no likely range for up to an hour (`items: []`, `cached: true`). The client refetches correctly, but the server returns the stale cache. Fix: the budget service should call `ForecastService.invalidate_user_cache` (not changed in Phase 9 without approval). |
 | No undo for insight feedback or recurring decisions | No Undo in those toasts; only category feedback has one. |
 | `monthly-trend` buckets by UTC month | Month edges can differ from the daily view for late-night transactions (deferred since Stage 0). |
+
+## API fixes made during Phase 9 (were gaps, now covered by tests)
+
+| Fix | Test |
+|---|---|
+| `POST /insights/{id}/feedback` is idempotent. The insight row is locked (`FOR UPDATE`). Status, feedback row and weight change are written in one commit, and a repeat of the latest answer returns `created: false`. | `test_insight_feedback_is_idempotent_and_scoped_to_owner` |
+| Budget create, update and delete publish `BudgetChanged`. The forecast service clears that user's cached `/ml/budget-risk`, so a new or edited limit shows immediately instead of after the 1 h cache TTL. | `test_budget_writes_invalidate_budget_risk_cache_per_user` (fails without the fix) |

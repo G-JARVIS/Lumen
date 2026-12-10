@@ -15,7 +15,7 @@ from lumen_api.services.category_service import CategoryService
 from lumen_api.services.factories import (
     build_analytics_service,
     build_auth_service,
-    build_budget_service,
+    build_budget_command_service,
     build_category_service,
     build_forecast_service,
     build_goal_service,
@@ -115,7 +115,7 @@ def get_transaction_service(
 def get_budget_service(
     session: Annotated[Any, Depends(get_db_session)],
 ) -> BudgetService:
-    return build_budget_service(session)
+    return build_budget_command_service(session)
 
 
 def get_goal_service(

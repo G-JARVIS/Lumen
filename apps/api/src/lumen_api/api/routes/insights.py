@@ -55,16 +55,17 @@ async def submit_insight_feedback(
     current_user: Annotated[User, Depends(get_current_user)],
     insight_service: Annotated[InsightService, Depends(get_insight_service)],
 ) -> InsightFeedbackResponse:
-    updated, fb, weight = await insight_service.submit_feedback(
+    record = await insight_service.submit_feedback(
         user_id=current_user.id,
         insight_id=insight_id,
         feedback=payload.feedback,
     )
     return InsightFeedbackResponse(
-        insight=InsightResponse.model_validate(updated),
-        feedback_id=fb.id,
-        feedback=fb.feedback,
-        updated_weight_multiplier=weight,
+        insight=InsightResponse.model_validate(record.insight),
+        feedback_id=record.feedback.id,
+        feedback=record.feedback.feedback,
+        updated_weight_multiplier=record.weight_multiplier,
+        created=record.created,
     )
 
 

@@ -8,7 +8,7 @@ from uuid import UUID
 
 from lumen_api.domain.entities import (
     Insight,
-    InsightFeedback,
+    InsightFeedbackRecord,
     RecurringCandidateEntity,
     TransactionFilter,
     TransactionType,
@@ -351,7 +351,7 @@ class InsightService:
         user_id: UUID,
         insight_id: UUID,
         feedback: str,
-    ) -> tuple[Insight, InsightFeedback, float]:
+    ) -> InsightFeedbackRecord:
         if feedback not in ("correct", "not_useful", "dismiss"):
             raise ValidationError(
                 code="INVALID_INSIGHT_FEEDBACK",
@@ -365,21 +365,20 @@ class InsightService:
             )
 
         new_status = "dismissed" if feedback == "dismiss" else feedback
-        updated = await self._insights.update_status_for_user(user_id, insight_id, new_status)
-        assert updated is not None
-
         anomaly_type = str(insight.payload.get("anomaly_type", insight.type))
-        fb = await self._insights.create_feedback(
+        # Idempotent: repeating the latest answer (a double press, a retry) writes nothing and
+        # does not lower the anomaly weight a second time.
+        record = await self._insights.record_feedback(
             user_id=user_id,
             insight_id=insight_id,
             feedback=feedback,
+            status=new_status,
             anomaly_type=anomaly_type,
+            downweight_factor=0.80 if feedback in ("dismiss", "not_useful") else None,
         )
-        if feedback in ("dismiss", "not_useful"):
-            new_weight = await self._insights.downweight_anomaly_type(user_id, anomaly_type)
-        else:
-            new_weight = await self._insights.get_anomaly_weight(user_id, anomaly_type)
-        return updated, fb, new_weight
+        if record is None:
+            raise NotFoundError(code="INSIGHT_NOT_FOUND", message="Insight not found.")
+        return record
 
     async def list_recurring_detected(
         self, *, user_id: UUID, status: str | None = None

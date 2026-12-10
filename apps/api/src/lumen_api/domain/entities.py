@@ -557,6 +557,20 @@ class InsightFeedback:
     created_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class InsightFeedbackRecord:
+    """Outcome of recording insight feedback.
+
+    created=False means the request repeated the insight's latest answer: nothing new was written
+    and the anomaly weight was not lowered again.
+    """
+
+    insight: Insight
+    feedback: InsightFeedback
+    weight_multiplier: float
+    created: bool
+
+
 @dataclass(slots=True)
 class RecurringCandidateEntity:
     id: UUID

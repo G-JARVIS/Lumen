@@ -13,6 +13,7 @@ from uuid import UUID
 from redis.asyncio import Redis
 
 from lumen_api.domain.events import (
+    BudgetChanged,
     TransactionCreated,
     TransactionDeleted,
     TransactionUpdated,
@@ -230,6 +231,10 @@ class ForecastService:
     async def invalidate_user_cache(self, user_id: UUID) -> None:
         await self._cache.invalidate_prefix(f"ml:forecast:{user_id}:")
         await self._cache.invalidate_prefix(f"ml:budget_risk:{user_id}:")
+
+    async def handle_budget_changed(self, event: BudgetChanged) -> None:
+        """Budgets feed budget risk only; the spending forecast itself does not depend on them."""
+        await self._cache.invalidate_prefix(f"ml:budget_risk:{event.user_id}:")
 
     async def handle_transaction_event(
         self, event: TransactionCreated | TransactionUpdated | TransactionDeleted

@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.domain.events import (
+    BudgetChanged,
     TransactionCategorized,
     TransactionCreated,
     TransactionDeleted,
@@ -206,6 +207,23 @@ def build_budget_service(session: AsyncSession) -> BudgetService:
         category_repo=SqlAlchemyCategoryRepository(session),
         analytics_repo=SqlAlchemyAnalyticsRepository(session),
         notification_repo=SqlAlchemyNotificationRepository(session),
+    )
+
+
+def build_budget_command_service(
+    session: AsyncSession, settings: Settings | None = None
+) -> BudgetService:
+    """BudgetService for the budgets API: writes publish BudgetChanged so the cached
+    budget-risk forecast for that user is invalidated."""
+    event_bus = InProcessEventBus()
+    forecast_service = build_forecast_service(session, settings)
+    event_bus.subscribe(BudgetChanged, forecast_service.handle_budget_changed)
+    return BudgetService(
+        budget_repo=SqlAlchemyBudgetRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        analytics_repo=SqlAlchemyAnalyticsRepository(session),
+        notification_repo=SqlAlchemyNotificationRepository(session),
+        event_bus=event_bus,
     )
 
 

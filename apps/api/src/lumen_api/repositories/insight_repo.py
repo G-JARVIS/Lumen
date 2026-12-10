@@ -6,7 +6,12 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from lumen_api.domain.entities import Insight, InsightFeedback, RecurringCandidateEntity
+from lumen_api.domain.entities import (
+    Insight,
+    InsightFeedback,
+    InsightFeedbackRecord,
+    RecurringCandidateEntity,
+)
 from lumen_api.repositories.models import (
     InsightFeedbackModel,
     InsightModel,
@@ -182,9 +187,78 @@ class SqlAlchemyInsightRepository:
         row = (await self._session.execute(stmt)).scalar_one_or_none()
         return float(row.weight_multiplier) if row is not None else 1.0
 
+    async def record_feedback(
+        self,
+        *,
+        user_id: UUID,
+        insight_id: UUID,
+        feedback: str,
+        status: str,
+        anomaly_type: str,
+        downweight_factor: float | None,
+    ) -> InsightFeedbackRecord | None:
+        # Lock the insight so two concurrent answers serialise: the second sees the first.
+        row = (
+            await self._session.execute(
+                select(InsightModel)
+                .where(InsightModel.id == insight_id, InsightModel.user_id == user_id)
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
+        if row is None:
+            return None
+        latest = (
+            await self._session.execute(
+                select(InsightFeedbackModel)
+                .where(
+                    InsightFeedbackModel.user_id == user_id,
+                    InsightFeedbackModel.insight_id == insight_id,
+                )
+                .order_by(InsightFeedbackModel.created_at.desc(), InsightFeedbackModel.id.desc())
+                .limit(1)
+            )
+        ).scalar_one_or_none()
+        if latest is not None and latest.feedback == feedback and row.status == status:
+            weight = await self.get_anomaly_weight(user_id, anomaly_type)
+            await self._session.commit()  # release the lock
+            return InsightFeedbackRecord(
+                insight=_to_insight(row),
+                feedback=_to_feedback(latest),
+                weight_multiplier=weight,
+                created=False,
+            )
+
+        row.status = status
+        model = InsightFeedbackModel(
+            user_id=user_id,
+            insight_id=insight_id,
+            feedback=feedback,
+            anomaly_type=anomaly_type,
+        )
+        self._session.add(model)
+        if downweight_factor is not None:
+            weight = await self._apply_downweight(user_id, anomaly_type, downweight_factor)
+        else:
+            weight = await self.get_anomaly_weight(user_id, anomaly_type)
+        await self._session.commit()
+        await self._session.refresh(row)
+        await self._session.refresh(model)
+        return InsightFeedbackRecord(
+            insight=_to_insight(row),
+            feedback=_to_feedback(model),
+            weight_multiplier=weight,
+            created=True,
+        )
+
     async def downweight_anomaly_type(
         self, user_id: UUID, anomaly_type: str, factor: float = 0.80
     ) -> float:
+        weight = await self._apply_downweight(user_id, anomaly_type, factor)
+        await self._session.commit()
+        return weight
+
+    async def _apply_downweight(self, user_id: UUID, anomaly_type: str, factor: float) -> float:
+        """Lower the user's weight for an anomaly type in the current transaction (no commit)."""
         stmt = select(UserAnomalyPreferenceModel).where(
             UserAnomalyPreferenceModel.user_id == user_id,
             UserAnomalyPreferenceModel.anomaly_type == anomaly_type,
@@ -206,7 +280,7 @@ class SqlAlchemyInsightRepository:
             row.dismiss_count += 1
             row.weight_multiplier = Decimal(f"{new_weight:.3f}")
             row.updated_at = now
-        await self._session.commit()
+        await self._session.flush()
         return float(row.weight_multiplier)
 
 

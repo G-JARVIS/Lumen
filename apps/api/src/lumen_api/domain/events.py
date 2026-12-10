@@ -60,6 +60,18 @@ class TransactionCategorized:
     type: TransactionType
 
 
+@dataclass(frozen=True, slots=True)
+class BudgetChanged:
+    """Published after a budget is created, updated or deleted.
+
+    Derived views that depend on budgets (e.g. the cached budget-risk forecast) subscribe to
+    this so a new or edited limit is reflected immediately rather than after a cache TTL.
+    """
+
+    user_id: UUID
+    budget_id: UUID
+
+
 E = TypeVar("E")
 
 

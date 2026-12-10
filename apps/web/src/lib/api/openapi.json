@@ -1653,6 +1653,11 @@
       },
       "InsightFeedbackResponse": {
         "properties": {
+          "created": {
+            "description": "False when this repeated the insight's latest answer and nothing was written.",
+            "title": "Created",
+            "type": "boolean"
+          },
           "feedback": {
             "title": "Feedback",
             "type": "string"
@@ -1674,7 +1679,8 @@
           "insight",
           "feedback_id",
           "feedback",
-          "updated_weight_multiplier"
+          "updated_weight_multiplier",
+          "created"
         ],
         "title": "InsightFeedbackResponse",
         "type": "object"

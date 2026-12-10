@@ -1364,6 +1364,11 @@ export interface components {
         };
         /** InsightFeedbackResponse */
         InsightFeedbackResponse: {
+            /**
+             * Created
+             * @description False when this repeated the insight's latest answer and nothing was written.
+             */
+            created: boolean;
             /** Feedback */
             feedback: string;
             /**

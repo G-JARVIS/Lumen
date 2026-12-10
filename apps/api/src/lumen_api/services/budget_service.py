@@ -4,6 +4,8 @@ from uuid import UUID
 from lumen_api.domain.entities import Budget, BudgetPeriod, BudgetStatus
 from lumen_api.domain.errors import ConflictError, NotFoundError, ValidationError
 from lumen_api.domain.events import (
+    BudgetChanged,
+    EventBus,
     TransactionCreated,
     TransactionDeleted,
     TransactionUpdated,
@@ -68,11 +70,17 @@ class BudgetService:
         category_repo: CategoryRepository,
         analytics_repo: AnalyticsRepository,
         notification_repo: NotificationRepository | None = None,
+        event_bus: EventBus | None = None,
     ) -> None:
         self._budgets = budget_repo
         self._categories = category_repo
         self._analytics = analytics_repo
         self._notifications = notification_repo
+        self._event_bus = event_bus
+
+    async def _publish_changed(self, user_id: UUID, budget_id: UUID) -> None:
+        if self._event_bus is not None:
+            await self._event_bus.publish(BudgetChanged(user_id=user_id, budget_id=budget_id))
 
     async def _compute_rollover(
         self,
@@ -164,6 +172,7 @@ class BudgetService:
         budget = await self._budgets.get_for_user(user_id, budget_id)
         if budget is None:
             raise NotFoundError(code="BUDGET_NOT_FOUND", message="Budget not found.")
+        await self._publish_changed(user_id, budget.id)
         cat = await self._categories.get_accessible(user_id, budget.category_id)
         return await self._to_status(
             user_id=user_id,
@@ -206,6 +215,7 @@ class BudgetService:
             end_date=None,
             rollover_enabled=rollover_enabled,
         )
+        await self._publish_changed(user_id, budget.id)
         return await self._to_status(user_id=user_id, budget=budget, category_name=cat.name)
 
     async def update_budget(
@@ -229,6 +239,7 @@ class BudgetService:
         )
         if budget is None:
             raise NotFoundError(code="BUDGET_NOT_FOUND", message="Budget not found.")
+        await self._publish_changed(user_id, budget.id)
         cat = await self._categories.get_accessible(user_id, budget.category_id)
         return await self._to_status(
             user_id=user_id,
@@ -240,6 +251,7 @@ class BudgetService:
         deleted = await self._budgets.delete_for_user(user_id, budget_id)
         if not deleted:
             raise NotFoundError(code="BUDGET_NOT_FOUND", message="Budget not found.")
+        await self._publish_changed(user_id, budget_id)
 
     async def evaluate_for_categories(
         self,

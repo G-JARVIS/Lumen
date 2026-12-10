@@ -17,6 +17,7 @@ from lumen_api.domain.entities import (
     IngestedTransactionInput,
     Insight,
     InsightFeedback,
+    InsightFeedbackRecord,
     MlFeedback,
     MlPrediction,
     MlReviewQueueItem,
@@ -574,6 +575,21 @@ class InsightRepository(Protocol):
     ) -> InsightFeedback: ...
 
     async def get_anomaly_weight(self, user_id: UUID, anomaly_type: str) -> float: ...
+
+    async def record_feedback(
+        self,
+        *,
+        user_id: UUID,
+        insight_id: UUID,
+        feedback: str,
+        status: str,
+        anomaly_type: str,
+        downweight_factor: float | None,
+    ) -> InsightFeedbackRecord | None:
+        """Atomically set the insight's status, store the answer and (optionally) lower the
+        anomaly weight, under a row lock on the insight. A repeat of the latest answer is a no-op
+        returning created=False. None when the insight does not belong to the user."""
+        ...
 
     async def downweight_anomaly_type(
         self, user_id: UUID, anomaly_type: str, factor: float = 0.80

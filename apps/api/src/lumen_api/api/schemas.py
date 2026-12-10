@@ -703,6 +703,9 @@ class InsightFeedbackResponse(BaseModel):
     feedback_id: UUID
     feedback: str
     updated_weight_multiplier: float
+    created: bool = Field(
+        description="False when this repeated the insight's latest answer and nothing was written."
+    )
 
 
 class RecurringCandidateResponse(BaseModel):
