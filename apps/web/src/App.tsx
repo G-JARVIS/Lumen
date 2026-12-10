@@ -1,3 +1,7 @@
+/*
+ * Copyright (c) 2026 Gandharva. All Rights Reserved.
+ * Proprietary and confidential. See LICENSE in the repository root.
+ */
 import { createBrowserRouter, RouterProvider } from 'react-router';
 
 import { AppProviders } from './app/providers';
