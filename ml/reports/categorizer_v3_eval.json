@@ -1,0 +1,224 @@
+{
+  "measured_at": "2026-12-10T13:26:39+00:00",
+  "git_commit": "0175f1a",
+  "model": "ml/artifacts/categorizer/model_a_v3.joblib",
+  "model_sha256": "76bd70660dbbe1a0ca5b39fa3915cf1b9a618f27c39ac5486e9af2a142b38f0e",
+  "final_test_sha256": "e69b521ccba97aa6e7429847a2ccbe8974c3bce7d4e5a5d49983ae92b0fed351",
+  "env": {
+    "cpu": "Intel64 Family 6 Model 154 Stepping 3, GenuineIntel",
+    "logical_cpus": 16,
+    "python": "3.11.16",
+    "sklearn": "1.9.1"
+  },
+  "size": {
+    "bytes": 12341712,
+    "mib": 11.769973754882812,
+    "mb": 12.341712
+  },
+  "latency_batch1": {
+    "calls": 1000,
+    "warmup_calls": 50,
+    "mean_ms": 7.911058900048374,
+    "median_ms": 7.037650000711437,
+    "p95_ms": 18.289800002094125,
+    "rule_hit_share": 0.157
+  },
+  "metrics": {
+    "final_test (full)": {
+      "n": 15710,
+      "clusters": 10938,
+      "accuracy": 0.9873965626989178,
+      "accuracy_ci": [
+        0.9845423979112858,
+        0.989982616928158
+      ],
+      "macro_f1": 0.9899680601143862,
+      "macro_f1_ci": [
+        0.9863975810606038,
+        0.9925841634978144
+      ]
+    },
+    "final_test india_like": {
+      "n": 9227,
+      "clusters": 4465,
+      "accuracy": 0.9945811206242549,
+      "accuracy_ci": [
+        0.9905510271013586,
+        0.9972063027211516
+      ],
+      "macro_f1": 0.9946765464578069,
+      "macro_f1_ci": [
+        0.9904638436828699,
+        0.9974354650036977
+      ]
+    },
+    "final_test india_like (non-simulator)": {
+      "n": 1855,
+      "clusters": 1855,
+      "accuracy": 0.9962264150943396,
+      "accuracy_ci": [
+        0.9929919137466308,
+        0.9983827493261456
+      ],
+      "macro_f1": 0.9978633653409201,
+      "macro_f1_ci": [
+        0.9961457127194188,
+        0.9991207503386531
+      ]
+    },
+    "final_test simulator": {
+      "n": 7372,
+      "clusters": 2611,
+      "accuracy": 0.9941671188279978,
+      "accuracy_ci": [
+        0.9895820588635128,
+        0.9974047704122148
+      ],
+      "macro_f1": 0.9939080693994587,
+      "macro_f1_ci": [
+        0.989001344257918,
+        0.997275490440543
+      ]
+    },
+    "merchant_heldout (50 merchants)": {
+      "n": 10419,
+      "clusters": 50,
+      "accuracy": 0.5842211344658796,
+      "accuracy_ci": [
+        0.47675987444799695,
+        0.6841413584998821
+      ],
+      "macro_f1": 0.5990249397839413,
+      "macro_f1_ci": [
+        0.4353294299690957,
+        0.6555123860387434
+      ]
+    }
+  },
+  "review_policy": {
+    "thresholds": {
+      "version": "3.1",
+      "tuned_on": "val_rebalanced_only",
+      "auto_confidence_min": 0.92,
+      "auto_margin_min": 0.7,
+      "unseen_score_max": 0.5,
+      "require_ab_agreement": false,
+      "block_ambiguous_auto": true,
+      "suggest_floor": 0.55,
+      "target_auto_precision": 0.98,
+      "block_direction_conflict_auto": true
+    },
+    "final_test (full)": {
+      "n": 15710,
+      "auto_apply": {
+        "count": 15177,
+        "share": 0.9660725652450668,
+        "precision": 0.9971008763260196
+      },
+      "review": {
+        "count": 436,
+        "share": 0.027753023551877785,
+        "precision": 0.7752293577981652
+      },
+      "suggest_only": {
+        "count": 97,
+        "share": 0.006174411203055378,
+        "precision": 0.422680412371134
+      },
+      "errors": 198,
+      "errors_outside_auto": 154
+    },
+    "final_test india_like": {
+      "n": 9227,
+      "auto_apply": {
+        "count": 9015,
+        "share": 0.9770239514468408,
+        "precision": 0.9963394342762063
+      },
+      "review": {
+        "count": 196,
+        "share": 0.021242007152920777,
+        "precision": 0.9540816326530612
+      },
+      "suggest_only": {
+        "count": 16,
+        "share": 0.0017340414002384307,
+        "precision": 0.5
+      },
+      "errors": 50,
+      "errors_outside_auto": 17
+    },
+    "final_test india_like (non-simulator)": {
+      "n": 1855,
+      "auto_apply": {
+        "count": 1791,
+        "share": 0.9654986522911051,
+        "precision": 1.0
+      },
+      "review": {
+        "count": 55,
+        "share": 0.029649595687331536,
+        "precision": 0.9454545454545454
+      },
+      "suggest_only": {
+        "count": 9,
+        "share": 0.004851752021563342,
+        "precision": 0.5555555555555556
+      },
+      "errors": 7,
+      "errors_outside_auto": 7
+    },
+    "merchant_heldout (50 merchants)": {
+      "n": 10419,
+      "auto_apply": {
+        "count": 5682,
+        "share": 0.5453498416354736,
+        "precision": 0.8502287926786343
+      },
+      "review": {
+        "count": 2486,
+        "share": 0.2386025530281217,
+        "precision": 0.43041029766693484
+      },
+      "suggest_only": {
+        "count": 2251,
+        "share": 0.21604760533640466,
+        "precision": 0.08262994224788983
+      },
+      "errors": 4332,
+      "errors_outside_auto": 3481
+    }
+  },
+  "paired_a_vs_b": {
+    "merchant_heldout (50 merchants)": {
+      "a_macro_f1": 0.5990249397839413,
+      "b_macro_f1": 0.5663071104370979,
+      "diff_a_minus_b": 0.03271782934684342,
+      "ci95": [
+        -0.05076512241570818,
+        0.11974421558769724
+      ],
+      "n_boot": 500
+    },
+    "final_test (full)": {
+      "a_macro_f1": 0.9899680601143862,
+      "b_macro_f1": 0.9581276859932444,
+      "diff_a_minus_b": 0.03184037412114182,
+      "ci95": [
+        0.0288560342956877,
+        0.0359065028773086
+      ],
+      "n_boot": 500
+    },
+    "final_test india_like": {
+      "a_macro_f1": 0.9946765464578069,
+      "b_macro_f1": 0.9678298912067957,
+      "diff_a_minus_b": 0.026846655251011153,
+      "ci95": [
+        0.023743128224958016,
+        0.03020675951864516
+      ],
+      "n_boot": 500
+    }
+  }
+}
