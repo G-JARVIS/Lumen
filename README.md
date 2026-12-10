@@ -1,78 +1,256 @@
 # Lumen
 
-AI-powered personal finance manager built with production-grade full-stack and ML engineering practices.
+**A personal finance manager that categorises your spending, forecasts the month ahead and flags what looks wrong, built on an exact integer ledger.**
+
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
+![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
+![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-red)
+
+---
+
+## Overview
+
+Lumen tracks money across wallets for Indian users (amounts in ₹, stored as paise). Transactions come in by hand, from bank-statement CSVs or from a built-in simulator. Each transaction is categorised by a calibrated ML model that knows when it isn't sure: low-confidence predictions go to a **Review Stack**, and your corrections feed back into the model.
+
+On top of the ledger, Lumen forecasts spending per category with prediction intervals, estimates the chance of going over each budget, detects recurring payments and raises anomaly insights such as duplicate charges, sudden spikes and bursts of small spends.
+
+The project is a monorepo with a layered FastAPI backend, a React frontend and an offline, reproducible ML workspace. Every significant decision is recorded as an [Architecture Decision Record](docs/adr/).
+
+## Key features
+
+| Phase | What it adds |
+|---|---|
+| **1 · Foundation** | Monorepo, Docker Compose stack, CI (lint, type checks, tests), pre-commit hooks |
+| **2 · Data & auth** | PostgreSQL schema with Alembic migrations, Argon2 password hashing, short-lived JWT access tokens and rotating httpOnly refresh cookies |
+| **3 · Finance core** | Wallets, double-row transfers linked by `transfer_group_id`, ledger-derived balances, budgets and savings goals, all in integer minor units |
+| **4 · Ingestion** | A `TransactionSource` interface with `manual`, `csv` (generic, HDFC and SBI statement formats) and `simulator` sources |
+| **5 · Categoriser** | TF-IDF (char + word n-grams) + calibrated `LinearSVC` with a deterministic merchant rules layer; transformer embeddings were evaluated and rejected ([ADR-0005](docs/adr/ADR-0005-categorizer-model-selection.md)) |
+| **6 · ML integration** | Event-driven categorisation through Celery, confidence bands (auto-apply / review / unsure), active-learning feedback and per-user overrides |
+| **7 · Forecasting** | LightGBM quantile forecaster (P10/P50/P90) with Indian calendar features, conformal calibration, and Monte Carlo budget-exceedance risk |
+| **8 · Insights** | Robust z-score, Isolation Forest, duplicate-charge and velocity-burst detectors; recurring-payment detection with graded confidence; alert gating and a daily cap |
+| **9 · Web app** | Dashboard, transactions, analytics (Sankey "money river", heat calendar), wallets, goals, budgets, insights, recurring and the Review Stack, in light and dark themes |
+| **9b · Hardening** | Direction-aware categorisation (credits can't become expenses), async batch imports with progress and crash-safe resume, auth rate limits, demo personas |
 
 ## Architecture
 
-Lumen is structured as a monorepo separating the web client, backend API, offline ML pipelines, and infrastructure:
+```text
+                    ┌──────────────────────────────┐
+                    │  apps/web  (React + Vite)    │
+                    │  typed client from OpenAPI   │
+                    └──────────────┬───────────────┘
+                                   │ HTTPS / JSON
+┌──────────────────────────────────▼─────────────────────────────────────┐
+│ apps/api  (FastAPI)                                                    │
+│                                                                        │
+│   api/ ──────▶ services/ ──────▶ domain/                               │
+│   thin routers  use cases,        pure Python entities and rules       │
+│   & schemas     auth scoping,     (no framework imports)               │
+│                 transactions                                           │
+│                    │                                                   │
+│                    ├──────▶ repositories/  ──▶ PostgreSQL              │
+│                    │        Protocols + SQLAlchemy 2.0 async            │
+│                    │                                                   │
+│                    └──────▶ ML interfaces  ──▶ versioned artifacts     │
+│                             Categorizer · Forecaster · AnomalyDetector │
+│                                                                        │
+│   workers/ (Celery) ◀── Redis ──▶ forecast cache · rate limits         │
+└────────────────────────────────────────────────────────────────────────┘
+                                   ▲
+                                   │ loads artifacts (never trains)
+                    ┌──────────────┴───────────────┐
+                    │  ml/  offline training,      │
+                    │  seeded & reproducible eval  │
+                    └──────────────────────────────┘
+```
+
+**Rules the codebase holds to:**
+
+- **Strict layering.** Routers never touch the database or ORM; `domain/` has zero framework imports. This is enforced by an architecture test.
+- **Money is an integer.** Every amount is paise in an `int` named `*_minor`. There is no `float` money anywhere, frontend included.
+- **Ledger-derived balances.** A wallet's balance is computed from its ledger, never stored as a mutable column.
+- **Multi-tenant isolation.** Every query is scoped by `user_id`, and every user-data feature has tests proving user A can't read or change user B's data.
+- **Swappable models.** The API depends only on model interfaces; training happens offline in `ml/`.
+
+## Tech stack
+
+| Layer | Technologies |
+|---|---|
+| Backend | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async, asyncpg), Alembic, Celery, Redis, Argon2 |
+| Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts, d3-sankey, Motion, Zod, openapi-fetch |
+| ML | scikit-learn, LightGBM, pandas, PyArrow; MLflow for experiment tracking |
+| Testing | pytest, Hypothesis, Vitest, MSW, Playwright |
+| Quality | ruff, black, mypy (strict on domain and services), ESLint, Prettier, `tsc --noEmit`, pre-commit, GitHub Actions |
+| Infra | Docker, Docker Compose |
+
+## Project structure
 
 ```text
 Lumen/
 ├── apps/
-│   ├── api/          # FastAPI (Python 3.11), Pydantic v2, SQLAlchemy 2.0 async, Alembic
-│   └── web/          # React, TypeScript, Vite, Tailwind CSS, shadcn/ui
-├── ml/               # Offline model training, evaluation, versioned artifacts
-├── infra/            # Infrastructure & deployment configs
-└── docs/
-    └── adr/          # Architecture Decision Records
+│   ├── api/                    # FastAPI backend
+│   │   ├── alembic/            # database migrations
+│   │   ├── src/lumen_api/
+│   │   │   ├── api/            # routers and request/response schemas
+│   │   │   ├── services/       # use cases
+│   │   │   ├── domain/         # entities and business rules
+│   │   │   ├── repositories/   # persistence interfaces + SQLAlchemy implementations
+│   │   │   ├── ingestion/      # manual / CSV / simulator transaction sources
+│   │   │   ├── workers/        # Celery tasks
+│   │   │   └── core/           # settings, database, security
+│   │   └── tests/
+│   └── web/                    # React frontend
+│       ├── src/
+│       └── e2e/                # Playwright tests
+├── ml/
+│   ├── data/                   # dataset building, simulator, frozen test sets
+│   ├── features/
+│   ├── models/                 # categorizer, forecaster, anomaly, recurring
+│   ├── config/                 # versioned thresholds
+│   ├── model_cards/
+│   ├── reports/                # evaluation reports
+│   └── tests/
+├── infra/
+├── docs/
+│   ├── adr/                    # Architecture Decision Records
+│   └── screenshots/
+├── docker-compose.yml
+└── Makefile
 ```
 
-### Backend Layering (`apps/api`)
+## Getting started
 
-```text
-api (thin routers) ──▶ services (use cases) ──▶ domain (pure Python entities/rules)
-                                │
-                                ▼
-                     repositories (DB access behind interfaces)
+### Prerequisites
+
+- Docker and Docker Compose
+- Node.js 22 (to run the frontend on the host)
+- Python 3.11 (only for local ML training or running tests outside Docker)
+
+### 1. Configure the environment
+
+```bash
+cp .env.example .env
 ```
 
-### Core Engineering Invariants
+`.env.example` has safe development defaults. Before deploying anywhere, set a long random `JWT_SECRET_KEY` and real database credentials. `.env` is gitignored and must never be committed.
 
-- **Money**: Stored strictly as integer minor units (paise) with `*_minor` naming; never `float`.
-- **Ledger & Transfers**: Wallet balances are derived from the ledger; transfers are two linked rows sharing `transfer_group_id`.
-- **Multi-Tenant Isolation**: Every query is scoped by `user_id` and verified with cross-user isolation tests.
-- **ML Contracts**: `Categorizer`, `Forecaster`, and `AnomalyDetector` interfaces decouple inference from offline, seeded, versioned training in `ml/`.
-- **Transaction Sources**: Ingestion uses a `TransactionSource` interface (`manual`, `csv`, `simulator`).
+### 2. Start the backend
 
-## Quick Start
+```bash
+docker compose up --build -d     # Postgres, Redis, API and worker
+make migrate                     # apply database migrations
+curl http://localhost:8000/health
+```
 
-1. Copy `.env.example` to `.env` (optional; compose includes local defaults):
+Interactive API docs are at `http://localhost:8000/docs`.
+
+### 3. Start the frontend
+
+On the host (recommended for development):
+
+```bash
+cd apps/web
+npm install
+npm run dev
+```
+
+Or in Docker, with no local Node needed:
+
+```bash
+docker compose --profile web up --build -d
+```
+
+Both serve `http://localhost:5173`; run only one. Register an account, then use the development-only **Simulate** action on the dashboard to fill it with realistic transactions.
+
+### ML artifacts
+
+Trained model binaries (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. Without them the API still runs: categorisation falls back to the deterministic rules layer. To build the production categoriser locally:
+
+1. Create a Python 3.11 virtual environment at `ml/.venv` and install `ml/` with its training dependencies (scikit-learn, LightGBM, MLflow). See [ml/README.md](ml/README.md).
+2. Build the dataset and train:
+
    ```bash
-   cp .env.example .env
-   ```
-2. Start the backend (Postgres, Redis, API, worker):
-   ```bash
-   docker compose up --build -d
-   ```
-   The `web` container is behind a compose profile, so this does **not** start the frontend.
-3. Verify the API health endpoint:
-   ```bash
-   curl http://localhost:8000/health
-   ```
-4. Start the frontend, in one of two ways. Both serve `http://localhost:5173`; run only one.
-
-   **On the host (default, recommended for development):**
-   ```bash
-   cd apps/web
-   npm install        # first time, and after package.json changes
-   npm run dev
+   make data
+   make train-categorizer
    ```
 
-   **In Docker (no local Node needed):**
-   ```bash
-   docker compose --profile web up --build -d
-   ```
-   The container reinstalls dependencies whenever `package-lock.json` changes. Stop it with
-   `docker compose --profile web stop web` before switching back to `npm run dev`.
+Training is seeded and reproducible. Evaluation scripts write to `ml/artifacts/_scratch/` and only update committed configs and reports when run with `--promote`.
 
-5. Open `http://localhost:5173` and register, or sign in with a demo account you created. On a
-   fresh account, the dev-only "Simulate 90 days" action fills it with realistic data.
+## Running tests
 
-## Common Commands (`Makefile`)
+```bash
+make test        # backend pytest + frontend typecheck and build
+make lint        # ruff, black --check, mypy, eslint, prettier --check
+```
 
-- `make up` — Build and start Postgres, Redis, API and worker (the web container needs `--profile web`)
-- `make down` — Stop all containers
-- `make test` — Run backend `pytest` suite and frontend typecheck/build
-- `make lint` — Run `ruff`, `black --check`, `mypy`, `eslint`, and `prettier --check`
-- `make migrate` — Apply Alembic database migrations
+Frontend only:
 
+```bash
+cd apps/web
+npm test         # Vitest + MSW
+npm run e2e      # Playwright (needs the stack running)
+```
+
+ML (needs the trained artifacts above):
+
+```bash
+ml/.venv/bin/python -m pytest ml/tests -q
+```
+
+CI runs lint, type checks, tests and the production build on every push.
+
+## Architecture Decision Records
+
+| ADR | Decision |
+|---|---|
+| [0001](docs/adr/ADR-0001-monorepo-and-architecture.md) | Monorepo and layered architecture |
+| [0002](docs/adr/ADR-0002-database-and-auth.md) | Database schema, category seed and authentication |
+| [0003](docs/adr/ADR-0003-core-finance-domain.md) | Core finance domain: ledger, wallets, transfers |
+| [0004](docs/adr/ADR-0004-transaction-ingestion-and-simulator.md) | Transaction ingestion and simulator |
+| [0005](docs/adr/ADR-0005-ml-data-layer.md) | ML data layer |
+| [0005](docs/adr/ADR-0005-categorizer-model-selection.md) | Categoriser model selection |
+| [0006](docs/adr/ADR-0006-ml-integration-and-active-learning.md) | ML integration and active learning |
+| [0007](docs/adr/ADR-0007-spending-forecaster-and-budget-risk.md) | Spending forecaster and Monte Carlo budget risk |
+| [0008](docs/adr/ADR-0008-anomaly-and-recurring-detection.md) | Anomaly and recurring-payment detection |
+| [0009](docs/adr/ADR-0009-alert-gating-and-graded-recurring-confidence.md) | Alert gating and graded recurring confidence |
+| [0010](docs/adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md) | Pipeline ordering, event-day cap and evaluation safety |
+| [0011](docs/adr/ADR-0011-frontend-data-contract-additions.md) | Frontend data contract additions |
+| [0012](docs/adr/ADR-0012-frontend-architecture.md) | Frontend architecture |
+| [0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md) | Direction-aware categorisation, async imports, auth limits, demo personas |
+
+Detailed verification notes for each phase are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+
+## Screenshots
+
+| Dashboard | Transactions |
+|---|---|
+| ![Dashboard](docs/screenshots/phase9/dashboard-dark-1440.png) | ![Transactions](docs/screenshots/phase9/transactions-dark-1440.png) |
+
+| Analytics | Budgets |
+|---|---|
+| ![Analytics](docs/screenshots/phase9/analytics-dark-1440.png) | ![Budgets](docs/screenshots/phase9/budgets-dark-1440.png) |
+
+| Insights | Recurring |
+|---|---|
+| ![Insights](docs/screenshots/phase9/insights-dark-1440.png) | ![Recurring](docs/screenshots/phase9/recurring-dark-1440.png) |
+
+Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/).
+
+## Roadmap
+
+- [ ] Fuel-aware baseline for amount-spike alerts (fuel is currently the main source of false positives)
+- [ ] Validate anomaly and recurring detection on real, consented transaction data (they are validated on synthetic data so far)
+- [ ] Improve `odd_hour` anomaly recall
+- [ ] Hosted demo deployment
+- [ ] Data export and account deletion
+- [ ] Shared and family wallets
+
+## License
+
+**All Rights Reserved.** This code is publicly viewable for portfolio and evaluation purposes only. No permission is granted to use, copy, modify, distribute or present any part of it as your own without prior written permission. See [LICENSE](LICENSE).
+
+## Author
+
+**Gandharva** · [github.com/G-JARVIS](https://github.com/G-JARVIS)
