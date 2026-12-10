@@ -1,0 +1,191 @@
+{
+  "measuredAt": "2026-12-10T11:24:14.119Z",
+  "web": "http://localhost:5173",
+  "user": "smoke.phase9.1796901424032@example.com",
+  "imported": "Imported 437 transactions",
+  "secondsUntilImportDone": 211,
+  "screenshots": [
+    "dashboard-light-1440.png",
+    "transactions-light-1440.png",
+    "wallets-light-1440.png",
+    "budgets-light-1440.png",
+    "goals-light-1440.png",
+    "recurring-light-1440.png",
+    "analytics-light-1440.png",
+    "insights-light-1440.png",
+    "dashboard-light-390.png",
+    "transactions-light-390.png",
+    "wallets-light-390.png",
+    "budgets-light-390.png",
+    "goals-light-390.png",
+    "recurring-light-390.png",
+    "analytics-light-390.png",
+    "insights-light-390.png",
+    "dashboard-dark-1440.png",
+    "transactions-dark-1440.png",
+    "wallets-dark-1440.png",
+    "budgets-dark-1440.png",
+    "goals-dark-1440.png",
+    "recurring-dark-1440.png",
+    "analytics-dark-1440.png",
+    "insights-dark-1440.png",
+    "dashboard-dark-390.png",
+    "transactions-dark-390.png",
+    "wallets-dark-390.png",
+    "budgets-dark-390.png",
+    "goals-dark-390.png",
+    "recurring-dark-390.png",
+    "analytics-dark-390.png",
+    "insights-dark-390.png"
+  ],
+  "apiCalls": {
+    "GET /api/v1/analytics/category-breakdown": {
+      "count": 4,
+      "statuses": {
+        "200": 4
+      }
+    },
+    "GET /api/v1/analytics/daily": {
+      "count": 9,
+      "statuses": {
+        "200": 9
+      }
+    },
+    "GET /api/v1/analytics/flows": {
+      "count": 4,
+      "statuses": {
+        "200": 4
+      }
+    },
+    "GET /api/v1/analytics/monthly-trend": {
+      "count": 9,
+      "statuses": {
+        "200": 9
+      }
+    },
+    "GET /api/v1/analytics/summary": {
+      "count": 10,
+      "statuses": {
+        "200": 10
+      }
+    },
+    "GET /api/v1/auth/me": {
+      "count": 1,
+      "statuses": {
+        "200": 1
+      }
+    },
+    "GET /api/v1/budgets": {
+      "count": 13,
+      "statuses": {
+        "200": 13
+      }
+    },
+    "GET /api/v1/categories": {
+      "count": 14,
+      "statuses": {
+        "200": 14
+      }
+    },
+    "GET /api/v1/goals": {
+      "count": 7,
+      "statuses": {
+        "200": 7
+      }
+    },
+    "GET /api/v1/insights": {
+      "count": 9,
+      "statuses": {
+        "200": 9
+      }
+    },
+    "GET /api/v1/ml/budget-risk": {
+      "count": 13,
+      "statuses": {
+        "200": 13
+      }
+    },
+    "GET /api/v1/ml/forecast": {
+      "count": 5,
+      "statuses": {
+        "200": 5
+      }
+    },
+    "GET /api/v1/ml/review-queue": {
+      "count": 5,
+      "statuses": {
+        "200": 5
+      }
+    },
+    "GET /api/v1/notifications": {
+      "count": 43,
+      "statuses": {
+        "200": 43
+      }
+    },
+    "GET /api/v1/recurring/detected": {
+      "count": 4,
+      "statuses": {
+        "200": 4
+      }
+    },
+    "GET /api/v1/transactions": {
+      "count": 9,
+      "statuses": {
+        "200": 9
+      }
+    },
+    "GET /api/v1/wallets": {
+      "count": 38,
+      "statuses": {
+        "200": 38
+      }
+    },
+    "POST /api/v1/auth/refresh": {
+      "count": 36,
+      "statuses": {
+        "200": 35,
+        "401": 1
+      }
+    },
+    "POST /api/v1/auth/register": {
+      "count": 1,
+      "statuses": {
+        "201": 1
+      }
+    },
+    "POST /api/v1/budgets": {
+      "count": 3,
+      "statuses": {
+        "201": 3
+      }
+    },
+    "POST /api/v1/demo/simulate": {
+      "count": 1,
+      "statuses": {
+        "201": 1
+      }
+    },
+    "POST /api/v1/goals": {
+      "count": 1,
+      "statuses": {
+        "201": 1
+      }
+    },
+    "POST /api/v1/goals/{id}/contributions": {
+      "count": 1,
+      "statuses": {
+        "201": 1
+      }
+    },
+    "POST /api/v1/wallets": {
+      "count": 1,
+      "statuses": {
+        "201": 1
+      }
+    }
+  },
+  "problems": [
+    "console.error http://localhost:5173/register: Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

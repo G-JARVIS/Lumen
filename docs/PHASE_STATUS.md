@@ -255,3 +255,113 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
 - **ruff debt in ML**: `ruff check ml/` reports 196 errors before the ML black commit and **82** after it. Most are E501 in the historical categorizer and recurring evaluate scripts, plus 13 I001 and 2 B905. Not fixed in 8c.
 - **Tracked `ml/mlflow.db` / `mlruns/`**: these contain local paths and model binaries. Untracking is the owner's decision.
 - **Carried over**: MoneyData validation, the Phase 6 acceptance run, and own-data categoriser evaluation.
+
+## Phase 9 — Frontend on the real API (Stages 0–4)
+
+Branch `feat/frontend-foundation`, local commits only (nothing pushed, no tag). ADRs: [ADR-0011](adr/ADR-0011-frontend-data-contract-additions.md) (API additions), [ADR-0012](adr/ADR-0012-frontend-architecture.md) (frontend architecture). Endpoint map and API gaps: [frontend-api-map.md](frontend-api-map.md). Bundle and Lighthouse: [frontend-performance.md](frontend-performance.md).
+
+### What was built
+- **Stage 0 (API):** a prediction on every transaction, `/analytics/daily` (local-day buckets, top merchant) and `/analytics/flows`, all with isolation tests.
+- **Stages 1–3 (web):**
+  - typed client (generated from OpenAPI) with in-memory auth and single-flight refresh;
+  - query hooks; shell, routing and motion layer;
+  - widget library with typed fixtures used only on `/dev`.
+- **Stage 4A–E:** every page wired to the API:
+  - Review Stack with optimistic answers, rollback and undo (Y/N/E/←/→/Z);
+  - insights and recurring;
+  - forecast ribbon and budget tides as ranges, with a "Limited data" badge.
+- **Stage 4F:** lazy routes, a bundle-size gate in the build, and accessibility fixes.
+- **Stage 4G:** MSW tests, one Playwright end-to-end test, `npm test` in CI.
+- **Stage 4H:** a smoke gate on the real stack (`apps/web/scripts/smoke.mjs`).
+
+### Phase gates
+
+**Web, measured 2026-12-10 at `04df739` plus the Stage 4H files:**
+
+| Gate | Result |
+|---|---|
+| `npm run lint` | clean |
+| `npm run format:check` | clean |
+| `npm run typecheck` | clean (app and e2e) |
+| `npm test` | 8 files, **180 passed, 2 skipped** (the skips are the "empty" case for `/auth/me` and `/transactions/{id}`, which have no empty shape) |
+| `npm run build` | passes, including both gates (below) |
+
+Build gates:
+- **No fixtures in the bundle:** passes.
+- **Size gate:**
+
+  | Measure | Size | Budget |
+  |---|---|---|
+  | Entry | 192.98 KiB (62.26 KiB gzip) | 350 KiB |
+  | Initial JS | 175.93 KiB gzip | 210 KiB |
+  | Largest lazy chunk (AnalyticsPage) | 446.83 KiB | 500 KiB |
+  | CSS | 53.98 KiB | 80 KiB |
+
+**API:**
+- Measured 2026-12-10: `ruff check src tests` passes; `black --check` reports 96 files unchanged; `mypy src` finds no issues in 71 files; `mypy --strict` on domain and services finds no issues in 25 files.
+- `pytest`: **67 passed**, measured at `b1bff31`. No API file has changed since.
+
+**End to end (Playwright, real compose stack plus Vite dev server, no mocks):** `e2e/review-stack.spec.ts` passed on 2 consecutive runs (1.3 min each). Steps:
+1. register, log in;
+2. first wallet;
+3. simulate 30 days;
+4. Review Stack: N, choose a different category with the arrow keys, Tab, Enter;
+5. the toast shows the new category, and `GET /transactions/{id}` has it with `needs_review: false`;
+6. Z: `POST /ml/feedback/{id}/undo` returns 200, the card returns, and the API shows `needs_review: true`.
+
+**Lighthouse (from Stage 4F, medians of 3 runs):**
+
+| Page | Mobile | Desktop |
+|---|---|---|
+| Dashboard, light | 48 | 90 |
+| Dashboard, dark | 51 | 91 |
+| `/login` | 86 | 99 |
+
+Accessibility is **100** on every audited page. Mobile uses simulated slow 4G with a 4× slower CPU.
+
+### Smoke gate (real stack, fresh user, no mocks), measured 2026-12-10
+`node apps/web/scripts/smoke.mjs`:
+- **Setup through the UI:** register; first wallet (opening balance ₹50,000); Settings → Simulate 90 days; three budgets; a goal with a ₹35,000 contribution.
+- **Import:** 437 transactions; the toast appeared **211 s** after the run began. The worker had categorised 437/437 by the first check (1 s later).
+- **Screenshots:** 8 pages (dashboard, transactions, wallets, budgets, goals, recurring, analytics, insights) × light/dark × 1440/390, full page. That is **32 files, 6.9 MB**, in [docs/screenshots/phase9/](screenshots/phase9/). They are captured with reduced motion so no chart is caught mid-reveal.
+- **Problems recorded:** 1, the expected `401` from the boot-time `POST /auth/refresh` on `/register` (no cookie yet). No page errors, no failed requests, and no "couldn't reach Lumen" screens.
+- **Every endpoint the UI called** ([smoke-report.json](screenshots/phase9/smoke-report.json)), all 2xx except that one 401:
+
+| Endpoint | Calls | Status |
+|---|---:|---|
+| `POST /auth/register` | 1 | 201 |
+| `POST /auth/refresh` | 36 | 200 ×35, 401 ×1 |
+| `GET /auth/me` | 1 | 200 |
+| `POST /wallets` · `GET /wallets` | 1 · 38 | 201 · 200 |
+| `POST /demo/simulate` | 1 | 201 |
+| `GET /transactions` | 9 | 200 |
+| `GET /categories` | 14 | 200 |
+| `GET /notifications` | 43 | 200 |
+| `POST /budgets` · `GET /budgets` | 3 · 13 | 201 · 200 |
+| `POST /goals` · `GET /goals` · `POST /goals/{id}/contributions` | 1 · 7 · 1 | 201 · 200 · 201 |
+| `GET /analytics/summary` · `/daily` · `/monthly-trend` · `/category-breakdown` · `/flows` | 10 · 9 · 9 · 4 · 4 | 200 |
+| `GET /ml/forecast` · `/ml/budget-risk` · `/ml/review-queue` | 5 · 13 · 5 | 200 |
+| `GET /insights` · `GET /recurring/detected` | 9 · 4 | 200 |
+
+The end-to-end test and the Stage 4C/4D live checks also exercised these, all 2xx: `POST /auth/login`, `GET /transactions/{id}`, `POST /ml/feedback` (201), `POST /ml/feedback/{id}/undo` (200), `POST /insights/{id}/feedback`, `POST /recurring/{id}/confirm|reject`.
+
+### Fixed during Phase 9 (each with a test that fails without the fix)
+- `POST /insights/{id}/feedback` is idempotent (row lock, one commit, `created: false` on a repeat) (`b1bff31`).
+- Budget create, update and delete clear that user's cached `/ml/budget-risk` through a `BudgetChanged` event (`b1bff31`).
+- Web: the modal had lost its `dialog` role; four accessibility issues found by Lighthouse; a stale `lumen-web` container shadowed port 5173 and invalidated early Lighthouse runs (removed, then re-measured).
+
+### Deferred & known limitations
+- **Bulk import holds the request open.**
+  - `IngestionService.ingest` publishes `TransactionCreated` for each row inside the request, and its handlers run inline: budget evaluation, the Celery dispatch, and forecast cache invalidation.
+  - Measured at about 0.5 s a row: about 4 min for 437 rows (worker log: 437 dispatches between 06:24 and 06:28 UTC). This applies to CSV import too.
+  - Proposed fix: dispatch in batch after commit, then invalidate once per user.
+- **The categoriser labels income with expense categories.** In the smoke run the three salary credits came out as Bills & Utilities, Transfers and uncategorised (needs review). The Money River and the income figures show the API's data as is. An income label set, or skipping income, needs an ML change and a re-evaluation.
+- **The simulator persona spends more than it earns.** Net worth is −₹1,66,773 after 90 days with a ₹50,000 opening balance. This is the real ledger, not a UI error.
+- **Auth rate limit and repeated reloads.** Each full page load restores the session through `/auth/refresh`, which shares the 10 requests per 60 s auth limit. A client that reloads more than about 10 times a minute gets 429s. The app keeps the session and shows a retry screen rather than signing out. The smoke script paces its page loads (6.5 s apart) for this reason. Exempting refresh from the limit, or giving it its own limit, is an API decision.
+- **API gaps (listed, not faked):** no `timezone` on `/auth/me`; no net-worth history; no `needs_review` filter on `/transactions`; no undo for insight or recurring answers; `monthly-trend` bucketed by UTC month.
+- **Mobile performance:** the dashboard scores about 50 on mobile Lighthouse. LCP is about 92% render delay under the 4× slower CPU.
+- **At 390 px the Money River scrolls sideways** inside its panel, by design. The "Largest flows" list below it carries the same figures.
+- **Not in CI:** the Playwright test needs the compose stack, so it runs locally (`npm run e2e`).
+- **Carried over:** HealthScore was dropped from Phase 9 (the API has no source for it).
+
+**Status:** Stages 0–4 verified. Waiting for the owner's review of `docs/screenshots/phase9/` before tagging `phase-9-done`.
