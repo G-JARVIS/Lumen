@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Protocol, runtime_checkable
 
 import yaml
-
 from ml.features.text import normalize_text
 
 _ML_CONFIG_DIR = Path(__file__).resolve().parents[2] / "config"
@@ -78,6 +77,8 @@ class CategorizerThresholds:
     block_ambiguous_auto: bool
     suggest_floor: float
     target_auto_precision: float
+    #: Never auto-apply when the direction ruled out the model's unrestricted top label.
+    block_direction_conflict_auto: bool = True
 
 
 @lru_cache(maxsize=4)
@@ -97,6 +98,7 @@ def load_categorizer_thresholds(
         block_ambiguous_auto=bool(raw["block_ambiguous_auto"]),
         suggest_floor=float(raw["suggest_floor"]),
         target_auto_precision=float(raw["target_auto_precision"]),
+        block_direction_conflict_auto=bool(raw.get("block_direction_conflict_auto", True)),
     )
 
 
@@ -149,6 +151,7 @@ def assign_confidence_band(
     unseen_score: float = 0.0,
     is_ambiguous: bool = False,
     ab_disagree: bool = False,
+    direction_conflict: bool = False,
     thresholds: CategorizerThresholds | None = None,
 ) -> ConfidenceBand:
     """Map calibrated confidence and review triggers to an action band."""
@@ -157,6 +160,7 @@ def assign_confidence_band(
         (cfg.block_ambiguous_auto and is_ambiguous)
         or (unseen_score > cfg.unseen_score_max)
         or (cfg.require_ab_agreement and ab_disagree)
+        or (cfg.block_direction_conflict_auto and direction_conflict)
     )
     if (
         not blocked_for_auto
@@ -182,5 +186,9 @@ class Categorizer(Protocol):
         texts: list[str],
         amounts: list[int] | None = None,
     ) -> list[tuple[str, float, list[str]]]:
-        """Predict category, calibrated confidence, and explanations."""
+        """Predict category, calibrated confidence, and explanations.
+
+        Implementations may also accept ``directions`` (credit/debit per row) to restrict the
+        label set; see ``ml.models.categorizer.direction``.
+        """
         ...

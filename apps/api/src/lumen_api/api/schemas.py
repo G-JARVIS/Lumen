@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import AliasChoices, BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -539,6 +539,13 @@ class MlCategorizeRequest(BaseModel):
     merchant_raw: str | None = Field(default=None, max_length=255)
     description: str | None = Field(default=None, max_length=2000)
     amount_minor: int | None = Field(default=None, gt=0)
+    type: Literal["income", "expense"] | None = Field(
+        default=None,
+        description=(
+            "Direction of the transaction being entered. Income suggests only Income, Transfers, "
+            "Investments or Others; expense never suggests Income. Omit for no restriction."
+        ),
+    )
 
 
 class MlCategorizeResponse(BaseModel):

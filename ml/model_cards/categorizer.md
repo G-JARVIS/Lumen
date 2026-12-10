@@ -53,3 +53,35 @@
 - Unseen-merchant macro-F1 is approximately `0.57–0.60` (`0.5689` v2 / `0.5990` v3 on 50 held-out merchants).
 - Confidence alone has limited error-detection power (`AUROC ~0.67` on full test / `0.73` on held-out merchants); combining with `unseen_merchant_score` raises held-out AUROC to `0.7865`.
 - **Simulator-derived results are indicative only** (`0.9900` Full Test / `0.9939` simulator Macro-F1 reflect clean template-generated distributions after label harmonisation).
+
+## Version 3.1 Update (Phase 9b): direction-aware inference
+- **What changed:** inference only. The artifact (`model_a_v3.joblib`) is unchanged and was not retrained.
+- **Allowed labels by direction:** the transaction's direction (credit or debit, from the API's income/expense type) now restricts the label set.
+  - Credits: `Income`, `Transfers`, `Investments`, `Others`.
+  - Debits: every label except `Income`.
+- **How the restriction works** (`ml/models/categorizer/direction.py`):
+  - Calibrated probabilities are cut to the allowed labels and renormalised.
+  - If calibration left no mass on any allowed label, the probabilities are spread evenly and labelled `Others` at low confidence, so the review policy never applies them.
+- **Rules layer:**
+  - Credit-only rules map salary/payroll/stipend and interest/dividend narrations to `Income`.
+  - A merchant rule whose label the direction rules out (for example a Swiggy refund credit) counts as unmatched.
+  - No refund/cashback rule: the training data labels refunds and cashback `Income`. A refund rule mapping them to `Others` made 73 test rows wrong and was removed.
+- **Review policy** (`categorizer_thresholds.yaml` v3.1, `block_direction_conflict_auto: true`): when the model's unrestricted top label is ruled out by the direction (a *direction conflict*), the prediction is never auto-applied.
+- **Before/after evaluation** (`ml/reports/categorizer_direction_eval.md`, `python -m ml.models.categorizer.eval_direction`):
+
+  | Set | Accuracy | Macro-F1 | ECE | Credits labelled as spending |
+  |---|---|---|---|---|
+  | Persona stream with true direction, before | 0.7615 | 0.5239 | 0.1854 | 27/150 |
+  | Persona stream with true direction, after | 0.7698 | 0.5644 | 0.1765 | 0/150 |
+  | `final_test` india_like, before | 0.9946 | — | 0.0039 | — |
+  | `final_test` india_like, after (gold-label direction) | 0.9947–0.9953 | — | 0.0040 | — |
+  | `val` calibration, before | — | — | 0.0016 | — |
+  | `val` calibration, after (gold-label direction) | — | — | 0.0017–0.0023 | — |
+
+  - The persona stream is 30 fresh simulated users × 90 days, 11,666 rows.
+  - The persona stream has 168 direction conflicts. Auto-apply share is unchanged at 91.0%, and its precision goes from 0.8121 to 0.8212.
+  - On the frozen and validation sets no row gets worse; 10–25 rows per set get better.
+  - The frozen and validation sets do **not** record direction, so their "after" numbers take direction from the gold label (an upper bound). Transfers/Investments/Others rows are scored both as debits and as credits.
+
+### Known limitation: text-only model
+The model reads only the narration, so it cannot tell a salary credit from a debit that mentions "salary". Direction is applied at inference as a restriction, not learned. **At the next retrain, direction should become a training feature**. That needs datasets that record it: none of the current training, validation or test sources do. The refund/cashback convention (labelled `Income` today) should be revisited at the same time.

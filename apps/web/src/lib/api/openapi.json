@@ -1842,6 +1842,22 @@
               }
             ],
             "title": "Merchant Raw"
+          },
+          "type": {
+            "anyOf": [
+              {
+                "enum": [
+                  "income",
+                  "expense"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Direction of the transaction being entered. Income suggests only Income, Transfers, Investments or Others; expense never suggests Income. Omit for no restriction.",
+            "title": "Type"
           }
         },
         "title": "MlCategorizeRequest",

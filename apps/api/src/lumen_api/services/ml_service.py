@@ -196,6 +196,14 @@ def _compute_margin(
     return max(0.0, min(1.0, confidence))
 
 
+def _direction_for(txn_type: TransactionType | str | None) -> str | None:
+    """income -> credit, expense -> debit; anything else (unknown, transfer) -> no restriction."""
+    if txn_type is None:
+        return None
+    value = str(txn_type.value if isinstance(txn_type, TransactionType) else txn_type).lower()
+    return {"income": "credit", "expense": "debit"}.get(value)
+
+
 class MlService:
     """Service for transaction categorization, overrides, feedback, and active learning."""
 
@@ -292,6 +300,7 @@ class MlService:
         merchant_raw: str | None,
         description: str | None,
         amount_minor: int | None = None,
+        txn_type: TransactionType | str | None = None,
     ) -> CategorizePredictionResult:
         merchant_norm = self._normalize_merchant(merchant_raw, description)
         text = (merchant_raw or description or "").strip()
@@ -319,9 +328,22 @@ class MlService:
         is_user_seen = merchant_norm is not None and merchant_norm in seen_merchants
 
         amounts = [amount_minor] if amount_minor is not None else None
-        preds = self._bundle.categorizer.predict([text], amounts=amounts)
-        label, confidence, features = preds[0]
-        margin = _compute_margin(self._bundle.categorizer, text, confidence, features)
+        # Money in can only be Income/Transfers/Investments/Others, money out never Income: the
+        # text-only model cannot see direction, so its label set is restricted by it.
+        direction = _direction_for(txn_type)
+        detailed = getattr(self._bundle.categorizer, "predict_detailed", None)
+        if callable(detailed):
+            (pred,) = detailed([text], amounts=amounts, directions=[direction])
+            label, confidence = str(pred.label), float(pred.confidence)
+            features = list(pred.top_features)
+            margin = float(pred.margin)
+            direction_conflict = bool(pred.direction_conflict)
+        else:
+            label, confidence, features = self._bundle.categorizer.predict([text], amounts=amounts)[
+                0
+            ]
+            margin = _compute_margin(self._bundle.categorizer, text, confidence, features)
+            direction_conflict = False
 
         rule_matched = bool(
             features and features[0].startswith("rule:") and features[0] != "rule:unmatched"
@@ -342,6 +364,7 @@ class MlService:
             unseen_score=unseen_score,
             is_ambiguous=ambiguous,
             ab_disagree=False,
+            direction_conflict=direction_conflict,
             thresholds=self._thresholds,
         )
         needs_review = band != ConfidenceBand.AUTO_APPLY
@@ -370,6 +393,7 @@ class MlService:
         merchant_raw: str | None,
         description: str | None,
         amount_minor: int | None = None,
+        txn_type: TransactionType | str | None = None,
     ) -> CategorizePredictionResult:
         """Synchronous prediction path for live suggestions while typing."""
         if not (merchant_raw and merchant_raw.strip()) and not (
@@ -384,6 +408,7 @@ class MlService:
             merchant_raw=merchant_raw,
             description=description,
             amount_minor=amount_minor,
+            txn_type=txn_type,
         )
         self._log_prediction(user_id=user_id, txn_id=None, result=result)
         return result
@@ -410,6 +435,7 @@ class MlService:
             merchant_raw=txn.merchant_raw,
             description=txn.description,
             amount_minor=txn.amount_minor,
+            txn_type=txn.type,
         )
         prediction = await self._ml.create_prediction(
             user_id=user_id,

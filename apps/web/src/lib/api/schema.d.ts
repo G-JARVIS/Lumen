@@ -1442,6 +1442,11 @@ export interface components {
             description?: string | null;
             /** Merchant Raw */
             merchant_raw?: string | null;
+            /**
+             * Type
+             * @description Direction of the transaction being entered. Income suggests only Income, Transfers, Investments or Others; expense never suggests Income. Omit for no restriction.
+             */
+            type?: ("income" | "expense") | null;
         };
         /** MlCategorizeResponse */
         MlCategorizeResponse: {

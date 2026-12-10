@@ -7,14 +7,19 @@ from typing import Literal
 
 import joblib
 import numpy as np
+from ml.models.categorizer.direction import (
+    DetailedPrediction,
+    Direction,
+    as_direction,
+    restrict_row,
+)
+from ml.models.categorizer.rules import RulesCategorizer
 from scipy.special import softmax
 from sklearn.calibration import CalibratedClassifierCV
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import FeatureUnion
 from sklearn.svm import LinearSVC
-
-from ml.models.categorizer.rules import RulesCategorizer
 
 
 def _make_prefit_calibrator(
@@ -149,24 +154,30 @@ class TfidfCategorizer:
         top_order = np.argsort(contributions)[::-1][:top_k]
         return [str(self._feature_names[nz_indices[i]]) for i in top_order]
 
-    def predict(
+    def predict_detailed(
         self,
         texts: list[str],
         amounts: list[int] | None = None,
-    ) -> list[tuple[str, float, list[str]]]:
-        """Predict (label, confidence, top_features) using rules bypass + calibrated ML."""
+        directions: list[Direction | str | None] | None = None,
+    ) -> list[DetailedPrediction]:
+        """Rules bypass + calibrated ML, restricted to the labels each row's direction allows.
+
+        ``directions`` (credit/debit, or the API's income/expense) is optional; without it the
+        prediction is the unrestricted one, as before.
+        """
         if self.classes_ is None:
             raise RuntimeError("Model must be fitted before calling predict().")
+        dirs = [as_direction(d) for d in directions] if directions is not None else None
 
-        results: list[tuple[str, float, list[str]] | None] = [None] * len(texts)
+        results: list[DetailedPrediction | None] = [None] * len(texts)
         ml_indices: list[int] = []
         ml_texts: list[str] = []
-
         for idx, text in enumerate(texts):
+            d = dirs[idx] if dirs is not None else None
             if self.rules is not None:
-                hit = self.rules.match(text)
+                hit = self.rules.match(text, d)
                 if hit is not None:
-                    results[idx] = hit
+                    results[idx] = DetailedPrediction(hit[0], 1.0, 1.0, hit[2], hit[0], 1.0, d)
                     continue
             ml_indices.append(idx)
             ml_texts.append(text)
@@ -174,15 +185,28 @@ class TfidfCategorizer:
         if ml_texts:
             x_ml = self.vectorizer.transform(ml_texts)
             probs = self.predict_proba_calibrated(ml_texts)
-            pred_indices = np.argmax(probs, axis=1)
             for local_i, orig_i in enumerate(ml_indices):
-                cls_idx = int(pred_indices[local_i])
-                label = str(self.classes_[cls_idx])
-                conf = float(probs[local_i, cls_idx])
-                top_feats = self._top_ngrams(x_ml[local_i], cls_idx, top_k=3)
-                results[orig_i] = (label, conf, top_feats)
-
+                d = dirs[orig_i] if dirs is not None else None
+                r = restrict_row(probs[local_i], self.classes_, d)
+                results[orig_i] = DetailedPrediction(
+                    label=str(self.classes_[r.label_idx]),
+                    confidence=float(r.probs[r.label_idx]),
+                    margin=r.margin,
+                    top_features=self._top_ngrams(x_ml[local_i], r.label_idx, top_k=3),
+                    unrestricted_label=str(self.classes_[r.unrestricted_idx]),
+                    allowed_mass=r.allowed_mass,
+                    direction=d,
+                )
         return [r for r in results if r is not None]
+
+    def predict(
+        self,
+        texts: list[str],
+        amounts: list[int] | None = None,
+        directions: list[Direction | str | None] | None = None,
+    ) -> list[tuple[str, float, list[str]]]:
+        """Predict (label, confidence, top_features) using rules bypass + calibrated ML."""
+        return [p.as_tuple() for p in self.predict_detailed(texts, amounts, directions)]
 
     def save(self, path: Path) -> None:
         """Persist model to disk."""

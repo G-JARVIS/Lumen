@@ -43,6 +43,7 @@ async def categorize_live(
         merchant_raw=payload.merchant_raw,
         description=payload.description,
         amount_minor=payload.amount_minor,
+        txn_type=payload.type,
     )
     return MlCategorizeResponse(
         merchant_norm=result.merchant_norm,

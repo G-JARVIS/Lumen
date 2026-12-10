@@ -1,0 +1,232 @@
+{
+  "model": "ml\\artifacts\\categorizer\\model_a_v3.joblib",
+  "persona_stream_true_direction": {
+    "counts": {
+      "rows": 11666,
+      "credits": 150,
+      "users": 30
+    },
+    "before": {
+      "n": 11666,
+      "accuracy": 0.7615292302417281,
+      "macro_f1": 0.5238684674286712,
+      "ece": 0.18537099699619375,
+      "credits_as_expense_label": 27,
+      "credits": 150
+    },
+    "after": {
+      "n": 11666,
+      "accuracy": 0.7697582719012515,
+      "macro_f1": 0.5644131863978404,
+      "ece": 0.1764836465367415,
+      "credits_as_expense_label": 0,
+      "credits": 150
+    },
+    "review_policy_before": {
+      "n": 11666,
+      "direction_conflicts": 0,
+      "auto_share": 0.9095662609291959,
+      "auto_precision": 0.8120818019036848,
+      "review_share": 0.0463740785187725,
+      "suggest_share": 0.044059660552031546
+    },
+    "review_policy_after": {
+      "n": 11666,
+      "direction_conflicts": 168,
+      "auto_share": 0.9104234527687296,
+      "auto_precision": 0.8212032765276339,
+      "review_share": 0.04114520829761701,
+      "suggest_share": 0.04843133893365335
+    }
+  },
+  "final_test india_like": {
+    "ambiguous as debit": {
+      "before": {
+        "n": 9227,
+        "accuracy": 0.9945811206242549,
+        "macro_f1": 0.9946765464578069,
+        "ece": 0.003929227786900473,
+        "credits_as_expense_label": 0,
+        "credits": 610
+      },
+      "after": {
+        "n": 9227,
+        "accuracy": 0.9946894982117698,
+        "macro_f1": 0.9947575857533053,
+        "ece": 0.00398367132415968,
+        "credits_as_expense_label": 0,
+        "credits": 610
+      }
+    },
+    "ambiguous as credit": {
+      "before": {
+        "n": 9227,
+        "accuracy": 0.9945811206242549,
+        "macro_f1": 0.9946765464578069,
+        "ece": 0.003929227786900473,
+        "credits_as_expense_label": 9,
+        "credits": 3203
+      },
+      "after": {
+        "n": 9227,
+        "accuracy": 0.9953397637368592,
+        "macro_f1": 0.99523585402318,
+        "ece": 0.003971195424352242,
+        "credits_as_expense_label": 0,
+        "credits": 3203
+      }
+    }
+  },
+  "final_test india_like (non-simulator)": {
+    "ambiguous as debit": {
+      "before": {
+        "n": 1855,
+        "accuracy": 0.9962264150943396,
+        "macro_f1": 0.9978633653409201,
+        "ece": 0.0014372184769588026,
+        "credits_as_expense_label": 0,
+        "credits": 173
+      },
+      "after": {
+        "n": 1855,
+        "accuracy": 0.9967654986522911,
+        "macro_f1": 0.9981974371582831,
+        "ece": 0.0018483253814539184,
+        "credits_as_expense_label": 0,
+        "credits": 173
+      }
+    },
+    "ambiguous as credit": {
+      "before": {
+        "n": 1855,
+        "accuracy": 0.9962264150943396,
+        "macro_f1": 0.9978633653409201,
+        "ece": 0.0014372184769588026,
+        "credits_as_expense_label": 3,
+        "credits": 1266
+      },
+      "after": {
+        "n": 1855,
+        "accuracy": 0.997843665768194,
+        "macro_f1": 0.9987072350678121,
+        "ece": 0.00039084466362625773,
+        "credits_as_expense_label": 0,
+        "credits": 1266
+      }
+    }
+  },
+  "final_test simulator": {
+    "ambiguous as debit": {
+      "before": {
+        "n": 7372,
+        "accuracy": 0.9941671188279978,
+        "macro_f1": 0.9939080693994587,
+        "ece": 0.0049540573700720125,
+        "credits_as_expense_label": 0,
+        "credits": 437
+      },
+      "after": {
+        "n": 7372,
+        "accuracy": 0.9941671188279978,
+        "macro_f1": 0.9939080693994587,
+        "ece": 0.004954651843220529,
+        "credits_as_expense_label": 0,
+        "credits": 437
+      }
+    },
+    "ambiguous as credit": {
+      "before": {
+        "n": 7372,
+        "accuracy": 0.9941671188279978,
+        "macro_f1": 0.9939080693994587,
+        "ece": 0.0049540573700720125,
+        "credits_as_expense_label": 6,
+        "credits": 1937
+      },
+      "after": {
+        "n": 7372,
+        "accuracy": 0.9947097124253934,
+        "macro_f1": 0.9944483444175187,
+        "ece": 0.004960733962454335,
+        "credits_as_expense_label": 0,
+        "credits": 1937
+      }
+    }
+  },
+  "val (calibration)": {
+    "ambiguous as debit": {
+      "before": {
+        "n": 12026,
+        "accuracy": 0.9947613504074505,
+        "macro_f1": 0.9954884388044071,
+        "ece": 0.001608606980500733,
+        "credits_as_expense_label": 0,
+        "credits": 1047
+      },
+      "after": {
+        "n": 12026,
+        "accuracy": 0.9961749542657575,
+        "macro_f1": 0.9961674653638074,
+        "ece": 0.002285583881834032,
+        "credits_as_expense_label": 0,
+        "credits": 1047
+      }
+    },
+    "ambiguous as credit": {
+      "before": {
+        "n": 12026,
+        "accuracy": 0.9947613504074505,
+        "macro_f1": 0.9954884388044071,
+        "ece": 0.001608606980500733,
+        "credits_as_expense_label": 10,
+        "credits": 7368
+      },
+      "after": {
+        "n": 12026,
+        "accuracy": 0.9955928820888076,
+        "macro_f1": 0.9958744367053004,
+        "ece": 0.0017458782716298531,
+        "credits_as_expense_label": 0,
+        "credits": 7368
+      }
+    }
+  },
+  "val india_like": {
+    "ambiguous as debit": {
+      "before": {
+        "n": 5604,
+        "accuracy": 0.9958957887223412,
+        "macro_f1": 0.9958952020262809,
+        "ece": 0.004116396593563004,
+        "credits_as_expense_label": 0,
+        "credits": 425
+      },
+      "after": {
+        "n": 5604,
+        "accuracy": 0.9960742326909351,
+        "macro_f1": 0.9960049511976413,
+        "ece": 0.0041347483892386384,
+        "credits_as_expense_label": 0,
+        "credits": 425
+      }
+    },
+    "ambiguous as credit": {
+      "before": {
+        "n": 5604,
+        "accuracy": 0.9958957887223412,
+        "macro_f1": 0.9958952020262809,
+        "ece": 0.004116396593563004,
+        "credits_as_expense_label": 2,
+        "credits": 2265
+      },
+      "after": {
+        "n": 5604,
+        "accuracy": 0.9962526766595289,
+        "macro_f1": 0.9960987863301062,
+        "ece": 0.003726257801670565,
+        "credits_as_expense_label": 0,
+        "credits": 2265
+      }
+    }
+  }
+}
