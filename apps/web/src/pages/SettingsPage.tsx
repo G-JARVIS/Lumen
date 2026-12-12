@@ -1,6 +1,6 @@
 import { subDays } from 'date-fns';
-import { LogOut, Moon, Sparkles, Sun } from 'lucide-react';
-import { useState } from 'react';
+import { History, LogOut, Moon, Pause, Play, Sparkles, Sun } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import { PageHeader } from '../components/layout/PageHeader';
@@ -20,7 +20,13 @@ import {
   useDeleteAccount,
   useImportBatch,
   useMe,
+  useReplayAccuracy,
+  useReplayDays,
+  useReplayStream,
+  useReplayTick,
   useSimulateDemo,
+  useStartReplayStream,
+  useStopReplayStream,
 } from '../lib/queries';
 import { importProgressLabel } from '../shell/ImportWatcher';
 
@@ -206,6 +212,139 @@ function DeleteAccountForm() {
   );
 }
 
+const BAND_LABEL: Record<string, string> = {
+  auto_apply: 'Auto-applied',
+  review: 'Sent to review',
+  suggest_only: 'Suggestion only',
+};
+
+/** Polls the live replay while it runs: each tick ingests the rows that have fallen due. */
+function useLiveReplayPolling(active: boolean) {
+  const tick = useReplayTick();
+  const { mutate } = tick;
+  useEffect(() => {
+    if (!active) return;
+    mutate();
+    const id = window.setInterval(() => mutate(), 5000);
+    return () => window.clearInterval(id);
+  }, [active, mutate]);
+}
+
+/**
+ * Demo account only: replays rows from the held-out evaluation splits (never training data) on a
+ * simulated timeline. Their true categories never reach the app; they only score the categoriser.
+ */
+function ReplayData() {
+  const replay = useReplayDays();
+  const stream = useReplayStream(true);
+  const start = useStartReplayStream();
+  const stop = useStopReplayStream();
+  const accuracy = useReplayAccuracy(true);
+  const [batchId, setBatchId] = useState<string | null>(null);
+  const running = useActiveImports().length > 0;
+  const live = stream.data?.active ?? false;
+  useLiveReplayPolling(live);
+
+  const run = (days: number) =>
+    replay.mutate(
+      { days, seed: 42 },
+      {
+        onSuccess: (r) => {
+          if (r.batch && r.imported_rows > 0) setBatchId(r.batch.id);
+          else toast.success(`Nothing new: all ${r.duplicates_skipped} rows already replayed`);
+        },
+        onError: (e) => toast.error(errorMessage(e)),
+      },
+    );
+
+  return (
+    <section
+      aria-labelledby="replay-h"
+      className="rounded-md border border-hairline bg-surface p-6 lg:col-span-2"
+    >
+      <h2 id="replay-h" className="font-display text-h2">
+        Replay held-out data
+      </h2>
+      <p className="mt-1 max-w-prose text-body-sm text-ink-muted">
+        Simulated and replayed: amounts, dates and accounts come from the simulator; the transaction
+        text comes from held-out public dataset rows the categoriser was never trained on. Their
+        true categories stay hidden from the app and are used only to measure accuracy below.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {[30, 60].map((days) => (
+          <Button
+            key={days}
+            variant={days === 60 ? 'primary' : 'secondary'}
+            loading={replay.isPending && replay.variables?.days === days}
+            disabled={replay.isPending || running}
+            onClick={() => run(days)}
+          >
+            <History aria-hidden />
+            Replay {days} days
+          </Button>
+        ))}
+        {live ? (
+          <Button variant="secondary" loading={stop.isPending} onClick={() => stop.mutate()}>
+            <Pause aria-hidden />
+            Stop live feed
+          </Button>
+        ) : (
+          <Button
+            variant="secondary"
+            loading={start.isPending}
+            onClick={() =>
+              start.mutate(
+                { rows_per_minute: 6, seed: 7 },
+                { onError: (e) => toast.error(errorMessage(e)) },
+              )
+            }
+          >
+            <Play aria-hidden />
+            Start live feed
+          </Button>
+        )}
+      </div>
+      {live && stream.data ? (
+        <p className="mt-2 text-body-sm text-ink-muted" aria-live="polite">
+          Live feed: {stream.data.cursor} of {stream.data.total_rows} rows,{' '}
+          {stream.data.rows_per_minute} a minute.
+        </p>
+      ) : null}
+      {batchId ? <ImportProgress batchId={batchId} /> : null}
+      {accuracy.data && accuracy.data.scored_rows > 0 ? (
+        <table className="mt-6 w-full max-w-xl text-body-sm">
+          <caption className="mb-2 text-left text-ink-muted">
+            Online accuracy against the hidden labels ({accuracy.data.scored_rows} rows, first
+            prediction per row)
+          </caption>
+          <thead>
+            <tr className="text-left text-ink-muted">
+              <th className="py-1 font-normal">Model</th>
+              <th className="py-1 font-normal">Band</th>
+              <th className="py-1 text-right font-normal">Rows</th>
+              <th className="py-1 text-right font-normal">Accuracy</th>
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {accuracy.data.bands.map((b) => (
+              <tr key={`${b.model_version}-${b.band}`} className="border-t border-hairline">
+                <td className="py-1">{b.model_version}</td>
+                <td className="py-1">{BAND_LABEL[b.band] ?? b.band}</td>
+                <td className="py-1 text-right">{b.rows}</td>
+                <td className="py-1 text-right">
+                  {b.accuracy === null || b.accuracy === undefined
+                    ? '—'
+                    : `${Math.round(b.accuracy * 100)}%`}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
+  );
+}
+
 function Security({ isDemo }: { isDemo: boolean }) {
   return (
     <section
@@ -312,6 +451,7 @@ export default function SettingsPage() {
           />
         </section>
         {me.data ? <Security isDemo={me.data.is_demo ?? false} /> : null}
+        {me.data?.is_demo ? <ReplayData /> : null}
         {import.meta.env.DEV ? <DemoData /> : null}
       </div>
     </>

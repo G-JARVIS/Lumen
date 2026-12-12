@@ -314,6 +314,108 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/demo/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replay N days of held-out dataset rows now (simulated timeline, hidden labels) */
+        post: operations["replay_heldout_days_api_v1_demo_replay_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/replay/accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Online accuracy of first predictions on replayed rows, against the hidden labels */
+        get: operations["replay_online_accuracy_api_v1_demo_replay_accuracy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/replay/live": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** State of the paced live replay */
+        get: operations["get_replay_stream_api_v1_demo_replay_live_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/replay/live/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** (Re)start a paced live replay: rows fall due at rows_per_minute from now */
+        post: operations["start_replay_stream_api_v1_demo_replay_live_start_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/replay/live/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Stop the paced live replay */
+        post: operations["stop_replay_stream_api_v1_demo_replay_live_stop_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/demo/replay/live/tick": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ingest the live-replay rows that have fallen due (idempotent; the UI polls this) */
+        post: operations["tick_replay_stream_api_v1_demo_replay_live_tick_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/demo/simulate": {
         parameters: {
             query?: never;
@@ -1941,6 +2043,101 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** ReplayAccuracyBand */
+        ReplayAccuracyBand: {
+            /** Accuracy */
+            accuracy: number | null;
+            /** Band */
+            band: string;
+            /** Correct */
+            correct: number;
+            /** Model Version */
+            model_version: string;
+            /** Rows */
+            rows: number;
+        };
+        /** ReplayAccuracyResponse */
+        ReplayAccuracyResponse: {
+            /** Bands */
+            bands: components["schemas"]["ReplayAccuracyBand"][];
+            /** Labelled Rows */
+            labelled_rows: number;
+            /** Scored Rows */
+            scored_rows: number;
+        };
+        /** ReplayRequest */
+        ReplayRequest: {
+            /**
+             * Days
+             * @default 60
+             */
+            days: number;
+            /**
+             * Seed
+             * @default 42
+             */
+            seed: number;
+            /** Start Date */
+            start_date?: string | null;
+        };
+        /** ReplayRunResponse */
+        ReplayRunResponse: {
+            batch: components["schemas"]["ImportBatchResponse"] | null;
+            /** Duplicates Skipped */
+            duplicates_skipped: number;
+            /** Imported Rows */
+            imported_rows: number;
+            /** Labels Stored */
+            labels_stored: number;
+            /**
+             * Provenance
+             * @default simulated timeline, replayed from held-out dataset rows
+             */
+            provenance: string;
+            /** Total Rows */
+            total_rows: number;
+        };
+        /** ReplayStreamResponse */
+        ReplayStreamResponse: {
+            /** Active */
+            active: boolean;
+            /** Cursor */
+            cursor: number;
+            /** Rows Per Minute */
+            rows_per_minute: number;
+            /** Seed */
+            seed: number;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Total Rows */
+            total_rows: number;
+        };
+        /** ReplayStreamStartRequest */
+        ReplayStreamStartRequest: {
+            /**
+             * Rows Per Minute
+             * @default 6
+             */
+            rows_per_minute: number;
+            /**
+             * Seed
+             * @default 7
+             */
+            seed: number;
+        };
+        /** ReplayTickResponse */
+        ReplayTickResponse: {
+            /** Batch Id */
+            batch_id: string | null;
+            /** Ingested */
+            ingested: number;
+            /** Labels Stored */
+            labels_stored: number;
+            stream: components["schemas"]["ReplayStreamResponse"] | null;
+        };
         /** SmsIngestRequest */
         SmsIngestRequest: {
             /** Text */
@@ -3292,6 +3489,251 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    replay_heldout_days_api_v1_demo_replay_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayRunResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replay_online_accuracy_api_v1_demo_replay_accuracy_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayAccuracyResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_replay_stream_api_v1_demo_replay_live_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayStreamResponse"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    start_replay_stream_api_v1_demo_replay_live_start_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplayStreamStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayStreamResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stop_replay_stream_api_v1_demo_replay_live_stop_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayStreamResponse"] | null;
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    tick_replay_stream_api_v1_demo_replay_live_tick_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplayTickResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

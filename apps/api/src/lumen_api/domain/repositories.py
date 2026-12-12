@@ -27,6 +27,9 @@ from lumen_api.domain.entities import (
     PredictionWrite,
     RecurringCandidateEntity,
     RefreshToken,
+    ReplayAccuracyRow,
+    ReplayLabelWrite,
+    ReplayStream,
     Transaction,
     TransactionFilter,
     TransactionSource,
@@ -692,3 +695,21 @@ class RecurringRepository(Protocol):
     async def update_status_for_user(
         self, user_id: UUID, candidate_id: UUID, status: str
     ) -> RecurringCandidateEntity | None: ...
+
+
+class ReplayRepository(Protocol):
+    """Hidden replay labels and live-stream state. Every method is scoped by ``user_id``."""
+
+    async def add_labels(self, *, user_id: UUID, labels: Sequence[ReplayLabelWrite]) -> int: ...
+
+    async def count_labels(self, user_id: UUID) -> int: ...
+
+    async def accuracy_by_version_and_band(self, user_id: UUID) -> list[ReplayAccuracyRow]: ...
+
+    async def get_stream(self, user_id: UUID) -> ReplayStream | None: ...
+
+    async def save_stream(self, stream: ReplayStream) -> ReplayStream: ...
+
+    async def advance_stream(
+        self, *, user_id: UUID, expected_cursor: int, new_cursor: int, active: bool
+    ) -> bool: ...

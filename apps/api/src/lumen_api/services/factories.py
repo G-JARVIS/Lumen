@@ -22,6 +22,7 @@ from lumen_api.repositories.insight_repo import (
 )
 from lumen_api.repositories.ml_repo import SqlAlchemyMlRepository
 from lumen_api.repositories.notification_repo import SqlAlchemyNotificationRepository
+from lumen_api.repositories.replay_repo import SqlAlchemyReplayRepository
 from lumen_api.repositories.transaction_repo import SqlAlchemyTransactionRepository
 from lumen_api.repositories.user_repo import (
     SqlAlchemyRefreshTokenRepository,
@@ -51,6 +52,7 @@ from lumen_api.services.ml_service import (
     load_categorizer_bundle,
 )
 from lumen_api.services.notification_service import NotificationService
+from lumen_api.services.replay_service import ReplayService
 from lumen_api.services.transaction_service import TransactionService
 from lumen_api.services.wallet_service import WalletService
 
@@ -357,4 +359,14 @@ def build_ingestion_service(
         import_batch_repo=SqlAlchemyImportBatchRepository(session),
         batch_dispatcher=_celery_dispatch_import_batch if cfg.ml_celery_enabled else None,
         inline_runner=_inline,
+    )
+
+
+def build_replay_service(session: AsyncSession, settings: Settings | None = None) -> ReplayService:
+    """Construct ReplayService (held-out dataset replay for the demo account)."""
+    cfg = settings or get_settings()
+    return ReplayService(
+        settings=cfg,
+        ingestion_service=build_ingestion_service(session, cfg),
+        replay_repo=SqlAlchemyReplayRepository(session),
     )

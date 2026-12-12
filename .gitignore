@@ -61,3 +61,4 @@ ml/mlflow.db
 # Local editor / assistant configuration
 CLAUDE.md
 .claude/
+ml/data/replay/

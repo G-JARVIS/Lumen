@@ -714,3 +714,53 @@ class RecurringCandidateModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False
     )
+
+
+class ReplayLabelModel(Base):
+    """True label of a replayed held-out row (migration 0008). Evaluation only: never read by the
+    product's categorisation, review or analytics paths."""
+
+    __tablename__ = "replay_labels"
+    __table_args__ = (
+        UniqueConstraint("transaction_id", name="uq_replay_labels_transaction"),
+        Index("ix_replay_labels_user_created", "user_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False
+    )
+    transaction_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("transactions.id", ondelete="CASCADE"), nullable=False
+    )
+    row_key: Mapped[str] = mapped_column(String(32), nullable=False)
+    split: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_dataset: Mapped[str] = mapped_column(String(64), nullable=False)
+    true_label: Mapped[str] = mapped_column(String(120), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )
+
+
+class ReplayStreamModel(Base):
+    """Paced live replay for one user (migration 0008): rows become due at a fixed rate from
+    ``started_at``; ``cursor`` counts rows already ingested."""
+
+    __tablename__ = "replay_streams"
+    __table_args__ = (
+        CheckConstraint("cursor >= 0", name="ck_replay_streams_cursor"),
+        CheckConstraint("rows_per_minute > 0", name="ck_replay_streams_rate"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    seed: Mapped[int] = mapped_column(Integer, nullable=False)
+    rows_per_minute: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_rows: Mapped[int] = mapped_column(Integer, nullable=False)
+    cursor: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=_utcnow, nullable=False
+    )

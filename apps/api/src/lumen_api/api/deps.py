@@ -26,6 +26,7 @@ from lumen_api.services.factories import (
     build_insight_service,
     build_ml_service,
     build_notification_service,
+    build_replay_service,
     build_transaction_service,
     build_wallet_service,
 )
@@ -43,6 +44,7 @@ from lumen_api.services.rate_limit import (
     RateLimiter,
     RedisWithFallbackRateLimiter,
 )
+from lumen_api.services.replay_service import ReplayService
 from lumen_api.services.transaction_service import TransactionService
 from lumen_api.services.wallet_service import WalletService
 
@@ -177,6 +179,13 @@ def get_demo_service(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> DemoService:
     return build_demo_service(session, settings)
+
+
+def get_replay_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ReplayService:
+    return build_replay_service(session, settings)
 
 
 async def require_admin(

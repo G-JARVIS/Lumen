@@ -614,3 +614,36 @@ class RecurringCandidateEntity:
     status: str
     created_at: datetime
     updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayLabelWrite:
+    """Hidden true label of one replayed held-out row, linked to the transaction it became."""
+
+    transaction_id: UUID
+    row_key: str
+    split: str
+    source_dataset: str
+    true_label: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReplayAccuracyRow:
+    """Online accuracy of the first prediction on replayed rows, per model version and band."""
+
+    model_version: str
+    band: str
+    rows: int
+    correct: int
+
+
+@dataclass(slots=True)
+class ReplayStream:
+    user_id: UUID
+    seed: int
+    rows_per_minute: int
+    total_rows: int
+    cursor: int
+    active: bool
+    started_at: datetime
+    updated_at: datetime

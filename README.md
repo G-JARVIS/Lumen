@@ -164,6 +164,16 @@ docker compose --profile web up --build -d
 
 Both serve `http://localhost:5173`; run only one. Register an account, then use the development-only **Simulate** action on the dashboard to fill it with realistic transactions.
 
+### Demo mode (single tenant)
+
+Set `DEMO_MODE_ENABLED=true`, `DEMO_USER_EMAIL` and `DEMO_USER_PASSWORD` in `.env` (and leave `REGISTRATION_ENABLED` empty or `false`: registration is closed by default in production). Then seed the account and sign in with **Enter demo**:
+
+```bash
+docker compose exec api python -m lumen_api.cli seed-demo
+```
+
+The demo's data is **simulated or replayed from held-out data, not real money**. Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The transaction text comes from the held-out evaluation splits (`final_test`, `merchant_heldout`), and only from rows whose text and merchant appear in no training or validation file. Build that pool once with `python -m ml.data.replay build` (needs the processed datasets). The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy.
+
 ### ML artifacts
 
 Trained model binaries (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. Without them the API still runs: categorisation falls back to the deterministic rules layer. To build the production categoriser locally:

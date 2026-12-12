@@ -2,7 +2,7 @@ import hashlib
 import logging
 from collections import Counter
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
@@ -53,6 +53,8 @@ class IngestionResult:
     imported_rows: int
     duplicates_skipped: int
     transactions: list[Transaction]
+    #: ``external_id`` of the raw row behind each entry of ``transactions`` (same order).
+    created_external_ids: list[str | None] = field(default_factory=list)
 
 
 @dataclass(frozen=True, slots=True)
@@ -426,10 +428,12 @@ class IngestionService:
 
             seen_in_batch: set[str] = set()
             to_insert: list[IngestedTransactionInput] = []
-            for item, row_hash in prepared:
+            inserted_external_ids: list[str | None] = []
+            for (item, row_hash), raw in zip(prepared, raw_items, strict=True):
                 if row_hash in existing_hashes or row_hash in seen_in_batch:
                     continue
                 seen_in_batch.add(row_hash)
+                inserted_external_ids.append(raw.external_id)
                 item.source = source.source_type
                 item.import_batch_id = batch.id
                 to_insert.append(item)
@@ -470,4 +474,5 @@ class IngestionService:
             imported_rows=len(created),
             duplicates_skipped=total_rows - len(created),
             transactions=created,
+            created_external_ids=inserted_external_ids,
         )

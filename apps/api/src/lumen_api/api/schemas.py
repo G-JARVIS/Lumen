@@ -575,6 +575,58 @@ class DemoSimulateRequest(BaseModel):
     wallet_id: UUID | None = None
 
 
+class ReplayRequest(BaseModel):
+    days: int = Field(default=60, ge=1, le=365)
+    start_date: date | None = None
+    seed: int = Field(default=42, ge=0, le=2_147_483_647)
+
+
+class ReplayRunResponse(BaseModel):
+    batch: ImportBatchResponse | None
+    total_rows: int
+    imported_rows: int
+    duplicates_skipped: int
+    labels_stored: int
+    provenance: str = "simulated timeline, replayed from held-out dataset rows"
+
+
+class ReplayStreamStartRequest(BaseModel):
+    rows_per_minute: int = Field(default=6, ge=1, le=600)
+    seed: int = Field(default=7, ge=0, le=2_147_483_647)
+
+
+class ReplayStreamResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    seed: int
+    rows_per_minute: int
+    total_rows: int
+    cursor: int
+    active: bool
+    started_at: datetime
+
+
+class ReplayTickResponse(BaseModel):
+    stream: ReplayStreamResponse | None
+    ingested: int
+    labels_stored: int
+    batch_id: UUID | None
+
+
+class ReplayAccuracyBand(BaseModel):
+    model_version: str
+    band: str
+    rows: int
+    correct: int
+    accuracy: float | None
+
+
+class ReplayAccuracyResponse(BaseModel):
+    labelled_rows: int
+    scored_rows: int
+    bands: list[ReplayAccuracyBand]
+
+
 # --- ML Categorization & Active Learning ---
 
 

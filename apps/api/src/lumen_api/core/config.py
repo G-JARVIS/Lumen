@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -60,6 +60,9 @@ class Settings(BaseSettings):
 
     # Demo / Simulator
     demo_stream_enabled: bool = True
+    # Held-out dataset replay (ml/data/replay.py). Empty path = the default pool location.
+    replay_pool_path: str | None = None
+    replay_max_rows_per_tick: int = Field(default=200, ge=1, le=5000)
 
     # ML Categorizer & Celery
     ml_model_name: str = "transaction_categorizer"

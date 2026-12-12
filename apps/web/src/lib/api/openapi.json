@@ -2783,6 +2783,249 @@
         "title": "RegisterRequest",
         "type": "object"
       },
+      "ReplayAccuracyBand": {
+        "properties": {
+          "accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy"
+          },
+          "band": {
+            "title": "Band",
+            "type": "string"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "integer"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "model_version",
+          "band",
+          "rows",
+          "correct",
+          "accuracy"
+        ],
+        "title": "ReplayAccuracyBand",
+        "type": "object"
+      },
+      "ReplayAccuracyResponse": {
+        "properties": {
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayAccuracyBand"
+            },
+            "title": "Bands",
+            "type": "array"
+          },
+          "labelled_rows": {
+            "title": "Labelled Rows",
+            "type": "integer"
+          },
+          "scored_rows": {
+            "title": "Scored Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "labelled_rows",
+          "scored_rows",
+          "bands"
+        ],
+        "title": "ReplayAccuracyResponse",
+        "type": "object"
+      },
+      "ReplayRequest": {
+        "properties": {
+          "days": {
+            "default": 60,
+            "maximum": 365.0,
+            "minimum": 1.0,
+            "title": "Days",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 42,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "start_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start Date"
+          }
+        },
+        "title": "ReplayRequest",
+        "type": "object"
+      },
+      "ReplayRunResponse": {
+        "properties": {
+          "batch": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ImportBatchResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "duplicates_skipped": {
+            "title": "Duplicates Skipped",
+            "type": "integer"
+          },
+          "imported_rows": {
+            "title": "Imported Rows",
+            "type": "integer"
+          },
+          "labels_stored": {
+            "title": "Labels Stored",
+            "type": "integer"
+          },
+          "provenance": {
+            "default": "simulated timeline, replayed from held-out dataset rows",
+            "title": "Provenance",
+            "type": "string"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "batch",
+          "total_rows",
+          "imported_rows",
+          "duplicates_skipped",
+          "labels_stored"
+        ],
+        "title": "ReplayRunResponse",
+        "type": "object"
+      },
+      "ReplayStreamResponse": {
+        "properties": {
+          "active": {
+            "title": "Active",
+            "type": "boolean"
+          },
+          "cursor": {
+            "title": "Cursor",
+            "type": "integer"
+          },
+          "rows_per_minute": {
+            "title": "Rows Per Minute",
+            "type": "integer"
+          },
+          "seed": {
+            "title": "Seed",
+            "type": "integer"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seed",
+          "rows_per_minute",
+          "total_rows",
+          "cursor",
+          "active",
+          "started_at"
+        ],
+        "title": "ReplayStreamResponse",
+        "type": "object"
+      },
+      "ReplayStreamStartRequest": {
+        "properties": {
+          "rows_per_minute": {
+            "default": 6,
+            "maximum": 600.0,
+            "minimum": 1.0,
+            "title": "Rows Per Minute",
+            "type": "integer"
+          },
+          "seed": {
+            "default": 7,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          }
+        },
+        "title": "ReplayStreamStartRequest",
+        "type": "object"
+      },
+      "ReplayTickResponse": {
+        "properties": {
+          "batch_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Id"
+          },
+          "ingested": {
+            "title": "Ingested",
+            "type": "integer"
+          },
+          "labels_stored": {
+            "title": "Labels Stored",
+            "type": "integer"
+          },
+          "stream": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplayStreamResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "stream",
+          "ingested",
+          "labels_stored",
+          "batch_id"
+        ],
+        "title": "ReplayTickResponse",
+        "type": "object"
+      },
       "SmsIngestRequest": {
         "properties": {
           "text": {
@@ -5256,6 +5499,328 @@
         "summary": "Create a custom user category",
         "tags": [
           "categories"
+        ]
+      }
+    },
+    "/api/v1/demo/replay": {
+      "post": {
+        "operationId": "replay_heldout_days_api_v1_demo_replay_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayRunResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Replay N days of held-out dataset rows now (simulated timeline, hidden labels)",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/replay/accuracy": {
+      "get": {
+        "operationId": "replay_online_accuracy_api_v1_demo_replay_accuracy_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayAccuracyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Online accuracy of first predictions on replayed rows, against the hidden labels",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/replay/live": {
+      "get": {
+        "operationId": "get_replay_stream_api_v1_demo_replay_live_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReplayStreamResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Replay Stream Api V1 Demo Replay Live Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "State of the paced live replay",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/replay/live/start": {
+      "post": {
+        "operationId": "start_replay_stream_api_v1_demo_replay_live_start_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplayStreamStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayStreamResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "(Re)start a paced live replay: rows fall due at rows_per_minute from now",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/replay/live/stop": {
+      "post": {
+        "operationId": "stop_replay_stream_api_v1_demo_replay_live_stop_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ReplayStreamResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Stop Replay Stream Api V1 Demo Replay Live Stop Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Stop the paced live replay",
+        "tags": [
+          "demo"
+        ]
+      }
+    },
+    "/api/v1/demo/replay/live/tick": {
+      "post": {
+        "operationId": "tick_replay_stream_api_v1_demo_replay_live_tick_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReplayTickResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Ingest the live-replay rows that have fallen due (idempotent; the UI polls this)",
+        "tags": [
+          "demo"
         ]
       }
     },

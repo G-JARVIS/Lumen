@@ -155,3 +155,67 @@ export function useSimulateDemo() {
     onSettled: () => invalidateAll(qc, [...TRANSACTION_DEPENDENTS, qk.notifications.all]),
   });
 }
+
+/**
+ * Demo account only: replay held-out dataset rows on a simulated timeline. The rows' true categories
+ * stay on the server (evaluation table) and only come back as online accuracy.
+ */
+export function useReplayDays() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S['ReplayRequest']) => unwrap(api.POST('/api/v1/demo/replay', { body })),
+    onSuccess: (r) => {
+      if (r.batch && isImportRunning(r.batch)) activeImports.add(r.batch.id);
+    },
+    onSettled: () =>
+      invalidateAll(qc, [...TRANSACTION_DEPENDENTS, qk.notifications.all, qk.replay.all]),
+  });
+}
+
+export function useReplayStream(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.replay.stream,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/demo/replay/live', { signal })),
+    enabled,
+  });
+}
+
+export function useStartReplayStream() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: S['ReplayStreamStartRequest']) =>
+      unwrap(api.POST('/api/v1/demo/replay/live/start', { body })),
+    onSuccess: (stream) => qc.setQueryData(qk.replay.stream, stream),
+  });
+}
+
+export function useStopReplayStream() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/demo/replay/live/stop')),
+    onSuccess: (stream) => qc.setQueryData(qk.replay.stream, stream),
+  });
+}
+
+/** Ingests the live-replay rows that have fallen due. Polled while the live feed runs. */
+export function useReplayTick() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(api.POST('/api/v1/demo/replay/live/tick')),
+    onSuccess: (tick) => {
+      qc.setQueryData(qk.replay.stream, tick.stream);
+      if (tick.ingested > 0) {
+        if (tick.batch_id) activeImports.add(tick.batch_id);
+        void invalidateAll(qc, [...TRANSACTION_DEPENDENTS, qk.replay.accuracy]);
+      }
+    },
+  });
+}
+
+export function useReplayAccuracy(enabled: boolean) {
+  return useQuery({
+    queryKey: qk.replay.accuracy,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/demo/replay/accuracy', { signal })),
+    enabled,
+  });
+}

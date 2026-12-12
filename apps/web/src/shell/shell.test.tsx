@@ -126,6 +126,57 @@ describe('sign-in options from GET /auth/config', () => {
   });
 });
 
+describe('held-out replay panel (Settings, demo account only)', () => {
+  const demoUser = { ...TEST_USER, email: 'demo@example.com', is_demo: true };
+
+  it('labels the data as replayed, replays 60 days and shows accuracy per band', async () => {
+    session.signIn('token', demoUser);
+    const { calls } = stubApi({
+      'GET /api/v1/wallets': [TEST_WALLET],
+      'GET /api/v1/notifications': [],
+      'GET /api/v1/categories': [],
+      'GET /api/v1/auth/me': demoUser,
+      'GET /api/v1/demo/replay/live': null,
+      'GET /api/v1/demo/replay/accuracy': {
+        labelled_rows: 10,
+        scored_rows: 10,
+        bands: [
+          { model_version: 'v3.0', band: 'auto_apply', rows: 6, correct: 5, accuracy: 0.8333 },
+          { model_version: 'v3.0', band: 'review', rows: 4, correct: 2, accuracy: 0.5 },
+        ],
+      },
+      'POST /api/v1/demo/replay': {
+        batch: null,
+        total_rows: 312,
+        imported_rows: 0,
+        duplicates_skipped: 312,
+        labels_stored: 0,
+        provenance: 'simulated timeline, replayed from held-out dataset rows',
+      },
+    });
+    const user = userEvent.setup();
+    renderApp('/settings');
+    const panel = (await screen.findByRole('heading', { name: 'Replay held-out data' })).closest(
+      'section',
+    )!;
+    expect(panel).toHaveTextContent(/never trained on/i);
+    const table = await within(panel).findByRole('table');
+    expect(within(table).getByText('Auto-applied')).toBeInTheDocument();
+    expect(within(table).getByText('83%')).toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: 'Replay 60 days' }));
+    await waitFor(() => expect(calls).toContain('POST /api/v1/demo/replay'));
+  });
+
+  it('is not shown to a regular account', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi();
+    renderApp('/settings');
+    expect(await screen.findByRole('heading', { name: 'Security' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Replay held-out data' })).not.toBeInTheDocument();
+  });
+});
+
 describe('route guards', () => {
   it('sends a signed-out visitor to /login, keeping where they were going', async () => {
     stubApi({ 'POST /api/v1/auth/refresh': new Response('{}', { status: 401 }) });
