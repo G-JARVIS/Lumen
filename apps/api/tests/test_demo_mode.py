@@ -16,6 +16,7 @@ from lumen_api.services.factories import build_demo_service
 DEMO_EMAIL = "demo@example.com"
 DEMO_PASSWORD = "demo-password-for-tests-only"
 ADMIN_TOKEN = "admin-token-for-tests-only"
+CONFIRM = {"confirm": True}
 
 
 def _settings(**overrides: Any) -> Settings:
@@ -44,9 +45,11 @@ def _use(app: FastAPI, settings: Settings) -> None:
     app.dependency_overrides[get_settings] = lambda: settings
 
 
-async def _seed(factory: async_sessionmaker[AsyncSession], settings: Settings) -> str:
+async def _seed(
+    factory: async_sessionmaker[AsyncSession], settings: Settings, *, confirmed: bool = False
+) -> str:
     async with factory() as session:
-        result = await build_demo_service(session, settings).seed()
+        result = await build_demo_service(session, settings).seed(confirmed=confirmed)
     return str(result.user_id)
 
 
@@ -156,7 +159,9 @@ async def test_enter_demo_is_404_when_disabled_or_not_seeded(
 
 
 async def test_reset_demo_is_admin_only_and_restores_seeded_state(
-    test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]], client: AsyncClient
+    test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
+    client: AsyncClient,
+    backups: list[str],
 ) -> None:
     app, factory = test_app
     settings = _demo_settings()
@@ -183,21 +188,29 @@ async def test_reset_demo_is_admin_only_and_restores_seeded_state(
 
     # No token configured: the endpoint does not exist.
     _use(app, _demo_settings(admin_token=None))
-    assert (await client.post("/api/v1/admin/demo/reset")).status_code == 404
+    assert (await client.post("/api/v1/admin/demo/reset", json=CONFIRM)).status_code == 404
     _use(app, settings)
-    assert (await client.post("/api/v1/admin/demo/reset")).status_code == 403
-    wrong = await client.post("/api/v1/admin/demo/reset", headers={"X-Admin-Token": "nope"})
+    assert (await client.post("/api/v1/admin/demo/reset", json=CONFIRM)).status_code == 403
+    wrong = await client.post(
+        "/api/v1/admin/demo/reset", json=CONFIRM, headers={"X-Admin-Token": "nope"}
+    )
     assert wrong.status_code == 403
     # A signed-in demo user is not an admin either.
-    assert (await client.post("/api/v1/admin/demo/reset", headers=headers)).status_code == 403
+    assert (
+        await client.post("/api/v1/admin/demo/reset", json=CONFIRM, headers=headers)
+    ).status_code == 403
 
-    reset = await client.post("/api/v1/admin/demo/reset", headers={"X-Admin-Token": ADMIN_TOKEN})
+    reset = await client.post(
+        "/api/v1/admin/demo/reset", json=CONFIRM, headers={"X-Admin-Token": ADMIN_TOKEN}
+    )
     assert reset.status_code == 200, reset.text
     body = reset.json()
     assert body["user_id"] == demo_id
     assert body["created_user"] is False
     assert body["purged_rows"]["transactions"] == 1
     assert body["purged_rows"]["wallets"] == 5
+    assert body["backup_file"] == "fake-1.dump"
+    assert len(backups) == 1
 
     # Same user id, so the demo session survives the reset; the data is back to the seed.
     assert (await client.get("/api/v1/transactions", headers=headers)).json()["items"] == []
@@ -207,7 +220,9 @@ async def test_reset_demo_is_admin_only_and_restores_seeded_state(
 
 
 async def test_reset_and_purge_never_touch_other_users(
-    test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]], client: AsyncClient
+    test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
+    client: AsyncClient,
+    backups: list[str],
 ) -> None:
     app, factory = test_app
     _use(app, _settings(registration_enabled=True))
@@ -223,7 +238,7 @@ async def test_reset_and_purge_never_touch_other_users(
     settings = _demo_settings()
     _use(app, settings)
     await _seed(factory, settings)
-    await _seed(factory, settings)  # a reset
+    await _seed(factory, settings, confirmed=True)  # a reset
 
     wallets = (await client.get("/api/v1/wallets", headers=other)).json()
     assert [w["id"] for w in wallets] == [wallet["id"]]

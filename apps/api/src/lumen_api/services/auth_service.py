@@ -100,6 +100,15 @@ class AuthService:
         if not self._settings.demo_mode_enabled or demo_email is None:
             raise NotFoundError(code="DEMO_DISABLED", message="Demo mode is not enabled.")
         user = await self._users.get_by_email(demo_email)
+        if user is not None and not user.is_demo:
+            # Password-less sign-in must never open an ordinary account that has this address.
+            raise NotFoundError(
+                code="DEMO_ACCOUNT_NOT_FLAGGED",
+                message=(
+                    "The configured demo account is not flagged as a demo account "
+                    "(run the mark-demo command if it really is one)."
+                ),
+            )
         if user is None or not user.is_active:
             raise NotFoundError(
                 code="DEMO_NOT_SEEDED",
@@ -107,11 +116,8 @@ class AuthService:
             )
         return await self._issue_tokens(user=user, family_id=uuid4())
 
-    def is_demo_user(self, user: User) -> bool:
-        return self._settings.is_demo_email(user.email)
-
     def _forbid_demo(self, user: User, *, action: str) -> None:
-        if self.is_demo_user(user):
+        if user.is_demo:
             raise AuthorizationError(
                 code="DEMO_ACCOUNT_LOCKED",
                 message=f"The shared demo account cannot {action}.",

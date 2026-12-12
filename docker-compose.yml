@@ -57,6 +57,7 @@ services:
       - ./apps/api/alembic:/app/alembic
       - ./apps/api/tests:/app/tests
       - ./ml:/app/ml
+      - ./backups:/app/backups
     depends_on:
       postgres:
         condition: service_healthy

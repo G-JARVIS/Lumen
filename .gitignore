@@ -47,6 +47,9 @@ Thumbs.db
 # Evaluation / training outputs (promote with --promote; see ml/output_guard.py)
 ml/artifacts/_scratch/
 
+# Database backups taken before a demo reset (they hold every account's data)
+/backups/
+
 # Credentials
 kaggle.json
 **/kaggle.json

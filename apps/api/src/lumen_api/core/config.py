@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     demo_user_full_name: str = "Demo User"
     #: Shared secret for admin-only endpoints (X-Admin-Token). Unset: those endpoints are 404.
     admin_token: SecretStr | None = None
+    #: pg_dump backups taken before a demo reset deletes anything (git-ignored).
+    backup_dir: str = "backups"
 
     # Demo / Simulator
     demo_stream_enabled: bool = True
@@ -100,11 +102,6 @@ class Settings(BaseSettings):
         if not self.demo_user_email:
             return None
         return self.demo_user_email.strip().lower()
-
-    def is_demo_email(self, email: str) -> bool:
-        """True when ``email`` belongs to the configured demo user."""
-        demo = self.demo_email_normalized
-        return demo is not None and email.strip().lower() == demo
 
 
 @lru_cache

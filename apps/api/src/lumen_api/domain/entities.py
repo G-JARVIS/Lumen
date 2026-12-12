@@ -76,6 +76,8 @@ class User:
     created_at: datetime
     updated_at: datetime
     timezone: str = DEFAULT_USER_TIMEZONE
+    #: Only a flagged account may be erased by the demo seed/reset (ADR-0016).
+    is_demo: bool = False
 
 
 @dataclass(slots=True)

@@ -38,6 +38,7 @@ from lumen_api.services.analytics_service import AnalyticsService
 from lumen_api.services.auth_service import AuthService
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.category_service import CategoryService
+from lumen_api.services.database_backup import DatabaseBackup, pg_dump_backup
 from lumen_api.services.demo_service import DemoService
 from lumen_api.services.event_bus import InProcessEventBus
 from lumen_api.services.forecast_cache import (
@@ -333,6 +334,11 @@ def build_auth_service(session: AsyncSession, settings: Settings) -> AuthService
     )
 
 
+def build_database_backup(settings: Settings) -> DatabaseBackup:
+    """pg_dump of the configured database into BACKUP_DIR."""
+    return pg_dump_backup(settings.database_url, resolve_repo_path(settings.backup_dir))
+
+
 def build_demo_service(session: AsyncSession, settings: Settings) -> DemoService:
     """Construct DemoService (seed and reset of the single demo account)."""
     return DemoService(
@@ -343,6 +349,7 @@ def build_demo_service(session: AsyncSession, settings: Settings) -> DemoService
         wallet_service=build_wallet_service(session),
         budget_service=build_budget_command_service(session, settings),
         goal_service=build_goal_service(session),
+        backup=build_database_backup(settings),
     )
 
 

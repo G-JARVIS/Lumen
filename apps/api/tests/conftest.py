@@ -1,5 +1,6 @@
 import os
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -13,6 +14,7 @@ from lumen_api.api.deps import get_rate_limiter
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.core.database import Base, get_db_session
 from lumen_api.main import create_app
+from lumen_api.services.database_backup import BackupFile
 from lumen_api.services.rate_limit import InMemoryRateLimiter
 
 
@@ -74,3 +76,16 @@ async def client(
     app, _ = test_app
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         yield ac
+
+
+@pytest.fixture
+def backups(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[str]:
+    """Replace pg_dump (the tests run on SQLite) and record each backup's reason."""
+    taken: list[str] = []
+
+    async def _fake(reason: str) -> BackupFile:
+        taken.append(reason)
+        return BackupFile(path=tmp_path / f"fake-{len(taken)}.dump", bytes=1)
+
+    monkeypatch.setattr(factories, "build_database_backup", lambda _settings: _fake)
+    return taken

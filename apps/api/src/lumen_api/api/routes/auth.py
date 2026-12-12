@@ -43,18 +43,12 @@ def _clear_refresh_cookie(response: Response, *, settings: Settings) -> None:
     )
 
 
-def _user_response(user: User, settings: Settings) -> UserResponse:
-    return UserResponse.model_validate(user).model_copy(
-        update={"is_demo": settings.is_demo_email(user.email)}
-    )
-
-
 def _auth_response(result: AuthResult, response: Response, settings: Settings) -> AuthResponse:
     _set_refresh_cookie(response, token=result.refresh_token, settings=settings)
     return AuthResponse(
         access_token=result.access_token,
         expires_in=result.expires_in,
-        user=_user_response(result.user, settings),
+        user=UserResponse.model_validate(result.user),
     )
 
 
@@ -181,9 +175,8 @@ async def logout(
 )
 async def me(
     current_user: Annotated[User, Depends(get_current_user)],
-    settings: Annotated[Settings, Depends(get_settings)],
 ) -> UserResponse:
-    return _user_response(current_user, settings)
+    return UserResponse.model_validate(current_user)
 
 
 @router.post(

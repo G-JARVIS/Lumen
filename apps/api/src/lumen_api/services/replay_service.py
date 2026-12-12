@@ -65,7 +65,7 @@ class ReplayService:
         self._pool_path = Path(settings.replay_pool_path) if settings.replay_pool_path else None
 
     def _require_demo(self, user: User) -> None:
-        if not (self._settings.demo_mode_enabled and self._settings.is_demo_email(user.email)):
+        if not (self._settings.demo_mode_enabled and user.is_demo):
             raise AuthorizationError(
                 code="REPLAY_DEMO_ONLY",
                 message="Dataset replay runs only for the demo account.",

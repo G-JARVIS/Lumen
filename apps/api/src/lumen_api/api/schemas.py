@@ -76,6 +76,16 @@ class DeleteAccountRequest(BaseModel):
     password: str = Field(min_length=1, max_length=128)
 
 
+class DemoResetRequest(BaseModel):
+    confirm: bool = Field(
+        default=False,
+        description=(
+            "Must be true to delete the demo account's data. Otherwise the call answers 409 with "
+            "the row counts it would remove."
+        ),
+    )
+
+
 class DemoResetResponse(BaseModel):
     user_id: UUID
     created_user: bool
@@ -83,6 +93,8 @@ class DemoResetResponse(BaseModel):
     wallets: int
     budgets: int
     goals: int
+    #: File name of the backup taken first; null when there was nothing to delete.
+    backup_file: str | None
 
 
 # --- Wallets & Transfers ---

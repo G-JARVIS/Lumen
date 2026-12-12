@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, status
 
 from lumen_api.api.deps import get_demo_service, get_model_lifecycle_service, require_admin
 from lumen_api.api.schemas import (
+    DemoResetRequest,
     DemoResetResponse,
     EligibleMerchantResponse,
     ErrorResponse,
@@ -25,12 +26,14 @@ router = APIRouter(
 @router.post(
     "/demo/reset",
     response_model=DemoResetResponse,
-    summary="Restore the demo account to its seeded state (admin only, X-Admin-Token)",
+    summary="Back up, then restore the demo account to its seeded state (admin, X-Admin-Token)",
+    responses={409: {"model": ErrorResponse}},
 )
 async def reset_demo(
+    payload: DemoResetRequest,
     demo_service: Annotated[DemoService, Depends(get_demo_service)],
 ) -> DemoResetResponse:
-    result = await demo_service.seed()
+    result = await demo_service.seed(confirmed=payload.confirm)
     return DemoResetResponse(
         user_id=result.user_id,
         created_user=result.created_user,
@@ -38,6 +41,7 @@ async def reset_demo(
         wallets=result.wallets,
         budgets=result.budgets,
         goals=result.goals,
+        backup_file=result.backup.path.name if result.backup is not None else None,
     )
 
 

@@ -55,7 +55,10 @@ class UserRepository(Protocol):
         email: str,
         password_hash: str,
         full_name: str | None,
+        is_demo: bool = False,
     ) -> User: ...
+
+    async def mark_demo(self, user_id: UUID) -> None: ...
 
     async def update_password_hash(self, user_id: UUID, password_hash: str) -> None: ...
 
@@ -63,9 +66,13 @@ class UserRepository(Protocol):
 
 
 class UserDataRepository(Protocol):
-    """Removes every row a user owns, keeping the account, its sessions and the audit log."""
+    """Counts or removes every row a demo user owns, except the account, sessions and audit log."""
 
-    async def purge_user_data(self, user_id: UUID) -> dict[str, int]: ...
+    async def count_user_data(self, user_id: UUID) -> dict[str, int]: ...
+
+    async def purge_demo_data(self, user_id: UUID) -> dict[str, int]:
+        """Delete the rows ``count_user_data`` counts. Refuses any user not flagged ``is_demo``."""
+        ...
 
 
 class RefreshTokenRepository(Protocol):
