@@ -7,8 +7,8 @@ import json
 from pathlib import Path
 
 import pytest
-from ml.models.categorizer.retrain import FeedbackRecord
-from ml.models.categorizer.tfidf_model import TfidfCategorizer
+from ml.registry import gate_fixture
+from ml.registry.gate_fixture import FEEDBACK, MERCHANTS
 from ml.registry.lifecycle import (
     CANDIDATE,
     PRODUCTION,
@@ -19,8 +19,6 @@ from ml.registry.lifecycle import (
     rollback,
     run_retrain,
 )
-
-MERCHANTS = ("kaveri tiffin", "malgudi mess", "udupi sagar", "annapurna bhojan", "rayar kadai")
 
 
 @pytest.fixture
@@ -42,60 +40,14 @@ def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
 def datasets(tmp_path: Path) -> Datasets:
     train = tmp_path / "train.txt"
     train.write_text("synthetic", encoding="utf-8")
-    return Datasets(
-        train_texts=[
-            "swiggy food order",
-            "zomato dinner",
-            "blinkit grocery",
-            "zepto vegetables",
-            "uber cab ride",
-            "ola auto trip",
-            "netflix monthly",
-            "spotify subscription",
-        ]
-        * 3,
-        train_labels=[
-            "Food & Dining",
-            "Food & Dining",
-            "Groceries",
-            "Groceries",
-            "Transport",
-            "Transport",
-            "Entertainment",
-            "Entertainment",
-        ]
-        * 3,
-        val_texts=[
-            "swiggy lunch",
-            "blinkit milk",
-            "uber airport",
-            "netflix plan",
-        ]
-        * 6,
-        val_labels=["Food & Dining", "Groceries", "Transport", "Entertainment"] * 6,
-        test_texts=["swiggy biryani", "zepto fruits", "ola ride", "spotify premium"],
-        test_labels=["Food & Dining", "Groceries", "Transport", "Entertainment"],
-        files=[train],
-    )
+    data = gate_fixture.datasets()
+    data.files = [train]
+    return data
 
 
 @pytest.fixture
 def weak_artifact(tmp_path: Path) -> Path:
-    weak = TfidfCategorizer(classifier_type="lr", use_rules=False, random_state=42)
-    weak.fit(
-        ["blinkit grocery", "uber cab", "netflix sub", "swiggy food", *MERCHANTS] * 3,
-        ["Groceries", "Transport", "Entertainment", "Food & Dining", *["Transport"] * 5] * 3,
-    )
-    path = tmp_path / "weak.joblib"
-    weak.save(path)
-    return path
-
-
-FEEDBACK = [
-    FeedbackRecord("demo", m, f"UPI/{i}/{m} outlet {i}", "Food & Dining", txn_id=f"{m}-{i}")
-    for m in MERCHANTS
-    for i in range(4)
-]
+    return gate_fixture.save_weak_production(tmp_path / "weak.joblib")
 
 
 def _manifest(reg: Registry) -> dict[str, object]:
