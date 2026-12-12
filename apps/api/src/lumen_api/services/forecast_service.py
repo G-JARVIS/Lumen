@@ -1,6 +1,8 @@
 """Read side of the spending forecast and budget risk (ADR-0015).
 
-Requests never fit a model. Each read hashes the user's current expense series and serves:
+Requests never fit a model. Each read needs the hash of the user's current expense series. It is
+remembered per version of the data (``users.expense_version``), so the series is loaded and hashed
+only on the first read after a write. The read then serves:
 
 * ``ready``: the stored forecast computed from exactly these inputs (Redis, else the DB row);
 * ``stale``: the stored forecast from older inputs, while a refresh is queued;
@@ -42,6 +44,7 @@ from lumen_api.domain.forecasting import (
     budget_risk_cache_prefix,
     data_sufficiency,
     forecast_input_hash,
+    input_hash_cache_key,
     snapshot_cache_key,
     snapshot_from_json,
     snapshot_to_json,
@@ -301,11 +304,29 @@ class ForecastService:
 
     # --- reads ---
 
-    async def _resolve(self, user_id: UUID) -> _Resolved:
+    async def _current_input_hash(self, user_id: UUID) -> str:
+        # The version is read before the series. A write landing in between makes this entry hold
+        # the newer hash under a token that no later read can see, which is harmless.
+        version = await self._snapshots.get_expense_version(user_id)
+        key = (
+            input_hash_cache_key(user_id, self._version, self._horizon, version)
+            if version is not None
+            else None
+        )
+        if key is not None:
+            known = await self._cache.get_json(key)
+            if known is not None:
+                return str(known["input_hash"])
         total, by_category = await self._analytics.get_daily_expense_series(user_id)
         current = forecast_input_hash(
             total, by_category, model_version=self._version, horizon_days=self._horizon
         )
+        if key is not None:
+            await self._cache.set_json(key, {"input_hash": current}, self._ttl)
+        return current
+
+    async def _resolve(self, user_id: UUID) -> _Resolved:
+        current = await self._current_input_hash(user_id)
         key = snapshot_cache_key(user_id, self._version, current)
         cached = await self._cache.get_json(key)
         if cached is not None:
@@ -324,6 +345,7 @@ class ForecastService:
             return _Resolved(stored, ForecastStatus.STALE, from_cache=False, refresh_queued=queued)
 
         started = time.perf_counter()
+        total, by_category = await self._analytics.get_daily_expense_series(user_id)
         baseline = ForecastSnapshot(
             user_id=user_id,
             model_version=BASELINE_MODEL_VERSION,

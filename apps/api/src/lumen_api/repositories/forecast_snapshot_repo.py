@@ -10,7 +10,7 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.domain.forecasting import ForecastSnapshot, snapshot_from_parts, snapshot_payload
-from lumen_api.repositories.models import ForecastSnapshotModel
+from lumen_api.repositories.models import ForecastSnapshotModel, UserModel
 
 
 def _utc(value: datetime) -> datetime:
@@ -39,6 +39,10 @@ class SqlAlchemyForecastSnapshotRepository:
             compute_ms=row.compute_ms,
             payload=dict(row.payload),
         )
+
+    async def get_expense_version(self, user_id: UUID) -> UUID | None:
+        stmt = select(UserModel.expense_version).where(UserModel.id == user_id)
+        return (await self._session.execute(stmt)).scalar_one_or_none()
 
     async def upsert(self, snapshot: ForecastSnapshot) -> None:
         values: dict[str, Any] = {

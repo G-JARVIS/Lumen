@@ -115,6 +115,20 @@ def snapshot_cache_key(user_id: UUID, model_version: str, input_hash: str) -> st
     return f"ml:forecast:{user_id}:{model_version}:{input_hash}"
 
 
+def input_hash_cache_key(
+    user_id: UUID, model_version: str, horizon_days: int, expense_version: UUID
+) -> str:
+    """Where the input hash of one version of the user's expense data is remembered.
+
+    ``expense_version`` is a random token that the database renews in the same transaction as any
+    write to the data, so a token never refers to two different histories.
+    """
+    return (
+        f"ml:forecast_inputs:{user_id}:{model_version}:{SNAPSHOT_SCHEMA}:{horizon_days}:"
+        f"{expense_version.hex}"
+    )
+
+
 def budget_risk_cache_prefix(user_id: UUID) -> str:
     return f"ml:budget_risk:{user_id}:"
 

@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from lumen_api.core.database import Base
+from lumen_api.repositories.expense_version import install_sqlite_triggers
 
 JSONBType = JSON().with_variant(JSONB(), "postgresql")
 
@@ -46,6 +47,9 @@ class UserModel(Base):
     is_demo: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False
     )
+    #: Renewed by database triggers on every write to the user's transactions or splits
+    #: (migration 0011); never written by the application.
+    expense_version: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), default=uuid4, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False
     )
@@ -791,3 +795,8 @@ class ForecastSnapshotModel(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSONBType, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     compute_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+install_sqlite_triggers(
+    Base.metadata.tables["transactions"], Base.metadata.tables["transaction_splits"]
+)
