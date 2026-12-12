@@ -1,0 +1,5 @@
+# Accepted gitleaks findings, by fingerprint (commit:file:rule:line). Add one only after checking it.
+#
+# False positive: "key" here is the cache ID of a sentence-embedding file. It is derived from the
+# model name and the input texts (ml/models/categorizer/embedding_model.py) and grants no access.
+3973ddae9387287812749f412066f51a29e2f68a:ml/artifacts/categorizer/embeddings/merchant_heldout_ce759bf0fac5d438.json:generic-api-key:3
