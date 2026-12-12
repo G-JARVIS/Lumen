@@ -397,6 +397,14 @@ def main(argv: list[str] | None = None) -> None:
             serialization_format="cloudpickle",
         )
     print("Registered lumen-categorizer-model-a version 3 in MLflow.")
+    guard.log_params(version=3, require_ab_agreement=use_b)
+    guard.log_data(
+        "ml/config/mapping.yaml",
+        "ml/data/processed/train_rebalanced.parquet",
+        "ml/data/processed/val_rebalanced.parquet",
+        "ml/data/frozen/final_test.parquet",
+    )
+    guard.log_metrics({"val_no_b": val_no_b, "val_with_b": val_with_b})
     guard.finalize()
 
 

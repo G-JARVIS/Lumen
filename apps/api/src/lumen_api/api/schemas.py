@@ -627,6 +627,58 @@ class ReplayAccuracyResponse(BaseModel):
     bands: list[ReplayAccuracyBand]
 
 
+# --- Model lifecycle ---
+
+
+class EligibleMerchantResponse(BaseModel):
+    merchant: str
+    label: str
+    corrections: int
+
+
+class RetrainRequestResponse(BaseModel):
+    task_id: str
+    min_corrections: int
+    feedback_rows: int
+    eligible_merchants: list[EligibleMerchantResponse]
+
+
+class RollbackRequest(BaseModel):
+    to_version: str | None = Field(default=None, max_length=32)
+
+
+class TrainingTaskResponse(BaseModel):
+    task_id: str
+    state: str
+    result: dict[str, Any] | None = None
+    error: str | None = None
+
+
+class LoadedModelInfo(BaseModel):
+    source: str
+    model_name: str
+    model_version: str
+    registry_version: str | None = None
+    artifact_sha256: str | None = None
+    mlflow_run_id: str | None = None
+    error: str | None = None
+    warning: str | None = None
+    loaded_at: datetime | None = None
+    metrics: dict[str, float] = Field(default_factory=dict)
+
+
+class ModelHealthResponse(BaseModel):
+    loaded: LoadedModelInfo
+    min_corrections: int
+    eligible_merchants: list[EligibleMerchantResponse]
+    corrections: int
+    predictions_by_band: dict[str, int]
+    correction_rate: float | None
+    labelled_replay_rows: int
+    online_accuracy: list[ReplayAccuracyBand]
+    retrain_history: list[dict[str, Any]]
+
+
 # --- ML Categorization & Active Learning ---
 
 

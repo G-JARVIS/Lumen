@@ -118,6 +118,16 @@ def _resolve_path(path_str: str) -> Path:
     return repo_root / p
 
 
+def repo_root() -> Path:
+    """Repository root (the directory holding ``ml/``) in the dev tree and in the containers."""
+    return _ensure_repo_root_on_path()
+
+
+def resolve_repo_path(path_str: str) -> Path:
+    """An absolute path, or one relative to the repository root."""
+    return _resolve_path(path_str)
+
+
 def _extract_train_vocab(categorizer: Categorizer) -> frozenset[str]:
     vectorizer = getattr(categorizer, "vectorizer", None)
     if vectorizer is None:
@@ -139,6 +149,17 @@ def _extract_train_vocab(categorizer: Categorizer) -> frozenset[str]:
                 ):
                     vocab_tokens.add(tok)
     return frozenset(vocab_tokens)
+
+
+def rules_fallback_bundle() -> LoadedCategorizerBundle:
+    """The deterministic rules layer, served when no model artifact can be loaded."""
+    return LoadedCategorizerBundle(
+        categorizer=RulesCategorizer(),
+        model_name="rules_fallback",
+        model_version="fallback-1.0",
+        train_vocab=frozenset(),
+        is_fallback=True,
+    )
 
 
 def load_categorizer_bundle(
@@ -176,13 +197,7 @@ def load_categorizer_bundle(
             resolved,
             exc,
         )
-        return LoadedCategorizerBundle(
-            categorizer=RulesCategorizer(),
-            model_name="rules_fallback",
-            model_version="fallback-1.0",
-            train_vocab=frozenset(),
-            is_fallback=True,
-        )
+        return rules_fallback_bundle()
 
 
 def _compute_margin(

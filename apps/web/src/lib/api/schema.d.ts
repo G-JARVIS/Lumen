@@ -21,6 +21,57 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/ml/retrain": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a categoriser retrain on the trainer (K-count rule + validation gate) */
+        post: operations["request_retrain_api_v1_admin_ml_retrain_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ml/rollback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Queue a rollback of the production alias (default: the previous version) */
+        post: operations["request_rollback_api_v1_admin_ml_rollback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/ml/tasks/{task_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** State and result of a queued training task */
+        get: operations["training_task_api_v1_admin_ml_tasks__task_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/category-breakdown": {
         parameters: {
             query?: never;
@@ -732,6 +783,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/ml/model-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Served model version, retrain state and your own band mix and online accuracy */
+        get: operations["model_health_api_v1_ml_model_health_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ml/review-queue": {
         parameters: {
             query?: never;
@@ -951,7 +1019,7 @@ export interface paths {
         };
         /**
          * Health Check
-         * @description Return service liveness status.
+         * @description Return service liveness status and the loaded model version.
          */
         get: operations["health_check_health_get"];
         put?: never;
@@ -1367,6 +1435,15 @@ export interface components {
             /** Wallet Id */
             wallet_id?: string | null;
         };
+        /** EligibleMerchantResponse */
+        EligibleMerchantResponse: {
+            /** Corrections */
+            corrections: number;
+            /** Label */
+            label: string;
+            /** Merchant */
+            merchant: string;
+        };
         /** ErrorDetail */
         ErrorDetail: {
             /** Code */
@@ -1551,6 +1628,7 @@ export interface components {
         HealthResponse: {
             /** Environment */
             environment: string;
+            model?: components["schemas"]["LoadedModelResponse"] | null;
             /** Service */
             service: string;
             /** Status */
@@ -1699,6 +1777,57 @@ export interface components {
              * Format: uuid
              */
             user_id: string;
+        };
+        /** LoadedModelInfo */
+        LoadedModelInfo: {
+            /** Artifact Sha256 */
+            artifact_sha256?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Loaded At */
+            loaded_at?: string | null;
+            /** Metrics */
+            metrics?: {
+                [key: string]: number;
+            };
+            /** Mlflow Run Id */
+            mlflow_run_id?: string | null;
+            /** Model Name */
+            model_name: string;
+            /** Model Version */
+            model_version: string;
+            /** Registry Version */
+            registry_version?: string | null;
+            /** Source */
+            source: string;
+            /** Warning */
+            warning?: string | null;
+        };
+        /**
+         * LoadedModelResponse
+         * @description The categoriser this API process serves. ``source`` is ``manifest`` when it came from the
+         *     trainer's production manifest (hash-verified); ``manifest_rejected`` means the manifest failed
+         *     verification and the last verified model (or the rules fallback) is still served.
+         */
+        LoadedModelResponse: {
+            /** Artifact Sha256 */
+            artifact_sha256?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Loaded At */
+            loaded_at?: string | null;
+            /** Mlflow Run Id */
+            mlflow_run_id?: string | null;
+            /** Model Name */
+            model_name: string;
+            /** Model Version */
+            model_version: string;
+            /** Registry Version */
+            registry_version?: string | null;
+            /** Source */
+            source: string;
+            /** Warning */
+            warning?: string | null;
         };
         /** LoginRequest */
         LoginRequest: {
@@ -1921,6 +2050,30 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** ModelHealthResponse */
+        ModelHealthResponse: {
+            /** Correction Rate */
+            correction_rate: number | null;
+            /** Corrections */
+            corrections: number;
+            /** Eligible Merchants */
+            eligible_merchants: components["schemas"]["EligibleMerchantResponse"][];
+            /** Labelled Replay Rows */
+            labelled_replay_rows: number;
+            loaded: components["schemas"]["LoadedModelInfo"];
+            /** Min Corrections */
+            min_corrections: number;
+            /** Online Accuracy */
+            online_accuracy: components["schemas"]["ReplayAccuracyBand"][];
+            /** Predictions By Band */
+            predictions_by_band: {
+                [key: string]: number;
+            };
+            /** Retrain History */
+            retrain_history: {
+                [key: string]: unknown;
+            }[];
+        };
         /** MoneyFlowsResponse */
         MoneyFlowsResponse: {
             /**
@@ -2138,6 +2291,22 @@ export interface components {
             labels_stored: number;
             stream: components["schemas"]["ReplayStreamResponse"] | null;
         };
+        /** RetrainRequestResponse */
+        RetrainRequestResponse: {
+            /** Eligible Merchants */
+            eligible_merchants: components["schemas"]["EligibleMerchantResponse"][];
+            /** Feedback Rows */
+            feedback_rows: number;
+            /** Min Corrections */
+            min_corrections: number;
+            /** Task Id */
+            task_id: string;
+        };
+        /** RollbackRequest */
+        RollbackRequest: {
+            /** To Version */
+            to_version?: string | null;
+        };
         /** SmsIngestRequest */
         SmsIngestRequest: {
             /** Text */
@@ -2147,6 +2316,19 @@ export interface components {
              * Format: uuid
              */
             wallet_id: string;
+        };
+        /** TrainingTaskResponse */
+        TrainingTaskResponse: {
+            /** Error */
+            error?: string | null;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** State */
+            state: string;
+            /** Task Id */
+            task_id: string;
         };
         /** TransactionCreateRequest */
         TransactionCreateRequest: {
@@ -2542,6 +2724,177 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoResetResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_retrain_api_v1_admin_ml_retrain_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetrainRequestResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    request_rollback_api_v1_admin_ml_rollback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RollbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingTaskResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    training_task_api_v1_admin_ml_tasks__task_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TrainingTaskResponse"];
                 };
             };
             /** @description Forbidden */
@@ -4784,6 +5137,35 @@ export interface operations {
             };
             /** @description Unprocessable Entity */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    model_health_api_v1_ml_model_health_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelHealthResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };

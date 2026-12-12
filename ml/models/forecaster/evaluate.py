@@ -234,6 +234,10 @@ def main(argv: list[str] | None = None) -> None:
 
     report_path = _REPO_ROOT / "ml/reports/forecaster_comparison.md"
     guard.path(report_path).write_text("\n".join(report_lines) + "\n", encoding="utf-8")
+    guard.log_params(personas=",".join(f"{p}:{s}" for p, s in personas), history_days=210)
+    guard.log_metrics({str(r["model"]): r for r in overall_rows}, prefix="overall")
+    guard.log_metrics({f"{r['model']}.{r['persona']}": r for r in persona_rows}, prefix="persona")
+    guard.log_metrics({f"{r['model']}.{r['category']}": r for r in cat_rows}, prefix="category")
     for r in overall_rows:
         print(
             f"{r['model']:22s} | sMAPE={r['smape']:6.2f}% | MASE={r['mase']:.4f} | "

@@ -325,6 +325,9 @@ def main(argv: list[str] | None = None) -> None:
     res["paired_a_vs_b"] = paired
     print("paired", paired)
 
+    guard.log_params(model=str(MODEL_PATH), n_boot=N_BOOT, seed=SEED)
+    guard.log_data(MODEL_PATH, FINAL_TEST, HELDOUT, TRAIN, VAL, MAPPING)
+    guard.log_metrics(res)
     guard.path(REPORT_JSON).write_text(json.dumps(res, indent=2) + "\n", encoding="utf-8")
     guard.path(REPORT_MD).write_text(render_markdown(res), encoding="utf-8")
     print(render_markdown(res))

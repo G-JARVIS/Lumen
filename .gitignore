@@ -57,6 +57,10 @@ kaggle.json
 *.npy
 mlruns/
 ml/mlflow.db
+ml/mlflow/
+# Registry state exported by the trainer (local, like the binaries it points to)
+ml/artifacts/categorizer/production.manifest.json
+ml/artifacts/categorizer/retrain_history.jsonl
 
 # Local editor / assistant configuration
 CLAUDE.md

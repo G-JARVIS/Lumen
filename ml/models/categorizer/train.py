@@ -489,6 +489,15 @@ def main() -> None:
         ]
     )
 
+    guard.log_params(config=str(args.config), best_variant=best_label)
+    guard.log_data(
+        args.config,
+        cfg["data"]["train_path"],
+        cfg["data"]["val_path"],
+        cfg["data"]["test_path"],
+        cfg["data"]["heldout_path"],
+    )
+    guard.log_metrics({"best_val_macro_f1": best_val_f1})
     report_path = guard.path(cfg["outputs"]["report_path"])
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text("\n".join(table_lines), encoding="utf-8")

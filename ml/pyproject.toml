@@ -14,6 +14,18 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# Training, evaluation and the trainer service. scikit-learn is pinned to the API image's version:
+# the API unpickles the models trained here.
+train = [
+    "numpy>=1.26,<3",
+    "scipy>=1.13,<2",
+    "scikit-learn==1.9.1",
+    "joblib>=1.4,<2",
+    "lightgbm==4.7.0",
+    "mlflow==3.18.0",
+    "celery>=5.4.0,<6.0.0",
+    "redis>=5.2.0,<6.0.0",
+]
 download = [
     "datasets>=3.0.0",
     "huggingface-hub>=0.25.0",

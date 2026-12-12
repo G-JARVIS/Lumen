@@ -1,27 +1,51 @@
 from pathlib import Path
 
+import pytest
 from ml.models.categorizer.retrain import (
     FeedbackRecord,
+    eligible_feedback_groups,
     filter_validated_feedback,
     retrain_categorizer,
 )
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
 
 
-def test_filter_validated_feedback_requires_n_distinct_users() -> None:
+def test_k_count_rule_needs_k_corrections_of_one_merchant_to_one_label() -> None:
     records = [
-        # Only 2 distinct users for merchant_a -> filtered out when N=3
+        # merchant_a corrected twice: below K=3, left out
         FeedbackRecord("u1", "merchant_a", "UPI/merchant_a", "Groceries"),
-        FeedbackRecord("u1", "merchant_a", "UPI/merchant_a", "Groceries"),
-        FeedbackRecord("u2", "merchant_a", "UPI/merchant_a", "Groceries"),
-        # 3 distinct users for merchant_b -> kept
+        FeedbackRecord("u1", "merchant_a", "UPI/merchant_a 2", "Groceries"),
+        # merchant_b corrected three times by ONE user: enough (single tenant)
         FeedbackRecord("u1", "merchant_b", "UPI/merchant_b", "Food & Dining"),
-        FeedbackRecord("u2", "merchant_b", "UPI/merchant_b", "Food & Dining"),
-        FeedbackRecord("u3", "merchant_b", "UPI/merchant_b", "Food & Dining"),
+        FeedbackRecord("u1", "Merchant_B ", "UPI/merchant_b 2", "Food & Dining"),
+        FeedbackRecord("u1", "merchant_b", "UPI/merchant_b 3", "Food & Dining"),
+        # one stray correction of merchant_b to another label is not trained on
+        FeedbackRecord("u1", "merchant_b", "UPI/merchant_b 4", "Shopping"),
     ]
-    validated = filter_validated_feedback(records, min_distinct_users=3)
+    validated = filter_validated_feedback(records, min_corrections=3)
     assert len(validated) == 3
     assert all(lbl == "Food & Dining" for _, lbl in validated)
+    assert eligible_feedback_groups(records, min_corrections=3) == {
+        "merchant_b": ("Food & Dining", 3)
+    }
+    # K is configurable.
+    assert set(eligible_feedback_groups(records, min_corrections=2)) == {"merchant_a", "merchant_b"}
+
+
+def test_k_count_rule_drops_a_merchant_tied_between_two_labels() -> None:
+    records = [FeedbackRecord("u1", "m", f"m {i}", "Groceries") for i in range(3)] + [
+        FeedbackRecord("u1", "m", f"m x{i}", "Shopping") for i in range(3)
+    ]
+    assert eligible_feedback_groups(records, min_corrections=3) == {}
+    assert filter_validated_feedback(records, min_corrections=3) == []
+    # A clear majority wins.
+    records.append(FeedbackRecord("u1", "m", "m y", "Shopping"))
+    assert eligible_feedback_groups(records, min_corrections=3) == {"m": ("Shopping", 4)}
+
+
+def test_k_must_be_positive() -> None:
+    with pytest.raises(ValueError):
+        eligible_feedback_groups([], min_corrections=0)
 
 
 def test_retrain_promotes_only_when_val_beats_bootstrap_noise_and_no_class_drop(
@@ -75,8 +99,8 @@ def test_retrain_promotes_only_when_val_beats_bootstrap_noise_and_no_class_drop(
     weak_model.save(cur_path)
 
     feedback = [
-        FeedbackRecord(f"user_{i}", "customteaartisan", "customteaartisan shop", "Food & Dining")
-        for i in range(5)
+        FeedbackRecord("demo", "customteaartisan", "customteaartisan shop", "Food & Dining")
+        for _ in range(5)
     ]
 
     promoted_res = retrain_categorizer(
@@ -87,7 +111,7 @@ def test_retrain_promotes_only_when_val_beats_bootstrap_noise_and_no_class_drop(
         test_texts=test_texts,
         test_labels=test_labels,
         feedback_samples=feedback,
-        min_distinct_users=3,
+        min_corrections=3,
         current_artifact_path=cur_path,
         output_dir=tmp_path,
         candidate_version="v_cand_1",
@@ -107,7 +131,7 @@ def test_retrain_promotes_only_when_val_beats_bootstrap_noise_and_no_class_drop(
         test_texts=test_texts,
         test_labels=test_labels,
         feedback_samples=feedback,
-        min_distinct_users=3,
+        min_corrections=3,
         current_artifact_path=strong_path,
         output_dir=tmp_path,
         candidate_version="v_cand_2",

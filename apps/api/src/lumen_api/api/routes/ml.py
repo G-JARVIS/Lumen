@@ -3,12 +3,19 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 
-from lumen_api.api.deps import get_current_user, get_forecast_service, get_ml_service
+from lumen_api.api.deps import (
+    get_current_user,
+    get_forecast_service,
+    get_ml_service,
+    get_model_lifecycle_service,
+)
 from lumen_api.api.schemas import (
     BudgetRiskItemResponse,
     CategoryForecastResponse,
+    EligibleMerchantResponse,
     ErrorResponse,
     ForecastDayResponse,
+    LoadedModelInfo,
     MlBudgetRiskResponse,
     MlCategorizeRequest,
     MlCategorizeResponse,
@@ -18,10 +25,13 @@ from lumen_api.api.schemas import (
     MlForecastResponse,
     MlReviewQueueItemResponse,
     MlReviewQueueResponse,
+    ModelHealthResponse,
+    ReplayAccuracyBand,
 )
 from lumen_api.domain.entities import User
 from lumen_api.services.forecast_service import ForecastService
 from lumen_api.services.ml_service import MlService
+from lumen_api.services.model_lifecycle_service import ModelLifecycleService
 
 router = APIRouter(prefix="/api/v1/ml", tags=["ml"])
 
@@ -215,4 +225,53 @@ async def get_budget_risk(
         month=result.month,
         items=[BudgetRiskItemResponse.model_validate(item) for item in result.items],
         cached=result.cached,
+    )
+
+
+@router.get(
+    "/model-health",
+    response_model=ModelHealthResponse,
+    summary="Served model version, retrain state and your own band mix and online accuracy",
+    responses={401: {"model": ErrorResponse}},
+)
+async def model_health(
+    current_user: Annotated[User, Depends(get_current_user)],
+    lifecycle: Annotated[ModelLifecycleService, Depends(get_model_lifecycle_service)],
+) -> ModelHealthResponse:
+    health = await lifecycle.model_health(current_user)
+    loaded = health.loaded
+    predictions = sum(health.predictions_by_band.values())
+    return ModelHealthResponse(
+        loaded=LoadedModelInfo(
+            source=loaded.source,
+            model_name=loaded.model_name,
+            model_version=loaded.model_version,
+            registry_version=loaded.registry_version,
+            artifact_sha256=loaded.artifact_sha256,
+            mlflow_run_id=loaded.mlflow_run_id,
+            error=loaded.error,
+            warning=loaded.warning,
+            loaded_at=loaded.loaded_at,
+            metrics=loaded.metrics,
+        ),
+        min_corrections=health.min_corrections,
+        eligible_merchants=[
+            EligibleMerchantResponse(merchant=e.merchant, label=e.label, corrections=e.corrections)
+            for e in health.eligible
+        ],
+        corrections=health.corrections,
+        predictions_by_band=health.predictions_by_band,
+        correction_rate=round(health.corrections / predictions, 4) if predictions else None,
+        labelled_replay_rows=health.labelled_replay_rows,
+        online_accuracy=[
+            ReplayAccuracyBand(
+                model_version=r.model_version,
+                band=r.band,
+                rows=r.rows,
+                correct=r.correct,
+                accuracy=round(r.correct / r.rows, 4) if r.rows else None,
+            )
+            for r in health.online_accuracy
+        ],
+        retrain_history=health.history,
     )

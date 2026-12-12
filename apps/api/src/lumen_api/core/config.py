@@ -67,6 +67,13 @@ class Settings(BaseSettings):
     # ML Categorizer & Celery
     ml_model_name: str = "transaction_categorizer"
     ml_model_artifact_path: str = "ml/artifacts/categorizer/model_a_v3.joblib"
+    # Production manifest exported by the trainer (ml/registry/lifecycle.py). When the file exists
+    # it decides the served model (hash-verified); empty disables manifest loading.
+    ml_model_manifest_path: str | None = "ml/artifacts/categorizer/production.manifest.json"
+    # Single-tenant retrain rule (ADR-0014): corrections of one merchant to one label needed.
+    retrain_min_corrections: int = Field(default=3, ge=1, le=1000)
+    training_queue: str = "training"
+    retrain_history_path: str = "ml/artifacts/categorizer/retrain_history.jsonl"
     ml_thresholds_path: str = "ml/config/categorizer_thresholds.yaml"
     ml_mapping_path: str = "ml/config/mapping.yaml"
     ml_celery_enabled: bool = False

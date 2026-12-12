@@ -217,6 +217,9 @@ def main(argv: list[str] | None = None) -> None:
         encoding="utf-8",
     )
 
+    guard.log_params(benchmark_seeds="100-129", config="ml/config/recurring_thresholds.yaml")
+    guard.log_data(_REPO_ROOT / "ml/config/recurring_thresholds.yaml")
+    guard.log_metrics({"precision": precision, "recall": recall, "next_date_mae_days": mae_days})
     guard.path(_MODEL_CARD_PATH).write_text(
         "\n".join(
             [

@@ -1124,6 +1124,29 @@
         "title": "DemoSimulateRequest",
         "type": "object"
       },
+      "EligibleMerchantResponse": {
+        "properties": {
+          "corrections": {
+            "title": "Corrections",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "merchant": {
+            "title": "Merchant",
+            "type": "string"
+          }
+        },
+        "required": [
+          "merchant",
+          "label",
+          "corrections"
+        ],
+        "title": "EligibleMerchantResponse",
+        "type": "object"
+      },
       "ErrorDetail": {
         "properties": {
           "code": {
@@ -1595,6 +1618,16 @@
             "title": "Environment",
             "type": "string"
           },
+          "model": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LoadedModelResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "service": {
             "title": "Service",
             "type": "string"
@@ -1925,6 +1958,194 @@
           "created_at"
         ],
         "title": "InsightResponse",
+        "type": "object"
+      },
+      "LoadedModelInfo": {
+        "properties": {
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "loaded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded At"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "mlflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Id"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "registry_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Version"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "source",
+          "model_name",
+          "model_version"
+        ],
+        "title": "LoadedModelInfo",
+        "type": "object"
+      },
+      "LoadedModelResponse": {
+        "description": "The categoriser this API process serves. ``source`` is ``manifest`` when it came from the\ntrainer's production manifest (hash-verified); ``manifest_rejected`` means the manifest failed\nverification and the last verified model (or the rules fallback) is still served.",
+        "properties": {
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "loaded_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Loaded At"
+          },
+          "mlflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Id"
+          },
+          "model_name": {
+            "title": "Model Name",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "registry_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Version"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "warning": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Warning"
+          }
+        },
+        "required": [
+          "source",
+          "model_name",
+          "model_version"
+        ],
+        "title": "LoadedModelResponse",
         "type": "object"
       },
       "LoginRequest": {
@@ -2517,6 +2738,78 @@
         "title": "MlReviewQueueResponse",
         "type": "object"
       },
+      "ModelHealthResponse": {
+        "properties": {
+          "correction_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Correction Rate"
+          },
+          "corrections": {
+            "title": "Corrections",
+            "type": "integer"
+          },
+          "eligible_merchants": {
+            "items": {
+              "$ref": "#/components/schemas/EligibleMerchantResponse"
+            },
+            "title": "Eligible Merchants",
+            "type": "array"
+          },
+          "labelled_replay_rows": {
+            "title": "Labelled Replay Rows",
+            "type": "integer"
+          },
+          "loaded": {
+            "$ref": "#/components/schemas/LoadedModelInfo"
+          },
+          "min_corrections": {
+            "title": "Min Corrections",
+            "type": "integer"
+          },
+          "online_accuracy": {
+            "items": {
+              "$ref": "#/components/schemas/ReplayAccuracyBand"
+            },
+            "title": "Online Accuracy",
+            "type": "array"
+          },
+          "predictions_by_band": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Predictions By Band",
+            "type": "object"
+          },
+          "retrain_history": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Retrain History",
+            "type": "array"
+          }
+        },
+        "required": [
+          "loaded",
+          "min_corrections",
+          "eligible_merchants",
+          "corrections",
+          "predictions_by_band",
+          "correction_rate",
+          "labelled_replay_rows",
+          "online_accuracy",
+          "retrain_history"
+        ],
+        "title": "ModelHealthResponse",
+        "type": "object"
+      },
       "MoneyFlowsResponse": {
         "properties": {
           "end_day": {
@@ -3026,6 +3319,55 @@
         "title": "ReplayTickResponse",
         "type": "object"
       },
+      "RetrainRequestResponse": {
+        "properties": {
+          "eligible_merchants": {
+            "items": {
+              "$ref": "#/components/schemas/EligibleMerchantResponse"
+            },
+            "title": "Eligible Merchants",
+            "type": "array"
+          },
+          "feedback_rows": {
+            "title": "Feedback Rows",
+            "type": "integer"
+          },
+          "min_corrections": {
+            "title": "Min Corrections",
+            "type": "integer"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "min_corrections",
+          "feedback_rows",
+          "eligible_merchants"
+        ],
+        "title": "RetrainRequestResponse",
+        "type": "object"
+      },
+      "RollbackRequest": {
+        "properties": {
+          "to_version": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "To Version"
+          }
+        },
+        "title": "RollbackRequest",
+        "type": "object"
+      },
       "SmsIngestRequest": {
         "properties": {
           "text": {
@@ -3045,6 +3387,47 @@
           "text"
         ],
         "title": "SmsIngestRequest",
+        "type": "object"
+      },
+      "TrainingTaskResponse": {
+        "properties": {
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "result": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Result"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          },
+          "task_id": {
+            "title": "Task Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "task_id",
+          "state"
+        ],
+        "title": "TrainingTaskResponse",
         "type": "object"
       },
       "TransactionCreateRequest": {
@@ -4142,6 +4525,252 @@
           }
         },
         "summary": "Restore the demo account to its seeded state (admin only, X-Admin-Token)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/ml/retrain": {
+      "post": {
+        "operationId": "request_retrain_api_v1_admin_ml_retrain_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetrainRequestResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue a categoriser retrain on the trainer (K-count rule + validation gate)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/ml/rollback": {
+      "post": {
+        "operationId": "request_rollback_api_v1_admin_ml_rollback_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RollbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingTaskResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Queue a rollback of the production alias (default: the previous version)",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/ml/tasks/{task_id}": {
+      "get": {
+        "operationId": "training_task_api_v1_admin_ml_tasks__task_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrainingTaskResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "State and result of a queued training task",
         "tags": [
           "admin"
         ]
@@ -7369,6 +7998,42 @@
         ]
       }
     },
+    "/api/v1/ml/model-health": {
+      "get": {
+        "operationId": "model_health_api_v1_ml_model_health_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelHealthResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Served model version, retrain state and your own band mix and online accuracy",
+        "tags": [
+          "ml"
+        ]
+      }
+    },
     "/api/v1/ml/review-queue": {
       "get": {
         "operationId": "get_review_queue_api_v1_ml_review_queue_get",
@@ -8703,7 +9368,7 @@
     },
     "/health": {
       "get": {
-        "description": "Return service liveness status.",
+        "description": "Return service liveness status and the loaded model version.",
         "operationId": "health_check_health_get",
         "responses": {
           "200": {

@@ -4,6 +4,10 @@ Every script writes its outputs to ``ml/artifacts/_scratch/<run_name>/`` (mirror
 path, e.g. ``_scratch/anomaly_eval/ml/config/anomaly_thresholds.yaml``). Committed configs, model
 artifacts, reports and frozen data are only updated with ``--promote``, which prints a diff of the
 config values / changed files and asks for confirmation before copying anything into place.
+
+The guard also tracks the run in MLflow (see ``ml/tracking.py``): scripts declare their inputs
+(``log_data``), settings (``log_params``) and results (``log_metrics``); ``finalize()`` logs them
+with the git commit, input-file hashes and every output file as artifacts.
 """
 
 from __future__ import annotations
@@ -106,6 +110,48 @@ class OutputGuard:
         self._input = input_fn or (lambda prompt: input(prompt))
         self._planned: dict[Path, Path] = {}  # committed path -> scratch path
         self._planned_dirs: dict[Path, Path] = {}  # committed dir -> scratch dir
+        self.run_name = run_name
+        self._params: dict[str, Any] = {}
+        self._metrics: dict[str, Any] = {}
+        self._data: list[Path] = []
+        self.mlflow_run_id: str | None = None
+
+    # --- MLflow tracking ------------------------------------------------------------------------
+
+    def log_params(self, params: dict[str, Any] | None = None, **kwargs: Any) -> None:
+        self._params.update(params or {})
+        self._params.update(kwargs)
+
+    def log_metrics(self, metrics: dict[str, Any], prefix: str = "") -> None:
+        """Numeric leaves of ``metrics`` (nested dicts allowed) are logged as ``prefix.a.b``."""
+        target = self._metrics.setdefault(prefix, {}) if prefix else self._metrics
+        target.update(metrics)
+
+    def log_data(self, *paths: Path | str) -> None:
+        """Input files whose SHA-256 the run records."""
+        self._data.extend(Path(p) for p in paths)
+
+    def _track(self, written: dict[Path, Path]) -> None:
+        from ml import tracking
+
+        if not tracking.enabled():
+            return
+        artifacts = [
+            (scratch, scratch.relative_to(self.run_dir).parent.as_posix())
+            for scratch in written.values()
+            if scratch.name != "mlflow.db" and "mlruns" not in scratch.parts
+        ]
+        try:
+            self.mlflow_run_id = tracking.log_run(
+                self.run_name,
+                params={"promote": self.promote, **self._params},
+                metrics=self._metrics,
+                data=self._data,
+                artifacts=artifacts,
+            )
+            print(f"MLflow run {self.mlflow_run_id} ({tracking.experiment_for(self.run_name)})")
+        except Exception as exc:  # tracking must never lose a finished evaluation
+            print(f"WARNING: MLflow tracking failed for {self.run_name}: {exc}", file=sys.stderr)
 
     @classmethod
     def from_args(cls, run_name: str, args: argparse.Namespace, **kwargs: Any) -> OutputGuard:
@@ -140,15 +186,19 @@ class OutputGuard:
         return d
 
     def setup_mlflow(self, experiment_name: str) -> None:
-        """Point MLflow tracking + artifacts at this run's scratch dir (never ml/mlflow.db)."""
+        """Point MLflow at the shared local store (ml/mlflow/) and select ``experiment_name``."""
         import mlflow
+        from ml import tracking
 
-        self.run_dir.mkdir(parents=True, exist_ok=True)
-        mlflow.set_tracking_uri(f"sqlite:///{(self.run_dir / 'mlflow.db').as_posix()}")
-        if mlflow.get_experiment_by_name(experiment_name) is None:
-            mlflow.create_experiment(
-                experiment_name, artifact_location=(self.run_dir / "mlruns").resolve().as_uri()
-            )
+        if not tracking.enabled():  # tests: keep runs in this run's scratch dir
+            self.run_dir.mkdir(parents=True, exist_ok=True)
+            mlflow.set_tracking_uri(f"sqlite:///{(self.run_dir / 'mlflow.db').as_posix()}")
+            if mlflow.get_experiment_by_name(experiment_name) is None:
+                mlflow.create_experiment(
+                    experiment_name, artifact_location=(self.run_dir / "mlruns").resolve().as_uri()
+                )
+        else:
+            tracking.ensure_experiment(experiment_name)
         mlflow.set_experiment(experiment_name)
 
     def _describe_change(self, committed: Path, scratch: Path) -> list[str]:
@@ -185,6 +235,7 @@ class OutputGuard:
         print(f"\nOutputs written to scratch: {self.run_dir}")
         for scratch in written.values():
             print(f"  {scratch.relative_to(self.run_dir)}")
+        self._track(written)
         if not self.promote:
             print("Committed files untouched (re-run with --promote to update them).")
             return []

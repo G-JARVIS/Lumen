@@ -600,6 +600,40 @@ class SqlAlchemyMlRepository:
         rows = (await self._session.execute(stmt)).scalars().all()
         return [_to_feedback(r) for r in rows]
 
+    async def list_feedback_for_user(self, user_id: UUID) -> list[MlFeedback]:
+        """This user's active (not undone) answers, oldest first."""
+        stmt = (
+            select(MlFeedbackModel)
+            .where(MlFeedbackModel.user_id == user_id, MlFeedbackModel.undone_at.is_(None))
+            .order_by(MlFeedbackModel.created_at.asc())
+        )
+        rows = (await self._session.execute(stmt)).scalars().all()
+        return [_to_feedback(r) for r in rows]
+
+    async def first_prediction_band_counts(self, user_id: UUID) -> dict[str, int]:
+        """Band of each transaction's first (online) prediction, counted, for one user."""
+        first = (
+            select(
+                MlPredictionModel.txn_id.label("txn_id"),
+                func.min(MlPredictionModel.created_at).label("first_at"),
+            )
+            .where(MlPredictionModel.user_id == user_id)
+            .group_by(MlPredictionModel.txn_id)
+            .subquery()
+        )
+        stmt = (
+            select(MlPredictionModel.band, func.count())
+            .join(
+                first,
+                (MlPredictionModel.txn_id == first.c.txn_id)
+                & (MlPredictionModel.created_at == first.c.first_at),
+            )
+            .where(MlPredictionModel.user_id == user_id)
+            .group_by(MlPredictionModel.band)
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return {str(band): int(n) for band, n in rows}
+
     async def get_override_for_user(
         self, user_id: UUID, merchant_norm: str
     ) -> UserMerchantOverride | None:

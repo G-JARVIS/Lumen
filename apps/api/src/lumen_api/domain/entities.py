@@ -647,3 +647,20 @@ class ReplayStream:
     active: bool
     started_at: datetime
     updated_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class LoadedModelStatus:
+    """Which categoriser this process serves and where it came from (reported at /health)."""
+
+    source: str  # manifest | manifest_rejected | registry_table | default_path | rules_fallback
+    model_name: str
+    model_version: str
+    registry_version: str | None = None
+    artifact_sha256: str | None = None
+    mlflow_run_id: str | None = None
+    manifest_path: str | None = None
+    error: str | None = None
+    warning: str | None = None
+    loaded_at: datetime | None = None
+    metrics: dict[str, float] = field(default_factory=dict)

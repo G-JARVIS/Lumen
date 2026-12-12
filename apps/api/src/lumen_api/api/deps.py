@@ -25,6 +25,7 @@ from lumen_api.services.factories import (
     build_ingestion_service,
     build_insight_service,
     build_ml_service,
+    build_model_lifecycle_service,
     build_notification_service,
     build_replay_service,
     build_transaction_service,
@@ -38,6 +39,7 @@ from lumen_api.services.ingestion_service import (
 )
 from lumen_api.services.insight_service import InsightService
 from lumen_api.services.ml_service import MlService
+from lumen_api.services.model_lifecycle_service import ModelLifecycleService
 from lumen_api.services.notification_service import NotificationService
 from lumen_api.services.rate_limit import (
     InMemoryRateLimiter,
@@ -179,6 +181,13 @@ def get_demo_service(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> DemoService:
     return build_demo_service(session, settings)
+
+
+def get_model_lifecycle_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ModelLifecycleService:
+    return build_model_lifecycle_service(session, settings)
 
 
 def get_replay_service(

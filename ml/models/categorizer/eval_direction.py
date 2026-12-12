@@ -201,6 +201,9 @@ def main(argv: list[str] | None = None) -> None:
             for amb in (Direction.DEBIT, Direction.CREDIT)
         }
 
+    guard.log_params(model=str(MODEL_PATH), persona_seeds=f"{PERSONA_SEEDS.start}-{PERSONA_SEEDS.stop}")
+    guard.log_data(MODEL_PATH, FINAL_TEST, VAL)
+    guard.log_metrics(results)
     json_path = guard.path(REPORT_JSON)
     json_path.write_text(json.dumps(results, indent=2) + "\n", encoding="utf-8")
     guard.path(REPORT_MD).write_text(render_markdown(results), encoding="utf-8")

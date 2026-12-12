@@ -4,9 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
-from collections import defaultdict
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +12,12 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import yaml
+from ml.models.categorizer.feedback_rule import (
+    DEFAULT_MIN_CORRECTIONS,
+    FeedbackRecord,
+    eligible_feedback_groups,
+    filter_validated_feedback,
+)
 from ml.models.categorizer.prepare_data import apply_mapping_conventions
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
 from ml.output_guard import OutputGuard, add_output_args, ensure_utf8_stdout
@@ -28,42 +32,15 @@ _DEFAULT_CURRENT_ARTIFACT = _REPO_ROOT / "ml/artifacts/categorizer/model_a_v3.jo
 _DEFAULT_ARTIFACTS_DIR = _REPO_ROOT / "ml/artifacts/categorizer"
 
 MAX_CLASS_DROP = 0.03
-DEFAULT_MIN_DISTINCT_USERS = 3
 
-
-@dataclass(frozen=True, slots=True)
-class FeedbackRecord:
-    """Single user feedback record used for consensus filtering."""
-
-    user_id: str
-    merchant_norm: str
-    description: str
-    user_label: str
-
-
-def filter_validated_feedback(
-    records: Sequence[FeedbackRecord],
-    *,
-    min_distinct_users: int = DEFAULT_MIN_DISTINCT_USERS,
-) -> list[tuple[str, str]]:
-    """Keep only feedback where >= min_distinct_users agreed on (merchant_norm, user_label)."""
-    grouped: dict[tuple[str, str], list[FeedbackRecord]] = defaultdict(list)
-    for rec in records:
-        key_merchant = rec.merchant_norm.strip().lower()
-        key_label = rec.user_label.strip()
-        if not key_merchant or not key_label:
-            continue
-        grouped[(key_merchant, key_label)].append(rec)
-
-    validated: list[tuple[str, str]] = []
-    for (_merchant, label), items in grouped.items():
-        distinct_users = {item.user_id for item in items}
-        if len(distinct_users) >= min_distinct_users:
-            for item in items:
-                text = (item.description or item.merchant_norm).strip()
-                if text:
-                    validated.append((text, label))
-    return validated
+__all__ = [
+    "DEFAULT_MIN_CORRECTIONS",
+    "FeedbackRecord",
+    "eligible_feedback_groups",
+    "filter_validated_feedback",
+    "retrain_categorizer",
+    "retrain_from_database",
+]
 
 
 def _evaluate_model(
@@ -117,12 +94,13 @@ def retrain_categorizer(
     test_texts: list[str] | None = None,
     test_labels: list[str] | None = None,
     feedback_samples: list[tuple[str, str]] | Sequence[FeedbackRecord] = (),
-    min_distinct_users: int = DEFAULT_MIN_DISTINCT_USERS,
+    min_corrections: int = DEFAULT_MIN_CORRECTIONS,
     current_artifact_path: Path,
     output_dir: Path,
     candidate_version: str | None = None,
     n_bootstrap: int = 200,
     random_state: int = 42,
+    always_save: bool = False,
 ) -> dict[str, Any]:
     """Train candidate on base + validated feedback, gate on val set, report sealed test.
 
@@ -130,11 +108,14 @@ def retrain_categorizer(
     1. ``delta_macro_f1 > bootstrap_noise`` (paired bootstrap 1-SE of macro-F1 delta), AND
     2. ``min_class_delta >= -0.03`` (no class drops more than 3 percentage points).
     Sealed final test metrics are computed for reporting only, never for gating.
+
+    With ``always_save`` the candidate is written even when rejected (the registry keeps every
+    candidate as a version; only the gate moves the ``production`` alias).
     """
     if feedback_samples and isinstance(feedback_samples[0], FeedbackRecord):
         validated_pairs = filter_validated_feedback(
             feedback_samples,  # type: ignore[arg-type]
-            min_distinct_users=min_distinct_users,
+            min_corrections=min_corrections,
         )
         raw_feedback_count = len(feedback_samples)
     else:
@@ -194,7 +175,8 @@ def retrain_categorizer(
 
     version = candidate_version or f"v{datetime.now(UTC).strftime('%Y%m%d%H%M%S')}"
     candidate_artifact_path = output_dir / f"model_a_{version}.joblib"
-    if promoted:
+    saved = promoted or always_save
+    if saved:
         if candidate_artifact_path.exists():
             # Never overwrite an existing (possibly committed / registered) model artifact.
             raise FileExistsError(f"Refusing to overwrite {candidate_artifact_path}")
@@ -224,22 +206,24 @@ def retrain_categorizer(
         "class_deltas": class_deltas,
         "raw_feedback_rows": raw_feedback_count,
         "validated_feedback_rows": len(validated_pairs),
-        "min_distinct_users": min_distinct_users,
+        "min_corrections": min_corrections,
         "sealed_final_test_report": sealed_report,
-        "candidate_artifact_path": str(candidate_artifact_path) if promoted else None,
+        "candidate_artifact_path": str(candidate_artifact_path) if saved else None,
     }
 
 
 def retrain_from_database(
     *,
     feedback_samples: list[tuple[str, str]] | Sequence[FeedbackRecord],
-    min_distinct_users: int = DEFAULT_MIN_DISTINCT_USERS,
+    min_corrections: int = DEFAULT_MIN_CORRECTIONS,
     current_artifact_path: str | Path = _DEFAULT_CURRENT_ARTIFACT,
     train_path: Path = _DEFAULT_TRAIN_PATH,
     val_path: Path = _DEFAULT_VAL_PATH,
     frozen_test_path: Path = _DEFAULT_FROZEN_TEST_PATH,
     mapping_path: Path = _DEFAULT_MAPPING_PATH,
     output_dir: Path = _DEFAULT_ARTIFACTS_DIR,
+    candidate_version: str | None = None,
+    always_save: bool = False,
 ) -> dict[str, Any]:
     """Load processed + frozen datasets, combine with validated feedback, and run val gate."""
     mapping_cfg = yaml.safe_load(mapping_path.read_text(encoding="utf-8"))
@@ -259,9 +243,11 @@ def retrain_from_database(
         test_texts=test_df["description"].astype(str).tolist(),
         test_labels=test_df["category"].astype(str).tolist(),
         feedback_samples=feedback_samples,
-        min_distinct_users=min_distinct_users,
+        min_corrections=min_corrections,
         current_artifact_path=cur_path,
         output_dir=output_dir,
+        candidate_version=candidate_version,
+        always_save=always_save,
     )
 
 
@@ -274,10 +260,10 @@ def main() -> None:
         help="Optional CSV with columns 'user_id', 'merchant_norm', 'description', 'user_label'.",
     )
     parser.add_argument(
-        "--min-distinct-users",
+        "--min-corrections",
         type=int,
-        default=DEFAULT_MIN_DISTINCT_USERS,
-        help="Minimum distinct users correcting a merchant->label for global retraining (default: 3).",
+        default=DEFAULT_MIN_CORRECTIONS,
+        help="Corrections of one merchant to the same label needed before it is used (default: 3).",
     )
     parser.add_argument(
         "--current-artifact",
@@ -308,12 +294,22 @@ def main() -> None:
                     )
                 )
 
+    guard.log_params(min_corrections=args.min_corrections, feedback_rows=len(feedback_records))
+    guard.log_data(
+        _DEFAULT_TRAIN_PATH,
+        _DEFAULT_VAL_PATH,
+        _DEFAULT_FROZEN_TEST_PATH,
+        _DEFAULT_MAPPING_PATH,
+        args.current_artifact,
+        *([args.feedback_csv] if args.feedback_csv is not None else []),
+    )
     result = retrain_from_database(
         feedback_samples=feedback_records,
-        min_distinct_users=args.min_distinct_users,
+        min_corrections=args.min_corrections,
         current_artifact_path=args.current_artifact,
         output_dir=guard.scratch_dir(_DEFAULT_ARTIFACTS_DIR),
     )
+    guard.log_metrics(result)
     print(json.dumps(result, indent=2))
     guard.finalize()
 

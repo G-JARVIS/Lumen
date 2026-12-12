@@ -1,9 +1,11 @@
 from collections.abc import Callable
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from lumen_api.core.config import Settings, get_settings
+from lumen_api.domain.entities import LoadedModelStatus
 from lumen_api.domain.events import (
     BudgetChanged,
     TransactionCategorized,
@@ -50,7 +52,16 @@ from lumen_api.services.ml_service import (
     LoadedCategorizerBundle,
     MlService,
     load_categorizer_bundle,
+    repo_root,
+    resolve_repo_path,
 )
+from lumen_api.services.model_lifecycle_service import (
+    ModelLifecycleService,
+    TaskStatusReader,
+    TrainingDispatcher,
+    TrainingTaskState,
+)
+from lumen_api.services.model_manifest import ManifestModelLoader
 from lumen_api.services.notification_service import NotificationService
 from lumen_api.services.replay_service import ReplayService
 from lumen_api.services.transaction_service import TransactionService
@@ -63,6 +74,9 @@ _FORECAST_CACHE: dict[str, ForecastCache] = {}
 def clear_categorizer_cache() -> None:
     """Clear cached categorizer bundles (used after retraining or in tests)."""
     _BUNDLE_CACHE.clear()
+    for loader in _MANIFEST_LOADERS.values():
+        loader.reset()
+    _MODEL_STATUS.clear()
 
 
 def _get_forecast_cache(settings: Settings) -> ForecastCache:
@@ -101,7 +115,48 @@ def build_forecast_service(
     )
 
 
+_MANIFEST_LOADERS: dict[str, ManifestModelLoader] = {}
+_MODEL_STATUS: dict[str, LoadedModelStatus] = {}
+
+
+def _manifest_loader(settings: Settings) -> ManifestModelLoader:
+    loader = _MANIFEST_LOADERS.get(settings.ml_model_name)
+    if loader is None:
+        loader = ManifestModelLoader(model_name=settings.ml_model_name)
+        _MANIFEST_LOADERS[settings.ml_model_name] = loader
+    return loader
+
+
+def _bundle_from_manifest(settings: Settings) -> LoadedCategorizerBundle | None:
+    """The production-manifest model, re-checked on every call (a stat), or None without one."""
+    if not settings.ml_model_manifest_path:
+        return None
+    loader = _manifest_loader(settings)
+    bundle = loader.load(resolve_repo_path(settings.ml_model_manifest_path), repo_root())
+    if bundle is not None and loader.status is not None:
+        _MODEL_STATUS[settings.ml_model_name] = loader.status
+    return bundle
+
+
+def _record_status(settings: Settings, bundle: LoadedCategorizerBundle, source: str) -> None:
+    _MODEL_STATUS[settings.ml_model_name] = LoadedModelStatus(
+        source="rules_fallback" if bundle.is_fallback else source,
+        model_name=bundle.model_name,
+        model_version=bundle.model_version,
+        loaded_at=datetime.now(UTC),
+    )
+
+
+def loaded_model_status(settings: Settings) -> LoadedModelStatus:
+    """What this process serves (for /health and Model Health)."""
+    _get_or_load_categorizer_bundle(settings)
+    return _MODEL_STATUS[settings.ml_model_name]
+
+
 def _get_or_load_categorizer_bundle(settings: Settings) -> LoadedCategorizerBundle:
+    from_manifest = _bundle_from_manifest(settings)
+    if from_manifest is not None:
+        return from_manifest
     key = (settings.ml_model_name, settings.ml_model_artifact_path)
     cached = _BUNDLE_CACHE.get(key)
     if cached is not None:
@@ -111,13 +166,18 @@ def _get_or_load_categorizer_bundle(settings: Settings) -> LoadedCategorizerBund
         artifact_path=settings.ml_model_artifact_path,
     )
     _BUNDLE_CACHE[key] = bundle
+    _record_status(settings, bundle, "default_path")
     return bundle
 
 
 async def warmup_categorizer_from_registry(
     session: AsyncSession, settings: Settings
 ) -> LoadedCategorizerBundle:
-    """Load the active model version from the DB registry at startup (with fallback)."""
+    """The served categoriser: the production manifest when present (hash-verified, reloaded when
+    it changes); otherwise the active ``model_versions`` row or the default artifact path."""
+    from_manifest = _bundle_from_manifest(settings)
+    if from_manifest is not None:
+        return from_manifest
     ml_repo = SqlAlchemyMlRepository(session)
     active = await ml_repo.get_active_model_version(settings.ml_model_name)
     artifact_path = (
@@ -132,6 +192,7 @@ async def warmup_categorizer_from_registry(
         model_version=model_version,
     )
     _BUNDLE_CACHE[(settings.ml_model_name, settings.ml_model_artifact_path)] = bundle
+    _record_status(settings, bundle, "registry_table" if active is not None else "default_path")
     return bundle
 
 
@@ -369,4 +430,54 @@ def build_replay_service(session: AsyncSession, settings: Settings | None = None
         settings=cfg,
         ingestion_service=build_ingestion_service(session, cfg),
         replay_repo=SqlAlchemyReplayRepository(session),
+    )
+
+
+def _celery_training_dispatcher(settings: Settings) -> TrainingDispatcher:
+    def _send(task: str, kwargs: dict[str, object]) -> str:
+        from lumen_api.workers.celery_app import celery_app
+
+        # retry=False: fail fast when the broker is down instead of blocking the request.
+        result = celery_app.send_task(
+            task, kwargs=kwargs, queue=settings.training_queue, retry=False
+        )
+        return str(result.id)
+
+    return _send
+
+
+def _celery_task_status(task_id: str) -> TrainingTaskState:
+    from celery.result import AsyncResult  # type: ignore[import-untyped]
+
+    from lumen_api.workers.celery_app import celery_app
+
+    res = AsyncResult(task_id, app=celery_app)
+    state = str(res.state)
+    if state == "SUCCESS":
+        value = res.result
+        return TrainingTaskState(
+            task_id=task_id, state=state, result=value if isinstance(value, dict) else None
+        )
+    if state == "FAILURE":
+        return TrainingTaskState(task_id=task_id, state=state, error=str(res.result))
+    return TrainingTaskState(task_id=task_id, state=state)
+
+
+def build_model_lifecycle_service(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    dispatcher: TrainingDispatcher | None = None,
+    status_reader: TaskStatusReader | None = None,
+) -> ModelLifecycleService:
+    """Construct ModelLifecycleService (retrain requests go to the trainer's Celery queue)."""
+    cfg = settings or get_settings()
+    return ModelLifecycleService(
+        settings=cfg,
+        ml_repo=SqlAlchemyMlRepository(session),
+        replay_repo=SqlAlchemyReplayRepository(session),
+        dispatcher=dispatcher or _celery_training_dispatcher(cfg),
+        status_reader=status_reader or _celery_task_status,
+        model_status=lambda: loaded_model_status(cfg),
+        history_path=resolve_repo_path(cfg.retrain_history_path),
     )

@@ -724,6 +724,16 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
     if not run_cc:
         lines.append("| _skipped (creditcard.csv not present or --skip-creditcard)_ | | | | |")
     guard.path(_REPORT_PATH).write_text("\n".join(lines) + "\n", encoding="utf-8")
+    guard.log_params({k: v for k, v in vars(args).items() if k not in ("promote", "yes")})
+    guard.log_metrics(
+        {
+            "eq_2pct": eq_2pct,
+            "eq_1pct": eq_1pct,
+            "native": {str(name): stats for name, stats in tuned_union_res},
+            "prevalence": prevalence,
+            "n_test_users": n_test_users,
+        }
+    )
     promoted = guard.finalize()
     return {
         "config": cfg,

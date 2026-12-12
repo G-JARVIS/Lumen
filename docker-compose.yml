@@ -98,6 +98,41 @@ services:
       redis:
         condition: service_healthy
 
+  # Offline training: consumes the Celery `training` queue (retrain + gate + registry aliases) and
+  # exports the production manifest the API loads. ML dependencies live only in this image.
+  trainer:
+    image: lumen-ml:latest
+    build:
+      context: ./ml
+      dockerfile: Dockerfile
+    container_name: lumen-trainer
+    command: celery -A ml.registry.worker worker -Q training --concurrency 1 --loglevel INFO
+    environment:
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      MLFLOW_TRACKING_URI: sqlite:////app/ml/mlflow/mlflow.db
+      MLFLOW_ARTIFACT_ROOT: /app/ml/mlflow/artifacts
+    volumes:
+      - ./ml:/app/ml
+      - ./.git:/app/.git:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  # MLflow UI over the same local store (http://localhost:5000). Nothing in the API depends on it.
+  mlflow:
+    image: lumen-ml:latest
+    container_name: lumen-mlflow
+    command: >
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////app/ml/mlflow/mlflow.db
+      --default-artifact-root /app/ml/mlflow/artifacts
+    ports:
+      - "${MLFLOW_PORT:-5000}:5000"
+    volumes:
+      - ./ml:/app/ml
+    depends_on:
+      - trainer
+
   # Opt-in: `docker compose --profile web up`. By default the frontend runs on the host with
   # `npm run dev` (port 5173), so a plain `docker compose up` must not start this container.
   web:
