@@ -36,7 +36,8 @@ services:
     command: uvicorn lumen_api.main:app --host 0.0.0.0 --port 8000
     environment:
       APP_NAME: ${APP_NAME:-Lumen}
-      APP_ENV: ${APP_ENV:-development}
+      APP_ENV: ${APP_ENV:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
@@ -80,7 +81,8 @@ services:
     command: celery -A lumen_api.workers.celery_app worker --loglevel=info
     environment:
       APP_NAME: ${APP_NAME:-Lumen}
-      APP_ENV: ${APP_ENV:-development}
+      APP_ENV: ${APP_ENV:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen}
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}

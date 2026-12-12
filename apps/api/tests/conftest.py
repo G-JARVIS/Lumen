@@ -1,4 +1,8 @@
 import os
+
+# Before any lumen_api import: the app refuses to start without a private JWT key elsewhere.
+os.environ["APP_ENV"] = "test"
+
 from collections.abc import AsyncIterator
 from pathlib import Path
 

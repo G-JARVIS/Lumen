@@ -36,7 +36,9 @@ def create_access_token(*, user_id: UUID, settings: Settings) -> tuple[str, int]
         "iat": int(now.timestamp()),
         "exp": int((now + expires_delta).timestamp()),
     }
-    token = jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+    token = jwt.encode(
+        payload, settings.jwt_secret_key.get_secret_value(), algorithm=settings.jwt_algorithm
+    )
     return token, int(expires_delta.total_seconds())
 
 
@@ -45,7 +47,7 @@ def decode_access_token(*, token: str, settings: Settings) -> UUID:
     try:
         payload = jwt.decode(
             token,
-            settings.jwt_secret_key,
+            settings.jwt_secret_key.get_secret_value(),
             algorithms=[settings.jwt_algorithm],
         )
     except jwt.ExpiredSignatureError as exc:

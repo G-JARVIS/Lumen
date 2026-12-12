@@ -137,7 +137,18 @@ Lumen/
 cp .env.example .env
 ```
 
-`.env.example` has safe development defaults. Before deploying anywhere, set a long random `JWT_SECRET_KEY` and real database credentials. `.env` is gitignored and must never be committed.
+`.env.example` has development defaults. Before deploying anywhere, set real database credentials and `APP_ENV=production`. `.env` is gitignored and must never be committed.
+
+**JWT signing key.** Generate one and put it in `.env` as `JWT_SECRET_KEY`:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"    # or: openssl rand -base64 48
+docker compose up -d api worker                                  # recreate, so they read the new key
+```
+
+The API and the worker refuse to start if the key is the public default, empty or shorter than 32 characters, unless `APP_ENV` is explicitly `development` or `test` (unset counts as production). Compose reads the key, `ADMIN_TOKEN` and the `DEMO_USER_*` credentials from `.env` and has no fallback value for them.
+
+Changing the key invalidates every access token at once, so existing development sessions have to authenticate again. A browser tab does this by itself through its refresh cookie; scripts and API clients that hold a token must sign in again. To force every browser to sign in again too, also delete the rows of the `refresh_tokens` table.
 
 ### 2. Start the backend
 

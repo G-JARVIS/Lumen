@@ -8,10 +8,13 @@ Output is deterministic (sorted keys) so a diff shows real contract changes only
 """
 
 import json
+import os
 import sys
 from pathlib import Path
 
-from lumen_api.main import create_app
+os.environ.setdefault("APP_ENV", "development")  # no server, so no private JWT key needed
+
+from lumen_api.main import create_app  # noqa: E402
 
 
 def main() -> int:

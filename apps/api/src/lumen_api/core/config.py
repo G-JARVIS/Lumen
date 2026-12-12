@@ -1,8 +1,15 @@
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEV_JWT_SECRET_KEY = "dev-insecure-secret-change-in-production-32bytes"
+#: Keys printed in this repository: long enough to look real, but known to anyone who reads it.
+PUBLIC_JWT_SECRET_KEYS = frozenset(
+    {DEV_JWT_SECRET_KEY, "change-me-in-production-use-a-long-random-secret"}  # .env.example
+)
+MIN_JWT_SECRET_LENGTH = 32
 
 
 class Settings(BaseSettings):
@@ -15,10 +22,14 @@ class Settings(BaseSettings):
         # An empty variable (e.g. REGISTRATION_ENABLED= in .env, or ${VAR:-} in compose) means
         # "use the default", not "parse the empty string".
         env_ignore_empty=True,
+        # A validation error must never echo the settings: they include secrets.
+        hide_input_in_errors=True,
     )
 
     app_name: str = "Lumen"
-    app_env: str = "development"
+    #: Unset means production, the strict case. Only an explicit "development" or "test" relaxes
+    #: the JWT key check below.
+    app_env: str = "production"
     log_level: str = "INFO"
 
     database_url: str = "postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen"
@@ -36,7 +47,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
 
     # Auth & Security
-    jwt_secret_key: str = "dev-insecure-secret-change-in-production-32bytes"
+    jwt_secret_key: SecretStr = SecretStr(DEV_JWT_SECRET_KEY)
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
@@ -90,6 +101,27 @@ class Settings(BaseSettings):
     #: Import processing: rows per model call / commit, and the worker lease length.
     import_chunk_size: int = 256
     import_lease_seconds: int = 60
+
+    @model_validator(mode="after")
+    def _require_private_jwt_key(self) -> Self:
+        """Refuse to start with a signing key that others could know or guess."""
+        if self.app_env.strip().lower() in ("development", "test"):
+            return self
+        key = self.jwt_secret_key.get_secret_value().strip()
+        if not key:
+            problem = "is empty"
+        elif key in PUBLIC_JWT_SECRET_KEYS:
+            # An empty environment variable ends up here too: it counts as unset.
+            problem = "is unset or still the public default"
+        elif len(key) < MIN_JWT_SECRET_LENGTH:
+            problem = f"is shorter than {MIN_JWT_SECRET_LENGTH} characters"
+        else:
+            return self
+        raise ValueError(
+            f"JWT_SECRET_KEY {problem}. Refusing to start: anyone could forge sign-ins. "
+            'Generate one with: python -c "import secrets; print(secrets.token_urlsafe(48))". '
+            "Only APP_ENV=development or APP_ENV=test may run without a private key."
+        )
 
     @property
     def registration_open(self) -> bool:
