@@ -29,7 +29,7 @@ With Model A (`TF-IDF + LinearSVC`, isotonic-calibrated + deterministic rules) s
    - `TransactionUpdated` with `description_changed=True` triggers `categorize_transaction(..., force=True)` to record a fresh prediction while still preserving any manual `category_id`.
    - Every prediction is logged as structured JSON (`lumen_api.ml.predictions`) with `model_version` and `band`.
 5. **Validation-Gated Retraining & Consensus Feedback**:
-   - **Consensus filtering**: Global retraining only includes feedback where at least `N` distinct users (default `N=3`, configurable via `--min-distinct-users`) corrected the same `(merchant_norm, user_label)`. Per-user overrides remain strictly per-user in `user_merchant_overrides`.
+   - **Consensus filtering** (*superseded by [ADR-0014](ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) §3: a merchant now qualifies after K corrections to one label, whoever made them*): Global retraining only includes feedback where at least `N` distinct users (default `N=3`, configurable via `--min-distinct-users`) corrected the same `(merchant_norm, user_label)`. Per-user overrides remain strictly per-user in `user_merchant_overrides`.
    - **Validation-set promotion gate**: Candidate models are evaluated against the current active model on `ml/data/processed/val_rebalanced.parquet`. Promotion requires BOTH:
      1. `delta_macro_f1 > bootstrap_1se` (paired bootstrap 1-SE of `macro_f1(candidate) - macro_f1(current)`, `n_bootstrap=200`), AND
      2. `min_class_delta >= -0.03` (no individual category drops by more than 3 percentage points).

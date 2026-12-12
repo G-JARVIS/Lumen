@@ -13,7 +13,7 @@
 
 ## Overview
 
-Lumen tracks money across wallets for Indian users (amounts in ₹, stored as paise). Transactions come in by hand, from bank-statement CSVs or from a built-in simulator. Each transaction is categorised by a calibrated ML model that knows when it isn't sure: low-confidence predictions go to a **Review Stack**, and your corrections feed back into the model.
+Lumen tracks money across wallets for Indian users (amounts in ₹, stored as paise). Transactions come in by hand, from bank-statement CSVs, from a built-in simulator, or (in the single-tenant demo) replayed from held-out public dataset rows. Each transaction is categorised by a calibrated ML model that knows when it isn't sure: low-confidence predictions go to a **Review Stack**, and your corrections feed back into the model.
 
 On top of the ledger, Lumen forecasts spending per category with prediction intervals, estimates the chance of going over each budget, detects recurring payments and raises anomaly insights such as duplicate charges, sudden spikes and bursts of small spends.
 
@@ -33,6 +33,7 @@ The project is a monorepo with a layered FastAPI backend, a React frontend and a
 | **8 · Insights** | Robust z-score, Isolation Forest, duplicate-charge and velocity-burst detectors; recurring-payment detection with graded confidence; alert gating and a daily cap |
 | **9 · Web app** | Dashboard, transactions, analytics (Sankey "money river", heat calendar), wallets, goals, budgets, insights, recurring and the Review Stack, in light and dark themes |
 | **9b · Hardening** | Direction-aware categorisation (credits can't become expenses), async batch imports with progress and crash-safe resume, auth rate limits, demo personas |
+| **9c · Demo & model lifecycle** | Single-tenant demo account with closed registration; held-out dataset replay with hidden labels and online accuracy; MLflow tracking and registry (`candidate` / `production` aliases); a trainer service that gates retrains; the API loads a hash-checked manifest and reports the served version ([workflow](docs/DEMO_WORKFLOW.md)) |
 
 ## Architecture
 
@@ -80,7 +81,7 @@ The project is a monorepo with a layered FastAPI backend, a React frontend and a
 |---|---|
 | Backend | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2.0 (async, asyncpg), Alembic, Celery, Redis, Argon2 |
 | Frontend | React 19, TypeScript, Vite, Tailwind CSS 4, TanStack Query, React Router, Recharts, d3-sankey, Motion, Zod, openapi-fetch |
-| ML | scikit-learn, LightGBM, pandas, PyArrow; MLflow for experiment tracking |
+| ML | scikit-learn, LightGBM, pandas, PyArrow; MLflow for experiment tracking and the model registry (trainer service only; the API never calls MLflow) |
 | Testing | pytest, Hypothesis, Vitest, MSW, Playwright |
 | Quality | ruff, black, mypy (strict on domain and services), ESLint, Prettier, `tsc --noEmit`, pre-commit, GitHub Actions |
 | Infra | Docker, Docker Compose |
@@ -139,7 +140,7 @@ cp .env.example .env
 ### 2. Start the backend
 
 ```bash
-docker compose up --build -d     # Postgres, Redis, API and worker
+docker compose up --build -d     # Postgres, Redis, API, worker, trainer and the MLflow UI (:5000)
 make migrate                     # apply database migrations
 curl http://localhost:8000/health
 ```
@@ -186,7 +187,9 @@ Trained model binaries (`*.joblib`, `*.pkl`) and experiment stores are **not** k
    make train-categorizer
    ```
 
-Training is seeded and reproducible. Evaluation scripts write to `ml/artifacts/_scratch/` and only update committed configs and reports when run with `--promote`.
+Training is seeded and reproducible. Evaluation scripts write to `ml/artifacts/_scratch/` and only update committed configs and reports when run with `--promote`. Every training and evaluation run is also logged to the local MLflow store (`ml/mlflow/`, gitignored) with its params, metrics, input-file hashes and git commit.
+
+To serve the model through the registry, register it once: `docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap`. This writes `ml/artifacts/categorizer/production.manifest.json`, which the API loads after checking the artifact's SHA-256 (`GET /health` shows the served version). Without a manifest, the API loads `ML_MODEL_ARTIFACT_PATH` as before.
 
 ## Running tests
 
@@ -229,8 +232,9 @@ CI runs lint, type checks, tests and the production build on every push.
 | [0011](docs/adr/ADR-0011-frontend-data-contract-additions.md) | Frontend data contract additions |
 | [0012](docs/adr/ADR-0012-frontend-architecture.md) | Frontend architecture |
 | [0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md) | Direction-aware categorisation, async imports, auth limits, demo personas |
+| [0014](docs/adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) | Single-tenant demo, held-out replay, K-count retraining, MLflow lifecycle |
 
-Detailed verification notes for each phase are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md).
+Detailed verification notes for each phase are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
 
 ## Screenshots
 
@@ -254,7 +258,8 @@ Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/
 - [ ] Validate anomaly and recurring detection on real, consented transaction data (they are validated on synthetic data so far)
 - [ ] Improve `odd_hour` anomaly recall
 - [ ] Hosted demo deployment
-- [ ] Data export and account deletion
+- [ ] Data export (account deletion and password change exist since Phase 9c)
+- [ ] Let the retrain gate see corrected merchants (the fixed validation set cannot measure gains on new merchants; see ADR-0014)
 - [ ] Shared and family wallets
 
 ## License

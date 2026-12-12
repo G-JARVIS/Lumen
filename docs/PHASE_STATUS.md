@@ -365,3 +365,47 @@ The end-to-end test and the Stage 4C/4D live checks also exercised these, all 2x
 - **Carried over:** HealthScore was dropped from Phase 9 (the API has no source for it).
 
 **Status:** Stages 0–4 verified. Waiting for the owner's review of `docs/screenshots/phase9/` before tagging `phase-9-done`.
+
+## Phase 9c — Single-tenant demo, held-out replay, MLflow lifecycle
+
+Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) (amends ADR-0006's consensus rule). Workflow and measured run: [DEMO_WORKFLOW.md](DEMO_WORKFLOW.md). The multi-user schema, `user_id` scoping and the existing isolation tests are unchanged.
+
+### What was built
+1. **Demo mode.**
+   - `REGISTRATION_ENABLED`: closed by default in production; a closed register call returns 403 `AUTH_REGISTRATION_CLOSED`, and the UI hides sign-up.
+   - `cli seed-demo|reset-demo` seeds 4 wallets (bank, UPI, cash, credit card), 12 budgets across 2 months and 2 goals.
+   - "Enter demo" signs in on the server. Password change and account deletion are refused for the demo account (both endpoints are new).
+   - Admin-only `POST /admin/demo/reset` (`X-Admin-Token`).
+2. **Held-out replay.**
+   - `ml/data/replay.py` builds the pool from `final_test` and `merchant_heldout`, filtered against every train/val file: 9,723 rows, 8,143 merchants, with a hashed manifest.
+   - `ReplaySource` adds no label. True labels go to `replay_labels` (migration 0008).
+   - Instant N-day replay, a paced live stream (pull-based ticks with a compare-and-set cursor), `GET /demo/replay/accuracy`, and a Settings panel labelled "simulated/replayed".
+3. **MLflow lifecycle.**
+   - `ml/tracking.py`, driven by `OutputGuard`: params, metrics, data hashes, git commit and artifacts for every training and evaluation script.
+   - Registry `lumen-categorizer` with `candidate` / `production` aliases, a gate-controlled promotion, and rollback.
+   - A manifest is exported whenever the alias moves.
+   - New `trainer` (Celery `training` queue) and `mlflow` (UI on :5000) services.
+   - The API loads the model by manifest with a hash check, reloads it on change, and reports it at `/health` and `GET /ml/model-health`.
+4. **K-count retrain rule.** A merchant qualifies after `RETRAIN_MIN_CORRECTIONS` (default 3) corrections to the same label, replacing "3 distinct users". The rule lives in `ml/models/categorizer/feedback_rule.py`, shared by the API and the trainer.
+
+### Phase gates (measured 2026-12-12)
+- `apps/api`: `pytest` 96 passed; `ruff`, `black --check` clean; `mypy` (strict) 0 issues in 82 files.
+- `ml`: `pytest ml/tests` 161 passed. New tests:
+  - registry lifecycle (bootstrap, promotion, rejection, rollback, hash mismatch);
+  - tracking (params, metrics, hashes, commit, artifacts; every training/eval script logs);
+  - K-count rule;
+  - replay leakage (0 of 9,723 pool rows overlap training; an injected training row is caught).
+- `apps/web`: `vitest` 188 passed, 2 skipped; `tsc --noEmit` and `eslint` clean.
+- Live stack:
+  - demo flow: register 403 in 10.8 ms; Enter demo 200 in 75.2 ms; reset 200 in 403.4 ms;
+  - 60-day replay: 312 rows, batch processed in 6.56 s;
+  - live stream: 2 rows every 4 s at 30 rows/min;
+  - end-to-end retrain: 79.1 s, gate **rejected**. Figures are in DEMO_WORKFLOW.md.
+
+### Deferred & known limitations
+- **Gate cannot see new merchants.** The validation set has none of the demo's merchants, so corrections on them never show a validation gain and are rejected (Δ 0.0, noise 0.0 in the measured run). They still help the user through per-user overrides.
+- **Low accuracy on held-out merchants.** Online accuracy with v3.0: auto-apply 77.9%, review 69.7%, suggest-only 0.0%. That is far below validation-set figures.
+- **Live stream needs a poller.** It advances only when ticked (the Settings panel polls every 5 s while open). No scheduler was added.
+- **Local state only.** The MLflow store, manifest, retrain history, replay pool and model binaries are not committed; rebuild them with `ml.data.replay build` and `ml.registry.lifecycle bootstrap`.
+- **Pre-existing `ml/` lint findings.** Ruff findings in `ml/` (import order, long lines) were left as they were. CI does not lint `ml/`; the new and changed ML files are clean.
+- **Purged dev account.** On the development database, the first `seed-demo` found an existing `demo@example.com` account (a leftover dev/smoke user) and purged its rows (658 transactions with their predictions and feedback) before seeding.

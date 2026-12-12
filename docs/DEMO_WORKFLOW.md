@@ -1,0 +1,137 @@
+# Demo workflow: replay, review, retrain, gate
+
+This page shows how the single-tenant demo runs end to end: held-out dataset rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md).
+
+```mermaid
+flowchart LR
+    subgraph Offline["ml/ (offline)"]
+        DS[("Public datasets<br/>train · val · final_test · merchant_heldout")]
+        TR["Training<br/>TF-IDF + LinearSVC"]
+        POOL["Replay pool<br/>held-out rows whose text and merchant<br/>appear in no train/val file"]
+        DS --> TR
+        DS --> POOL
+    end
+
+    subgraph Registry["MLflow (local store, UI on :5000)"]
+        RUNS["Runs<br/>params · metrics · data hashes · git commit · artifacts"]
+        REG["lumen-categorizer<br/>versions + aliases<br/>candidate / production"]
+        RUNS --> REG
+    end
+
+    subgraph Trainer["trainer service (Celery 'training' queue)"]
+        GATE{"Validation gate<br/>ΔF1 > bootstrap 1-SE<br/>and no class drop > 3 pts"}
+    end
+
+    MAN[["production.manifest.json<br/>version · artifact SHA-256 · metrics<br/>thresholds · data hashes"]]
+
+    subgraph API["apps/api (no MLflow dependency)"]
+        LOAD["Manifest loader<br/>hash check, reload on change<br/>/health · Model Health"]
+        FEED["Replay feed<br/>N days at once or paced live<br/>(simulator timeline + held-out text)"]
+        CAT["Categorise<br/>auto-apply · review · suggest-only"]
+        RS["Review Stack"]
+        FB[("ml_feedback")]
+        LBL[("replay_labels<br/>hidden true labels")]
+        MH["Model Health<br/>band mix · correction rate<br/>online accuracy per band"]
+    end
+
+    TR --> RUNS
+    REG -- "alias moves" --> MAN
+    MAN --> LOAD --> CAT
+    POOL --> FEED
+    FEED -- transactions --> CAT --> RS --> FB
+    FEED -- "true labels (evaluation only)" --> LBL
+    FB -- "K-count rule: same merchant → same label ≥ K times<br/>snapshot sent with the task" --> GATE
+    GATE -- "every candidate" --> REG
+    GATE -- "passed: move production" --> MAN
+    LBL --> MH
+    CAT --> MH
+    LOAD --> MH
+```
+
+## What is simulated and what is real
+
+| Part | Status |
+|---|---|
+| Money | **None is real.** No bank is connected; there are no real accounts or balances. |
+| Amounts, dates, times, wallets (bank, UPI, cash, credit card), income vs expense | **Simulated** by `ml/data/simulator.py` (salaried persona, seeded). |
+| Transaction text (narrations, merchant names with their typos) | **Real public dataset rows**, replayed only from the held-out evaluation splits (`final_test`, `merchant_heldout`). A row is dropped if its normalised text or merchant appears in any training or validation file. |
+| True category of a replayed row | **Real dataset label.** It is stored in `replay_labels` and never shown to the app; it is only used to measure online accuracy. |
+| Corrections in the Review Stack | **Real interactions** with the app. In the measured run below, a script played the reviewer and used the hidden labels to pick the right category. |
+| Categoriser, confidence bands, retraining, validation gate, registry, manifest, hash check | **Real code**, the same paths a production deployment would run. |
+| Validation set used by the gate | **Real** (`val_rebalanced`), and fixed: it does not contain the demo's merchants (see the measured result). |
+| Demo account | One shared account, seeded by `python -m lumen_api.cli seed-demo`; registration is closed. |
+
+## Run it
+
+```bash
+# 1. Stack, including the trainer and the MLflow UI
+docker compose up --build -d
+make migrate
+
+# 2. One-off: replay pool and registry bootstrap (needs the processed datasets in ml/data)
+ml/.venv/Scripts/python -m ml.data.replay build          # or ml/.venv/bin/python
+docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap
+
+# 3. Demo account (DEMO_MODE_ENABLED=true, DEMO_USER_*, ADMIN_TOKEN in .env)
+docker compose exec api python -m lumen_api.cli seed-demo
+```
+
+Then, signed in with **Enter demo**:
+
+1. Settings → *Replay held-out data* → **Replay 60 days**, or **Start live feed**.
+2. Review Stack: correct the predictions that are wrong.
+3. Retrain: `docker compose exec api python -m lumen_api.cli retrain --wait 600`, or `POST /api/v1/admin/ml/retrain` with `X-Admin-Token`.
+4. Results:
+   - `GET /health`: the served version.
+   - `GET /api/v1/ml/model-health`: band mix, corrections, online accuracy, retrain history.
+   - `GET /api/v1/demo/replay/accuracy`: online accuracy per band.
+   - MLflow UI at http://localhost:5000.
+5. Roll back if needed: `POST /api/v1/admin/ml/rollback` (defaults to the previous production version).
+
+## Measured run (2026-12-12, Docker Compose on the development machine)
+
+Starting point: `/health` reported `source=manifest`, `model_version=v3.0`, `registry_version=1`, MLflow run `62325dce066d4241bca9bbc026826ed6`. Version 1 was bootstrapped in 49.3 s.
+
+| Step | Time | Result |
+|---|---|---|
+| Reset demo account (admin) | 3.85 s | Wallets, budgets and goals reseeded. |
+| Replay 60 days, stored and categorised (async batch) | 13.4 s | 312 rows, 312 hidden labels; batch 312/312. |
+| Review Stack corrections | 4.1 s | 181 items in the queue, 119 of them wrong. 21 corrections sent across 6 merchants. |
+| Retrain: queue → train → gate → register | 79.1 s | Task `SUCCESS`. Candidate registered as version 2 (`v20261212114602`) with the `candidate` alias. **Rejected.** |
+| Replay 30 more days (earlier window, seed 43) | 1.3 s | 134 rows, scored under the served model. |
+
+**Gate result** (MLflow run `1c17ce7cb8e14d8792f142c655e35cff`):
+
+| Metric (validation set) | Value |
+|---|---|
+| Candidate macro-F1 | 0.995488 |
+| Production macro-F1 | 0.995488 |
+| Δ macro-F1 | 0.0 |
+| Bootstrap 1-SE | 0.0 |
+| Smallest per-class Δ | 0.0 |
+| Corrections (raw / used after the K=3 rule) | 22 / 21 |
+| Sealed final-test macro-F1 (report only, never gated) | 0.989999 |
+
+The reason recorded was "val macro-F1 gain not above bootstrap noise". `production` stayed on version 1, the manifest was not rewritten, and `/health` still reported `v3.0` / `1`.
+
+Why the gate rejected it: the corrected merchants (Licious, Saravana Bhavan) come from the held-out split, so they never appear in the validation set. The candidate's validation predictions were identical to production's. The gate can only promote a gain it can measure on validation, so this loop does not promote improvements on new merchants until the validation set covers them.
+
+**Online accuracy against the hidden labels** (first prediction per row, model v3.0):
+
+| Band | After 60 days: rows | Accuracy | After both replays: rows | Accuracy |
+|---|---|---|---|---|
+| auto_apply | 131 | 77.9% | 188 | 75.5% |
+| review | 89 | 69.7% | 129 | 68.2% |
+| suggest_only | 92 | 0.0% | 129 | 0.8% |
+
+On these unseen merchants, the *suggest-only* band is almost always wrong: the model labels `ACH/DR` and `UPI` narrations *Bills & Utilities*. Auto-applied predictions are right about 3 times in 4, far below the 0.98 auto-apply precision the thresholds were tuned to on the validation set.
+
+Model Health after the corrections: band mix 131 / 89 / 92, correction rate 0.067, and 6 merchants eligible at K=3. The retrain history shows `bootstrap` (version 1, promoted) followed by `retrain` (version 2, rejected).
+
+### MLflow screenshots
+
+| | |
+|---|---|
+| ![Runs](screenshots/mlflow/01-experiment-runs.png) | ![Retrain run, rejected](screenshots/mlflow/02-retrain-run-rejected.png) |
+| ![Bootstrap run](screenshots/mlflow/03-bootstrap-run-production.png) | ![Registered model and aliases](screenshots/mlflow/04-registered-model-aliases.png) |
+| ![Version 2, candidate](screenshots/mlflow/05-version-2-candidate.png) | ![Retrain artifacts](screenshots/mlflow/06-retrain-run-artifacts.png) |

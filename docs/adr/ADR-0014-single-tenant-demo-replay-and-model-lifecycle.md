@@ -28,7 +28,7 @@ Simulator text is too clean to show how the categoriser behaves on unseen mercha
   - Rows come only from `final_test` and `merchant_heldout`.
   - A row is dropped if its normalised text **or** its merchant appears in any of `train`, `val`, `train_rebalanced` or `val_rebalanced`.
   - The pool is written as gitignored JSONL plus a manifest with the SHA-256 of every input and of the training files it was filtered against.
-  - Measured: 26,129 held-out rows; 6,888 removed for text overlap and 3,293 for merchant overlap; 9,723 kept.
+  - Measured: 26,129 held-out rows; 6,888 removed for text overlap, 3,293 for merchant overlap, and 6,225 as duplicate or empty texts; 9,723 kept (8,143 merchants).
 - **Generator** (stdlib only, so the API can import it).
   - The simulator supplies the timeline: amounts, timestamps, wallets and direction per category.
   - Each simulated row takes the text of a pool row with the same true label. Merchant choice follows Zipf weights, so merchants recur.
@@ -76,3 +76,15 @@ One determined user can now steer a merchant's label. The gate limits the damage
 - The registry, the manifest and the model binaries are local state, rebuilt with `python -m ml.registry.lifecycle bootstrap`. None of them is committed.
 - A manifest written outside the trainer is still verified by hash, so a hand-edited or partial file is refused, not served.
 - Model Health shows each user only their own corrections, band mix and online accuracy. Retrain history is reduced to aggregates, because its per-merchant detail spans all accounts.
+
+## 5. Measured end to end (2026-12-12)
+
+Details: [DEMO_WORKFLOW.md](../DEMO_WORKFLOW.md).
+
+- **Bootstrap.** v3 became registry version 1 / `production` in 49.3 s (run `62325dce…`).
+- **Replay.** 60 days gave 312 rows, stored and categorised in 13.4 s.
+- **Retrain.** 21 corrections across 6 merchants that reached K=3. Retrain, gate and registration took 79.1 s.
+- **Gate rejected** the candidate (version 2, run `1c17ce7c…`). Validation macro-F1 was identical: 0.995488 against 0.995488, with Δ 0 and noise 0. `production` and the manifest did not move.
+- **Online accuracy** on held-out merchants with v3.0: auto-apply 77.9%, review 69.7%, suggest-only 0.0%.
+
+**Known limitation.** The gate scores a fixed validation set that does not contain the demo's merchants. Corrections on new merchants therefore cannot show a measurable gain, and are not promoted. They do still help that user through the per-user merchant overrides (ADR-0006). Changing what the gate scores (for example, adding a held-out slice of corrected merchants) is a separate decision.
