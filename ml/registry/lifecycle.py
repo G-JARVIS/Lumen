@@ -3,9 +3,9 @@
 * Every model is a registered version of ``lumen-categorizer``; its run logs params, metrics,
   data hashes, the git commit and the joblib artifact.
 * Aliases: ``candidate`` is the latest trained model; ``production`` is what the API serves.
-* The retrain gate (``ml/models/categorizer/retrain.py``, on the validation set) moves
-  ``production`` only when the candidate beats it by more than the paired-bootstrap noise and no
-  class drops more than 3 points.
+* The retrain gate (``ml/models/categorizer/retrain.py``) moves ``production`` only when the
+  candidate is significantly better on held-out corrections and does not regress on the global
+  validation set. Too few corrected merchants: nothing is trained or registered.
 * Whenever ``production`` moves (promotion, bootstrap, rollback) a manifest is written to
   ``ml/artifacts/categorizer/production.manifest.json``: registry version, artifact path and
   SHA-256, metrics, thresholds and data hashes. The API loads the model from the manifest and
@@ -287,8 +287,10 @@ def _gate_metrics(result: dict[str, Any]) -> dict[str, Any]:
         "min_class_delta",
         "raw_feedback_rows",
         "validated_feedback_rows",
+        "feedback_train_rows",
     )
     metrics: dict[str, Any] = {k: result[k] for k in keys if k in result}
+    metrics["feedback_validation"] = result.get("feedback_validation", {})
     metrics["class_delta"] = result.get("class_deltas", {})
     if result.get("sealed_final_test_report"):
         metrics["sealed_test"] = result["sealed_final_test_report"]
@@ -349,18 +351,21 @@ def run_retrain(
     feedback: Sequence[Any],
     *,
     min_corrections: int,
+    min_merchants: int | None = None,
     registry: Registry | None = None,
     datasets: Datasets | None = None,
     candidate_label: str | None = None,
     requested_by: str = "unknown",
     retrain_fn: RetrainFn | None = None,
 ) -> dict[str, Any]:
-    """Train a candidate on base data + eligible corrections, register it, gate it on val.
+    """Train a candidate on base data + corrections, register it, and apply the gate.
 
-    The candidate always becomes a registry version with the ``candidate`` alias; ``production``
-    (and the manifest) move only when the gate passes.
+    A trained candidate always becomes a registry version with the ``candidate`` alias;
+    ``production`` (and the manifest) move only when the gate passes. With too little feedback no
+    candidate exists, so only the history records the rejection.
     """
     from ml.models.categorizer.retrain import (
+        DEFAULT_MIN_MERCHANTS,
         FeedbackRecord,
         eligible_feedback_groups,
         retrain_categorizer,
@@ -391,62 +396,79 @@ def run_retrain(
             test_labels=ds.test_labels,
             feedback_samples=records,
             min_corrections=min_corrections,
+            min_merchants=DEFAULT_MIN_MERCHANTS if min_merchants is None else min_merchants,
             current_artifact_path=current,
             output_dir=Path(tmp),
             candidate_version=label,
             always_save=True,
         )
         promoted = bool(result["promoted"])
-        version, run_id = reg.register(
-            Path(str(result["candidate_artifact_path"])),
-            label=label,
-            run_name=f"categorizer_retrain_{label}",
-            params={
-                "min_corrections": min_corrections,
-                "eligible_merchants": len(eligible),
-                "gate_rule": result["gate_rule"],
-                "production_version_before": production_before,
-                "requested_by": requested_by,
-            },
-            metrics=_gate_metrics(result),
-            data=[*ds.files, current, feedback_snapshot],
-            tags={"gate": "promoted" if promoted else "rejected"},
-        )
-    reg.set_alias(CANDIDATE, version)
-    manifest = reg.move_production(version, reason="gate passed") if promoted else None
-    reasons = []
-    if result["delta_macro_f1"] <= result["bootstrap_noise_se"]:
-        reasons.append("val macro-F1 gain not above bootstrap noise")
-    if result["min_class_delta"] < -0.03:
-        reasons.append("a class dropped more than 3 points")
+        version: str | None = None
+        run_id: str | None = None
+        if result["candidate_artifact_path"] is not None:
+            version, run_id = reg.register(
+                Path(str(result["candidate_artifact_path"])),
+                label=label,
+                run_name=f"categorizer_retrain_{label}",
+                params={
+                    "min_corrections": min_corrections,
+                    "min_merchants": result["min_merchants"],
+                    "eligible_merchants": len(eligible),
+                    "gate_rule": result["gate_rule"],
+                    "production_version_before": production_before,
+                    "requested_by": requested_by,
+                },
+                metrics=_gate_metrics(result),
+                data=[*ds.files, current, feedback_snapshot],
+                tags={
+                    "gate": "promoted" if promoted else "rejected",
+                    "gate_reasons": "; ".join(result["reasons"]) or "passed",
+                },
+            )
+    if version is not None:
+        reg.set_alias(CANDIDATE, version)
+    manifest = (
+        reg.move_production(version, reason="gate passed")
+        if promoted and version is not None
+        else None
+    )
+    metric_keys = (
+        "candidate_val_macro_f1",
+        "current_val_macro_f1",
+        "delta_macro_f1",
+        "bootstrap_noise_se",
+        "min_class_delta",
+        "validated_feedback_rows",
+        "feedback_train_rows",
+        "raw_feedback_rows",
+    )
     summary = {
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
         "event": "retrain",
         "promoted": promoted,
-        "reasons": reasons,
+        "reasons": result["reasons"],
+        "gate_rule": result["gate_rule"],
         "registry_version": version,
-        "model_version": label,
+        "model_version": label if version is not None else None,
         "production_version": reg.alias_version(PRODUCTION),
         "production_version_before": production_before,
         "mlflow_run_id": run_id,
+        "requested_by": requested_by,
         "min_corrections": min_corrections,
+        "min_merchants": result["min_merchants"],
         "eligible_merchants": {m: list(v) for m, v in eligible.items()},
-        "metrics": {
-            k: result[k]
-            for k in (
-                "candidate_val_macro_f1",
-                "current_val_macro_f1",
-                "delta_macro_f1",
-                "bootstrap_noise_se",
-                "min_class_delta",
-                "validated_feedback_rows",
-                "raw_feedback_rows",
-            )
-        },
+        "feedback_validation": result.get("feedback_validation"),
+        "metrics": {k: result[k] for k in metric_keys if k in result},
         "sealed_final_test_report": result.get("sealed_final_test_report"),
     }
     reg.append_history(summary)
-    return {**summary, "manifest": manifest}
+    # The per-example detail names merchants and texts, so it goes to the operator who asked for
+    # the retrain but not into the history, whose aggregates every user's Model Health shows.
+    return {
+        **summary,
+        "feedback_examples": result.get("feedback_examples", []),
+        "manifest": manifest,
+    }
 
 
 def _record(r: Any) -> dict[str, str]:
@@ -455,6 +477,7 @@ def _record(r: Any) -> dict[str, str]:
         "merchant_norm": r.merchant_norm,
         "description": r.description,
         "user_label": r.user_label,
+        "txn_id": r.txn_id,
     }
 
 

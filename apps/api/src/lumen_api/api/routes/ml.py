@@ -266,6 +266,7 @@ async def model_health(
             metrics=loaded.metrics,
         ),
         min_corrections=health.min_corrections,
+        min_merchants=health.min_merchants,
         eligible_merchants=[
             EligibleMerchantResponse(merchant=e.merchant, label=e.label, corrections=e.corrections)
             for e in health.eligible

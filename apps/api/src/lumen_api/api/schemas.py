@@ -651,6 +651,7 @@ class EligibleMerchantResponse(BaseModel):
 class RetrainRequestResponse(BaseModel):
     task_id: str
     min_corrections: int
+    min_merchants: int
     feedback_rows: int
     eligible_merchants: list[EligibleMerchantResponse]
 
@@ -682,6 +683,7 @@ class LoadedModelInfo(BaseModel):
 class ModelHealthResponse(BaseModel):
     loaded: LoadedModelInfo
     min_corrections: int
+    min_merchants: int
     eligible_merchants: list[EligibleMerchantResponse]
     corrections: int
     predictions_by_band: dict[str, int]

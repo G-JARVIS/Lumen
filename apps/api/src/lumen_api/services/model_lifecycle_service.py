@@ -58,6 +58,7 @@ class EligibleMerchant:
 class RetrainRequest:
     task_id: str
     min_corrections: int
+    min_merchants: int
     feedback_rows: int
     eligible: list[EligibleMerchant]
 
@@ -66,6 +67,7 @@ class RetrainRequest:
 class ModelHealth:
     loaded: LoadedModelStatus
     min_corrections: int
+    min_merchants: int
     eligible: list[EligibleMerchant]
     corrections: int
     predictions_by_band: dict[str, int]
@@ -136,6 +138,7 @@ class ModelLifecycleService:
                 merchant_norm=fb.merchant_norm or (fb.description or ""),
                 description=fb.description or (fb.merchant_norm or ""),
                 user_label=fb.user_label,
+                txn_id=str(fb.txn_id),
             )
             for fb in feedback
             if (fb.description or fb.merchant_norm) and fb.user_label
@@ -147,16 +150,19 @@ class ModelLifecycleService:
                     "merchant_norm": r.merchant_norm,
                     "description": r.description,
                     "user_label": r.user_label,
+                    "txn_id": r.txn_id,
                 }
                 for r in records
             ],
             "min_corrections": k,
+            "min_merchants": self._settings.retrain_min_merchants,
             "requested_by": requested_by,
         }
         task_id = self._dispatch_or_conflict(RETRAIN_TASK, payload)
         return RetrainRequest(
             task_id=task_id,
             min_corrections=k,
+            min_merchants=self._settings.retrain_min_merchants,
             feedback_rows=len(records),
             eligible=_eligible(records, k),
         )
@@ -177,6 +183,7 @@ class ModelLifecycleService:
                 merchant_norm=fb.merchant_norm or (fb.description or ""),
                 description=fb.description or (fb.merchant_norm or ""),
                 user_label=fb.user_label,
+                txn_id=str(fb.txn_id),
             )
             for fb in mine
             if (fb.description or fb.merchant_norm) and fb.user_label
@@ -184,6 +191,7 @@ class ModelLifecycleService:
         return ModelHealth(
             loaded=self._model_status(),
             min_corrections=k,
+            min_merchants=self._settings.retrain_min_merchants,
             eligible=_eligible(records, k),
             corrections=len(mine),
             predictions_by_band=await self._ml.first_prediction_band_counts(user.id),

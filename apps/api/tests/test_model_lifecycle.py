@@ -236,6 +236,9 @@ async def test_admin_retrain_snapshots_feedback_and_applies_the_k_count_rule(
     task, kwargs = queue.sent[0]
     assert task == "lumen.training.retrain_categorizer"
     assert kwargs["min_corrections"] == 3 and len(kwargs["feedback"]) == 5
+    # The trainer splits by transaction, so each correction carries its transaction's id.
+    assert body["min_merchants"] == kwargs["min_merchants"] == 5
+    assert len({row["txn_id"] for row in kwargs["feedback"]} - {""}) == 5
 
     status = await client.get("/api/v1/admin/ml/tasks/task-1", headers={"X-Admin-Token": ADMIN})
     assert status.json() == {

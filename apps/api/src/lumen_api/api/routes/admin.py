@@ -49,7 +49,7 @@ async def reset_demo(
     "/ml/retrain",
     response_model=RetrainRequestResponse,
     status_code=status.HTTP_202_ACCEPTED,
-    summary="Queue a categoriser retrain on the trainer (K-count rule + validation gate)",
+    summary="Queue a categoriser retrain on the trainer (K-count rule + two-check gate)",
     responses={409: {"model": ErrorResponse}},
 )
 async def request_retrain(
@@ -59,6 +59,7 @@ async def request_retrain(
     return RetrainRequestResponse(
         task_id=req.task_id,
         min_corrections=req.min_corrections,
+        min_merchants=req.min_merchants,
         feedback_rows=req.feedback_rows,
         eligible_merchants=[
             EligibleMerchantResponse(merchant=e.merchant, label=e.label, corrections=e.corrections)

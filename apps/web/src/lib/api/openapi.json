@@ -1032,8 +1032,31 @@
         "title": "DeleteAccountRequest",
         "type": "object"
       },
+      "DemoResetRequest": {
+        "properties": {
+          "confirm": {
+            "default": false,
+            "description": "Must be true to delete the demo account's data. Otherwise the call answers 409 with the row counts it would remove.",
+            "title": "Confirm",
+            "type": "boolean"
+          }
+        },
+        "title": "DemoResetRequest",
+        "type": "object"
+      },
       "DemoResetResponse": {
         "properties": {
+          "backup_file": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backup File"
+          },
           "budgets": {
             "title": "Budgets",
             "type": "integer"
@@ -1069,7 +1092,8 @@
           "purged_rows",
           "wallets",
           "budgets",
-          "goals"
+          "goals",
+          "backup_file"
         ],
         "title": "DemoResetResponse",
         "type": "object"
@@ -2850,6 +2874,10 @@
             "title": "Min Corrections",
             "type": "integer"
           },
+          "min_merchants": {
+            "title": "Min Merchants",
+            "type": "integer"
+          },
           "online_accuracy": {
             "items": {
               "$ref": "#/components/schemas/ReplayAccuracyBand"
@@ -2876,6 +2904,7 @@
         "required": [
           "loaded",
           "min_corrections",
+          "min_merchants",
           "eligible_merchants",
           "corrections",
           "predictions_by_band",
@@ -3413,6 +3442,10 @@
             "title": "Min Corrections",
             "type": "integer"
           },
+          "min_merchants": {
+            "title": "Min Merchants",
+            "type": "integer"
+          },
           "task_id": {
             "title": "Task Id",
             "type": "string"
@@ -3421,6 +3454,7 @@
         "required": [
           "task_id",
           "min_corrections",
+          "min_merchants",
           "feedback_rows",
           "eligible_merchants"
         ],
@@ -4559,6 +4593,16 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DemoResetRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
@@ -4590,6 +4634,16 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -4601,7 +4655,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Restore the demo account to its seeded state (admin only, X-Admin-Token)",
+        "summary": "Back up, then restore the demo account to its seeded state (admin, X-Admin-Token)",
         "tags": [
           "admin"
         ]
@@ -4680,7 +4734,7 @@
             "description": "Validation Error"
           }
         },
-        "summary": "Queue a categoriser retrain on the trainer (K-count rule + validation gate)",
+        "summary": "Queue a categoriser retrain on the trainer (K-count rule + two-check gate)",
         "tags": [
           "admin"
         ]

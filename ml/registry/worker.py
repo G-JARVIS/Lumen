@@ -43,11 +43,15 @@ def _datasets() -> lifecycle.Datasets:
 
 @app.task(name="lumen.training.retrain_categorizer")  # type: ignore[misc,untyped-decorator,unused-ignore]
 def retrain_categorizer(
-    feedback: list[dict[str, str]], min_corrections: int, requested_by: str = "api"
+    feedback: list[dict[str, str]],
+    min_corrections: int,
+    min_merchants: int | None = None,
+    requested_by: str = "api",
 ) -> dict[str, Any]:
     result = lifecycle.run_retrain(
         feedback,
         min_corrections=min_corrections,
+        min_merchants=min_merchants,
         datasets=_datasets(),
         requested_by=requested_by,
     )

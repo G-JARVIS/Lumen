@@ -112,6 +112,7 @@ async def _retrain(wait_seconds: float) -> dict[str, object]:
             out: dict[str, object] = {
                 "task_id": req.task_id,
                 "min_corrections": req.min_corrections,
+                "min_merchants": req.min_merchants,
                 "feedback_rows": req.feedback_rows,
                 "eligible_merchants": [
                     {"merchant": e.merchant, "label": e.label, "corrections": e.corrections}

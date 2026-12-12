@@ -1,12 +1,14 @@
 """Which user corrections a retrain may learn from (stdlib only: the API imports it too).
 
 Single-tenant rule (ADR-0014): a merchant enters retraining once it has been corrected to the same
-label at least K times. The validation gate in ``retrain.py`` still decides whether the retrained
-model is promoted.
+label at least K times. Its corrected transactions are then split: one part trains the candidate,
+the other ("feedback validation") is held out so the gate in ``retrain.py`` can tell whether the
+candidate learned from the corrections (ADR-0016).
 """
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -14,6 +16,11 @@ from dataclasses import dataclass
 #: Single-tenant rule (ADR-0014): a merchant enters retraining once it has been corrected to the
 #: same label at least K times. Configurable; the validation gate still decides promotion.
 DEFAULT_MIN_CORRECTIONS = 3
+#: Distinct eligible merchants needed before a retrain is attempted. Five is the smallest number
+#: of independent examples for which the exact test can pass at 0.05 (0.5 ** 5 = 0.031).
+DEFAULT_MIN_MERCHANTS = 5
+#: Expected share of each merchant's corrected transactions that is held out for the gate.
+HOLDOUT_FRACTION = 1 / 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +31,27 @@ class FeedbackRecord:
     merchant_norm: str
     description: str
     user_label: str
+    #: Transaction the correction belongs to: the unit the train / held-out split keeps whole.
+    txn_id: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class HeldOutExample:
+    """One distinct held-out text of a corrected merchant, and how many transactions have it."""
+
+    merchant: str
+    text: str
+    label: str
+    transactions: int
+    #: The same text is also in the training part, so this example tests recall, not generalisation.
+    seen_in_training: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FeedbackSplit:
+    merchants: dict[str, tuple[str, int]]
+    train: list[tuple[str, str]]
+    validation: list[HeldOutExample]
 
 
 def eligible_feedback_groups(
@@ -56,20 +84,55 @@ def eligible_feedback_groups(
     return dict(sorted(eligible.items()))
 
 
-def filter_validated_feedback(
+def _hash_unit(merchant: str, key: str) -> float:
+    digest = hashlib.sha256(f"{merchant}\x1f{key}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+def split_validated_feedback(
     records: Sequence[FeedbackRecord],
     *,
     min_corrections: int = DEFAULT_MIN_CORRECTIONS,
-) -> list[tuple[str, str]]:
-    """(text, label) training pairs from the corrections of eligible merchants."""
+    holdout_fraction: float = HOLDOUT_FRACTION,
+) -> FeedbackSplit:
+    """Split each eligible merchant's corrected transactions into training and held-out parts.
+
+    The side is decided by a hash of merchant and transaction, so it does not depend on row order
+    and a transaction normally keeps its side as more corrections arrive. A merchant with two or
+    more corrected transactions always has at least one on each side.
+
+    Held-out transactions with the same text are merged into one example: the model gives identical
+    texts identical predictions, so counting them separately would fake evidence in the gate's test.
+    """
     eligible = eligible_feedback_groups(records, min_corrections=min_corrections)
-    validated: list[tuple[str, str]] = []
+    by_merchant: dict[str, dict[str, str]] = {m: {} for m in eligible}  # transaction key -> text
+    repeats: dict[tuple[str, str], int] = defaultdict(int)
     for item in records:
         merchant = item.merchant_norm.strip().lower()
         group = eligible.get(merchant)
-        if group is None or item.user_label.strip() != group[0]:
-            continue
         text = (item.description or item.merchant_norm).strip()
-        if text:
-            validated.append((text, group[0]))
-    return validated
+        if group is None or item.user_label.strip() != group[0] or not text:
+            continue
+        key = item.txn_id
+        if not key:  # no transaction id (CSV input): the n-th occurrence of this text
+            repeats[(merchant, text)] += 1
+            key = f"{text}#{repeats[(merchant, text)]}"
+        by_merchant[merchant][key] = text
+
+    train: list[tuple[str, str]] = []
+    validation: list[HeldOutExample] = []
+    for merchant, texts in by_merchant.items():
+        label = eligible[merchant][0]
+        ranked = sorted(texts, key=lambda k: (_hash_unit(merchant, k), k))
+        cut = sum(_hash_unit(merchant, k) < holdout_fraction for k in ranked)
+        cut = min(max(cut, 1), len(ranked) - 1) if len(ranked) > 1 else 0
+        train_texts = [texts[k] for k in ranked[cut:]]
+        train.extend((text, label) for text in train_texts)
+        held: dict[str, int] = defaultdict(int)
+        for k in ranked[:cut]:
+            held[texts[k]] += 1
+        validation.extend(
+            HeldOutExample(merchant, text, label, n, text in train_texts)
+            for text, n in sorted(held.items())
+        )
+    return FeedbackSplit(merchants=eligible, train=train, validation=validation)

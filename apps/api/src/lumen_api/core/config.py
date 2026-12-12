@@ -74,6 +74,8 @@ class Settings(BaseSettings):
     ml_model_manifest_path: str | None = "ml/artifacts/categorizer/production.manifest.json"
     # Single-tenant retrain rule (ADR-0014): corrections of one merchant to one label needed.
     retrain_min_corrections: int = Field(default=3, ge=1, le=1000)
+    #: Distinct eligible merchants needed, else the retrain is rejected ("insufficient feedback").
+    retrain_min_merchants: int = Field(default=5, ge=1, le=10_000)
     training_queue: str = "training"
     retrain_history_path: str = "ml/artifacts/categorizer/retrain_history.jsonl"
     ml_thresholds_path: str = "ml/config/categorizer_thresholds.yaml"

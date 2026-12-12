@@ -13,7 +13,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Restore the demo account to its seeded state (admin only, X-Admin-Token) */
+        /** Back up, then restore the demo account to its seeded state (admin, X-Admin-Token) */
         post: operations["reset_demo_api_v1_admin_demo_reset_post"];
         delete?: never;
         options?: never;
@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Queue a categoriser retrain on the trainer (K-count rule + validation gate) */
+        /** Queue a categoriser retrain on the trainer (K-count rule + two-check gate) */
         post: operations["request_retrain_api_v1_admin_ml_retrain_post"];
         delete?: never;
         options?: never;
@@ -1393,8 +1393,19 @@ export interface components {
             /** Password */
             password: string;
         };
+        /** DemoResetRequest */
+        DemoResetRequest: {
+            /**
+             * Confirm
+             * @description Must be true to delete the demo account's data. Otherwise the call answers 409 with the row counts it would remove.
+             * @default false
+             */
+            confirm: boolean;
+        };
         /** DemoResetResponse */
         DemoResetResponse: {
+            /** Backup File */
+            backup_file: string | null;
             /** Budgets */
             budgets: number;
             /** Created User */
@@ -2111,6 +2122,8 @@ export interface components {
             loaded: components["schemas"]["LoadedModelInfo"];
             /** Min Corrections */
             min_corrections: number;
+            /** Min Merchants */
+            min_merchants: number;
             /** Online Accuracy */
             online_accuracy: components["schemas"]["ReplayAccuracyBand"][];
             /** Predictions By Band */
@@ -2347,6 +2360,8 @@ export interface components {
             feedback_rows: number;
             /** Min Corrections */
             min_corrections: number;
+            /** Min Merchants */
+            min_merchants: number;
             /** Task Id */
             task_id: string;
         };
@@ -2763,7 +2778,11 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DemoResetRequest"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {
@@ -2785,6 +2804,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

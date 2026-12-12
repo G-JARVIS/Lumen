@@ -20,6 +20,8 @@ from ml.registry.lifecycle import (
     run_retrain,
 )
 
+MERCHANTS = ("kaveri tiffin", "malgudi mess", "udupi sagar", "annapurna bhojan", "rayar kadai")
+
 
 @pytest.fixture
 def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:
@@ -68,11 +70,9 @@ def datasets(tmp_path: Path) -> Datasets:
             "blinkit milk",
             "uber airport",
             "netflix plan",
-            "customteaartisan shop",
         ]
         * 6,
-        val_labels=["Food & Dining", "Groceries", "Transport", "Entertainment", "Food & Dining"]
-        * 6,
+        val_labels=["Food & Dining", "Groceries", "Transport", "Entertainment"] * 6,
         test_texts=["swiggy biryani", "zepto fruits", "ola ride", "spotify premium"],
         test_labels=["Food & Dining", "Groceries", "Transport", "Entertainment"],
         files=[train],
@@ -83,8 +83,8 @@ def datasets(tmp_path: Path) -> Datasets:
 def weak_artifact(tmp_path: Path) -> Path:
     weak = TfidfCategorizer(classifier_type="lr", use_rules=False, random_state=42)
     weak.fit(
-        ["blinkit grocery", "uber cab", "netflix sub", "customteaartisan shop"] * 3,
-        ["Groceries", "Transport", "Entertainment", "Transport"] * 3,
+        ["blinkit grocery", "uber cab", "netflix sub", "swiggy food", *MERCHANTS] * 3,
+        ["Groceries", "Transport", "Entertainment", "Food & Dining", *["Transport"] * 5] * 3,
     )
     path = tmp_path / "weak.joblib"
     weak.save(path)
@@ -92,8 +92,9 @@ def weak_artifact(tmp_path: Path) -> Path:
 
 
 FEEDBACK = [
-    FeedbackRecord("demo", "customteaartisan", "customteaartisan shop", "Food & Dining")
-    for _ in range(3)
+    FeedbackRecord("demo", m, f"UPI/{i}/{m} outlet {i}", "Food & Dining", txn_id=f"{m}-{i}")
+    for m in MERCHANTS
+    for i in range(4)
 ]
 
 
@@ -130,19 +131,23 @@ def test_gate_promotes_a_better_candidate_then_rejects_an_equal_one_then_rolls_b
         FEEDBACK, min_corrections=3, registry=registry, datasets=datasets, candidate_label="v-c1"
     )
     assert promoted["promoted"] is True and promoted["reasons"] == []
-    assert promoted["metrics"]["delta_macro_f1"] > promoted["metrics"]["bootstrap_noise_se"]
+    assert promoted["feedback_validation"]["p_value"] < 0.05
+    run = registry.client.get_run(promoted["mlflow_run_id"])
+    assert run.data.metrics["feedback_validation.p_value"] == pytest.approx(
+        promoted["feedback_validation"]["p_value"]
+    )
     assert registry.alias_version(PRODUCTION) == "2"
     assert registry.alias_version(CANDIDATE) == "2"
     m = _manifest(registry)
     assert (m["registry_version"], m["model_version"], m["previous_version"]) == ("2", "v-c1", "1")
     assert m["mlflow_run_id"] == promoted["mlflow_run_id"]
 
-    # Same data again: no gain over production, so the candidate is registered but rejected.
+    # Same data again: nothing left to learn, so the candidate is registered but rejected.
     rejected = run_retrain(
         FEEDBACK, min_corrections=3, registry=registry, datasets=datasets, candidate_label="v-c2"
     )
     assert rejected["promoted"] is False
-    assert "val macro-F1 gain not above bootstrap noise" in rejected["reasons"]
+    assert rejected["reasons"] == ["no significant improvement on held-out feedback"]
     assert registry.alias_version(CANDIDATE) == "3"
     assert registry.alias_version(PRODUCTION) == "2"  # alias did not move
     assert _manifest(registry)["registry_version"] == "2"  # manifest untouched
@@ -163,19 +168,23 @@ def test_gate_promotes_a_better_candidate_then_rejects_an_equal_one_then_rolls_b
         ("retrain", False),
         ("rollback", True),
     ]
+    # Model Health shows the history to every user: no merchant texts from the per-example detail.
+    assert promoted["feedback_examples"]
+    assert all("feedback_examples" not in h for h in history)
 
 
-def test_below_k_corrections_trains_on_base_data_only(
+def test_insufficient_feedback_is_recorded_without_a_candidate(
     registry: Registry, datasets: Datasets, weak_artifact: Path
 ) -> None:
     bootstrap(artifact=weak_artifact, label="v-weak", registry=registry, datasets=datasets)
-    out = run_retrain(
-        FEEDBACK[:2], min_corrections=3, registry=registry, datasets=datasets, candidate_label="v-k"
-    )
-    assert out["eligible_merchants"] == {}
-    assert out["metrics"]["validated_feedback_rows"] == 0
-    run = registry.client.get_run(out["mlflow_run_id"])
-    assert run.data.params["min_corrections"] == "3"
+    four_merchants = [r for r in FEEDBACK if r.merchant_norm != MERCHANTS[0]]
+    out = run_retrain(four_merchants, min_corrections=3, registry=registry, datasets=datasets)
+    assert out["promoted"] is False and out["reasons"] == ["insufficient feedback"]
+    assert out["registry_version"] is None and out["feedback_validation"] is None
+    assert (len(out["eligible_merchants"]), out["min_merchants"]) == (4, 5)
+    assert registry.alias_version(CANDIDATE) == "1" and registry.alias_version(PRODUCTION) == "1"
+    last = json.loads(registry.history_path.read_text(encoding="utf-8").splitlines()[-1])
+    assert last["reasons"] == ["insufficient feedback"]
 
 
 def test_hash_mismatch_refuses_to_export_or_serve(

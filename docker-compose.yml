@@ -50,6 +50,8 @@ services:
       DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-}
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      RETRAIN_MIN_CORRECTIONS: ${RETRAIN_MIN_CORRECTIONS:-3}
+      RETRAIN_MIN_MERCHANTS: ${RETRAIN_MIN_MERCHANTS:-5}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
@@ -91,6 +93,8 @@ services:
       DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-}
       DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
       ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+      RETRAIN_MIN_CORRECTIONS: ${RETRAIN_MIN_CORRECTIONS:-3}
+      RETRAIN_MIN_MERCHANTS: ${RETRAIN_MIN_MERCHANTS:-5}
     volumes:
       - ./apps/api/src:/app/src
       - ./apps/api/alembic:/app/alembic
