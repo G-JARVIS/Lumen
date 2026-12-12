@@ -764,3 +764,26 @@ class ReplayStreamModel(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False
     )
+
+
+class ForecastSnapshotModel(Base):
+    """Precomputed spending forecast for one user (migration 0009, ADR-0015). Written only by the
+    precompute task; the forecast and budget-risk endpoints read it and never fit a model."""
+
+    __tablename__ = "forecast_snapshots"
+    __table_args__ = (
+        CheckConstraint("horizon_days > 0", name="ck_forecast_snapshots_horizon"),
+        CheckConstraint("compute_ms >= 0", name="ck_forecast_snapshots_compute_ms"),
+    )
+
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    model_version: Mapped[str] = mapped_column(String(120), nullable=False)
+    input_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    data_sufficiency: Mapped[str] = mapped_column(String(16), nullable=False)
+    history_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    horizon_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONBType, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    compute_ms: Mapped[int] = mapped_column(Integer, nullable=False)

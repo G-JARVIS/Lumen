@@ -29,8 +29,8 @@ async def _run_categorize_transaction(
                 transaction_id=transaction_id,
                 force=force,
             )
-            forecast_service = build_forecast_service(session, settings)
-            await forecast_service.invalidate_user_cache(user_id)
+            # The category feeds the per-category series: queue a (debounced) recompute.
+            await build_forecast_service(session, settings).request_refresh(user_id)
             return str(prediction.id) if prediction is not None else None
     finally:
         await engine.dispose()
@@ -44,6 +44,37 @@ def categorize_transaction_task(
     return asyncio.run(
         _run_categorize_transaction(UUID(user_id), UUID(transaction_id), force=force)
     )
+
+
+async def _run_precompute_forecast(user_id: UUID, *, force: bool = False) -> dict[str, Any]:
+    from lumen_api.services.factories import build_forecast_precompute_service
+
+    settings = get_settings()
+    engine, session_factory = create_isolated_session_factory()
+    try:
+        async with session_factory() as session:
+            service = build_forecast_precompute_service(session, settings)
+            await service.release_refresh_slot(user_id)
+            outcome = await service.compute(user_id, force=force)
+            return {
+                "user_id": str(outcome.user_id),
+                "skipped": outcome.skipped,
+                "input_hash": outcome.input_hash,
+                "model_version": outcome.model_version,
+                "history_days": outcome.history_days,
+                "series": outcome.series,
+                "compute_ms": outcome.compute_ms,
+            }
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(  # type: ignore[untyped-decorator]
+    name="lumen.ml.precompute_forecast", ignore_result=True
+)
+def precompute_forecast_task(user_id: str, force: bool = False) -> dict[str, Any]:
+    """Fit and store one user's forecast (ADR-0015). Skips the fit when the inputs are unchanged."""
+    return asyncio.run(_run_precompute_forecast(UUID(user_id), force=force))
 
 
 async def _run_request_retrain() -> dict[str, Any]:

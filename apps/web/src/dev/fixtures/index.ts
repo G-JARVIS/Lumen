@@ -316,6 +316,12 @@ export const forecast: S['MlForecastResponse'] = (() => {
     history_days: 90,
     low_data_confidence: false,
     cached: true,
+    status: 'ready',
+    data_sufficiency: 'sufficient',
+    model_version: 'lightgbm_quantile-p1-fixture',
+    input_hash: 'f'.repeat(64),
+    computed_at: TODAY.toISOString(),
+    refresh_queued: false,
     total_point_minor: sum('point_minor'),
     total_p50_minor: sum('p50_minor'),
     // Totals come from the model's own simulation, so they are narrower than summed daily bounds.
@@ -389,6 +395,17 @@ export const budgetRisks: S['BudgetRiskItemResponse'][] = [
   risk(budgets[2], 3_900_00, 4_350_00, 5_100_00, 0.55, 'medium'),
   risk(budgets[3], 8_650_00, 9_400_00, 10_900_00, 1, 'high'),
 ];
+
+export const budgetRiskResponse: S['MlBudgetRiskResponse'] = {
+  month,
+  items: budgetRisks,
+  cached: false,
+  status: 'ready',
+  model_version: forecast.model_version,
+  input_hash: forecast.input_hash,
+  computed_at: forecast.computed_at,
+  refresh_queued: false,
+};
 
 const node = (
   nid: string,

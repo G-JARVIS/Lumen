@@ -78,6 +78,11 @@ class Settings(BaseSettings):
     ml_mapping_path: str = "ml/config/mapping.yaml"
     ml_celery_enabled: bool = False
     celery_task_always_eager: bool = False
+    #: Precomputed forecasts (ADR-0015). "auto": Celery task when ML_CELERY_ENABLED, else inline
+    #: after writes (tests). Writes within one debounce window share one precompute run.
+    forecast_refresh_mode: Literal["auto", "celery", "inline"] = "auto"
+    forecast_refresh_debounce_seconds: float = Field(default=10.0, ge=0.0, le=3600.0)
+    forecast_cache_ttl_seconds: int = Field(default=86400, ge=60)
     #: Import processing: rows per model call / commit, and the worker lease length.
     import_chunk_size: int = 256
     import_lease_seconds: int = 60

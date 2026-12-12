@@ -169,8 +169,8 @@ const cases: Case[] = [
     name: 'useBudgetRisk',
     path: '/ml/budget-risk',
     use: () => useBudgetRisk('2026-12'),
-    ok: { month: '2026-12', items: fx.budgetRisks, cached: false },
-    empty: { month: '2026-12', items: [], cached: false },
+    ok: { ...fx.budgetRiskResponse, items: fx.budgetRisks },
+    empty: { ...fx.budgetRiskResponse, items: [] },
   },
   {
     name: 'useReviewQueue',

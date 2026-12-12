@@ -146,7 +146,8 @@ class ImportBatchProcessor:
         insights = await self._insights.analyze_batch(user_id=user_id, transactions=rows)
         await self._progress(user_id, batch_id, owner, processed)
         await self._evaluate_budgets(user_id, rows)
-        await self._forecasts.invalidate_user_cache(user_id)
+        # Recompute the stored forecast off the request path (ADR-0015).
+        await self._forecasts.request_refresh(user_id)
 
         await self._batches.mark_completed(
             user_id=user_id,

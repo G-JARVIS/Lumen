@@ -699,7 +699,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Monte Carlo probability of exceeding each budget by month end */
+        /** Monte Carlo budget risk over the stored category forecasts; never fits a model */
         get: operations["get_budget_risk_api_v1_ml_budget_risk_get"];
         put?: never;
         post?: never;
@@ -773,7 +773,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Forecast total and per-category spending with P10/P50/P90 intervals */
+        /** Stored total and per-category spending forecast (P10/P50/P90); never fits a model */
         get: operations["get_spending_forecast_api_v1_ml_forecast_get"];
         put?: never;
         post?: never;
@@ -1848,10 +1848,26 @@ export interface components {
         MlBudgetRiskResponse: {
             /** Cached */
             cached: boolean;
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
+            /** Input Hash */
+            input_hash: string;
             /** Items */
             items: components["schemas"]["BudgetRiskItemResponse"][];
+            /** Model Version */
+            model_version: string;
             /** Month */
             month: string;
+            /** Refresh Queued */
+            refresh_queued: boolean;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "ready" | "stale" | "computing";
         };
         /** MlCategorizeRequest */
         MlCategorizeRequest: {
@@ -1978,18 +1994,50 @@ export interface components {
         MlForecastResponse: {
             /** By Category */
             by_category: components["schemas"]["CategoryForecastResponse"][];
-            /** Cached */
+            /**
+             * Cached
+             * @description Served from the Redis cache.
+             */
             cached: boolean;
+            /**
+             * Computed At
+             * Format: date-time
+             */
+            computed_at: string;
             /** Daily */
             daily: components["schemas"]["ForecastDayResponse"][];
+            /**
+             * Data Sufficiency
+             * @description none: no expenses; limited: under 60 days of history; sufficient otherwise.
+             * @enum {string}
+             */
+            data_sufficiency: "none" | "limited" | "sufficient";
             /** History Days */
             history_days: number;
             /** Horizon */
             horizon: number;
+            /**
+             * Input Hash
+             * @description SHA-256 of the expense history the forecast is from.
+             */
+            input_hash: string;
             /** Low Data Confidence */
             low_data_confidence: boolean;
             /** Model Name */
             model_name: string;
+            /** Model Version */
+            model_version: string;
+            /**
+             * Refresh Queued
+             * @description A recompute was requested within the current debounce window.
+             */
+            refresh_queued: boolean;
+            /**
+             * Status
+             * @description ready: computed from your current transactions. stale: computed before your latest changes, a refresh is queued. computing: nothing stored yet, so a 28-day moving average is shown while the forecast is computed.
+             * @enum {string}
+             */
+            status: "ready" | "stale" | "computing";
             /** Total P10 Minor */
             total_p10_minor: number;
             /** Total P50 Minor */

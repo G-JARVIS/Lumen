@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import warnings
 from collections.abc import Sequence
 from datetime import timedelta
-import warnings
 
 import lightgbm as lgb
 import numpy as np
@@ -17,6 +19,10 @@ from ml.models.forecaster.interface import (
     ForecastPoint,
     ForecastResult,
 )
+
+#: Bump when features, the CQR step or the cold-start rule change: stored forecasts keyed by
+#: ``LightGBMForecaster.version`` then stop matching and are recomputed (ADR-0015).
+FEATURE_PIPELINE_VERSION = 1
 
 
 class LightGBMForecaster:
@@ -38,6 +44,22 @@ class LightGBMForecaster:
         self._min_child_samples = min_child_samples
         self._random_state = random_state
         self._cold_start_fallback = MovingAverageForecaster(window=28)
+
+    @property
+    def version(self) -> str:
+        """Stable id of this exact configuration: model, feature pipeline and hyperparameters."""
+        params = {
+            "pipeline": FEATURE_PIPELINE_VERSION,
+            "n_estimators": self._n_estimators,
+            "learning_rate": self._learning_rate,
+            "num_leaves": self._num_leaves,
+            "min_child_samples": self._min_child_samples,
+            "random_state": self._random_state,
+            "cold_start_window": self._cold_start_fallback.window,
+            "lightgbm": lgb.__version__,
+        }
+        digest = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:10]
+        return f"{self.model_name}-p{FEATURE_PIPELINE_VERSION}-{digest}"
 
     def _fit_quantile_model(
         self, x_train: np.ndarray, y_train: np.ndarray, alpha: float

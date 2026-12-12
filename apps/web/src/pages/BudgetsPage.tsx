@@ -121,7 +121,11 @@ export default function BudgetsPage() {
           </Button>
         }
       />
-      <BudgetTides {...fromQuery(budgets)} risks={risk.data?.items} />
+      <BudgetTides
+        {...fromQuery(budgets)}
+        risks={risk.data?.items}
+        riskStatus={risk.data?.status}
+      />
       <NewBudget open={creating} onOpenChange={setCreating} month={month} taken={taken} />
     </>
   );

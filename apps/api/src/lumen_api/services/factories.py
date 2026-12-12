@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,7 @@ from lumen_api.domain.events import (
 from lumen_api.repositories.analytics_repo import SqlAlchemyAnalyticsRepository
 from lumen_api.repositories.budget_repo import SqlAlchemyBudgetRepository
 from lumen_api.repositories.category_repo import SqlAlchemyCategoryRepository
+from lumen_api.repositories.forecast_snapshot_repo import SqlAlchemyForecastSnapshotRepository
 from lumen_api.repositories.goal_repo import SqlAlchemyGoalRepository
 from lumen_api.repositories.import_batch_repo import SqlAlchemyImportBatchRepository
 from lumen_api.repositories.insight_repo import (
@@ -38,12 +40,18 @@ from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.category_service import CategoryService
 from lumen_api.services.demo_service import DemoService
 from lumen_api.services.event_bus import InProcessEventBus
-from lumen_api.services.forecast_service import (
+from lumen_api.services.forecast_cache import (
     ForecastCache,
-    ForecastService,
     InMemoryForecastCache,
     RedisWithFallbackForecastCache,
 )
+from lumen_api.services.forecast_precompute_service import ForecastPrecomputeService
+from lumen_api.services.forecast_refresh import (
+    DebouncedTaskRefresher,
+    ForecastRefresher,
+    InlineRefresher,
+)
+from lumen_api.services.forecast_service import ForecastService
 from lumen_api.services.goal_service import GoalService
 from lumen_api.services.import_processing_service import ImportBatchProcessor
 from lumen_api.services.ingestion_service import IngestionService
@@ -99,19 +107,91 @@ def _get_forecast_cache(settings: Settings) -> ForecastCache:
     return cache
 
 
+_FORECASTER: list[Any] = []
+
+
+def _forecaster() -> Any:
+    """The fitting forecaster (LightGBM quantile), built once per process. Only the precompute
+    service runs it; the read path uses its ``version`` string alone."""
+    if not _FORECASTER:
+        from ml.models.forecaster.lgbm_model import (  # type: ignore[import-not-found]
+            LightGBMForecaster,
+        )
+
+        _FORECASTER.append(LightGBMForecaster())
+    return _FORECASTER[0]
+
+
+def forecast_model_version() -> str:
+    return str(_forecaster().version)
+
+
+def build_forecast_precompute_service(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    cache: ForecastCache | None = None,
+) -> ForecastPrecomputeService:
+    """The write side: fits and stores a user's forecast (Celery task, or inline in tests)."""
+    cfg = settings or get_settings()
+    return ForecastPrecomputeService(
+        analytics_repo=SqlAlchemyAnalyticsRepository(session),
+        snapshot_repo=SqlAlchemyForecastSnapshotRepository(session),
+        cache=cache or _get_forecast_cache(cfg),
+        forecaster=_forecaster(),
+        model_version=forecast_model_version(),
+        cache_ttl_seconds=cfg.forecast_cache_ttl_seconds,
+    )
+
+
+def _send_precompute_task(user_id: UUID, countdown_seconds: float) -> None:
+    from lumen_api.workers.ml_tasks import precompute_forecast_task
+
+    # Called from a thread with a bounded wait (DebouncedTaskRefresher).
+    precompute_forecast_task.apply_async(
+        args=[str(user_id)], countdown=countdown_seconds, retry=False
+    )
+
+
+def _forecast_refresher(
+    session: AsyncSession, settings: Settings, cache: ForecastCache
+) -> ForecastRefresher:
+    mode = settings.forecast_refresh_mode
+    if mode == "auto":
+        mode = "celery" if settings.ml_celery_enabled else "inline"
+    if mode == "celery":
+        return DebouncedTaskRefresher(
+            cache=cache,
+            # Late-bound so tests can swap the sender for a recorder.
+            send=lambda user_id, countdown: _send_precompute_task(user_id, countdown),
+            window_seconds=settings.forecast_refresh_debounce_seconds,
+        )
+
+    async def _compute(user_id: UUID) -> object:
+        service = build_forecast_precompute_service(session, settings, cache=cache)
+        return await service.compute(user_id)
+
+    return InlineRefresher(_compute)
+
+
 def build_forecast_service(
     session: AsyncSession,
     settings: Settings | None = None,
     *,
     cache: ForecastCache | None = None,
 ) -> ForecastService:
-    """Construct ForecastService with Redis/fallback cache and repositories."""
+    """The read side: serves stored forecasts and budget risk, and requests refreshes."""
     cfg = settings or get_settings()
+    resolved_cache = cache or _get_forecast_cache(cfg)
     return ForecastService(
         analytics_repo=SqlAlchemyAnalyticsRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
         budget_service=build_budget_service(session),
-        cache=cache or _get_forecast_cache(cfg),
+        snapshot_repo=SqlAlchemyForecastSnapshotRepository(session),
+        cache=resolved_cache,
+        refresher=_forecast_refresher(session, cfg, resolved_cache),
+        model_version=forecast_model_version(),
+        cache_ttl_seconds=cfg.forecast_cache_ttl_seconds,
     )
 
 
@@ -437,7 +517,8 @@ def _celery_training_dispatcher(settings: Settings) -> TrainingDispatcher:
     def _send(task: str, kwargs: dict[str, object]) -> str:
         from lumen_api.workers.celery_app import celery_app
 
-        # retry=False: fail fast when the broker is down instead of blocking the request.
+        # retry=False covers publishing only; the result-backend retries are capped in
+        # workers/celery_app.py. Measured with the broker down: 7-9 s (64-80 s before the cap).
         result = celery_app.send_task(
             task, kwargs=kwargs, queue=settings.training_queue, retry=False
         )

@@ -211,29 +211,40 @@ class SqlAlchemyAnalyticsRepository:
         *,
         start_date: datetime | None = None,
     ) -> tuple[list[tuple[date, int]], dict[UUID | None, list[tuple[date, int]]]]:
-        stmt = (
-            select(TransactionModel)
-            .where(
-                TransactionModel.user_id == user_id,
-                TransactionModel.type == TransactionType.EXPENSE.value,
-            )
-            .order_by(TransactionModel.occurred_at.asc())
-        )
+        # Every forecast read runs this (it hashes the series, ADR-0015): plain columns instead of
+        # ORM rows, and splits through a join instead of one bind parameter per transaction.
+        expenses = [
+            TransactionModel.user_id == user_id,
+            TransactionModel.type == TransactionType.EXPENSE.value,
+        ]
         if start_date is not None:
-            stmt = stmt.where(TransactionModel.occurred_at >= start_date)
+            expenses.append(TransactionModel.occurred_at >= start_date)
 
-        txns = list((await self._session.execute(stmt)).scalars().all())
+        txns = (
+            await self._session.execute(
+                select(
+                    TransactionModel.id,
+                    TransactionModel.occurred_at,
+                    TransactionModel.amount_minor,
+                    TransactionModel.category_id,
+                ).where(*expenses)
+            )
+        ).all()
         if not txns:
             return [], {}
 
-        txn_ids = [t.id for t in txns]
-        splits_stmt = select(TransactionSplitModel).where(
-            TransactionSplitModel.transaction_id.in_(txn_ids),
-            TransactionSplitModel.user_id == user_id,
+        splits_stmt = (
+            select(
+                TransactionSplitModel.transaction_id,
+                TransactionSplitModel.category_id,
+                TransactionSplitModel.amount_minor,
+            )
+            .join(TransactionModel, TransactionModel.id == TransactionSplitModel.transaction_id)
+            .where(TransactionSplitModel.user_id == user_id, *expenses)
         )
-        splits_by_txn: dict[UUID, list[TransactionSplitModel]] = defaultdict(list)
-        for split in (await self._session.execute(splits_stmt)).scalars().all():
-            splits_by_txn[split.transaction_id].append(split)
+        splits_by_txn: dict[UUID, list[tuple[UUID | None, int]]] = defaultdict(list)
+        for txn_id, cat_id, amount in (await self._session.execute(splits_stmt)).all():
+            splits_by_txn[txn_id].append((cat_id, int(amount)))
 
         total_by_day: dict[date, int] = defaultdict(int)
         cat_by_day: dict[UUID | None, dict[date, int]] = defaultdict(lambda: defaultdict(int))
@@ -241,10 +252,9 @@ class SqlAlchemyAnalyticsRepository:
             d = txn.occurred_at.date()
             txn_splits = splits_by_txn.get(txn.id)
             if txn_splits:
-                for s in txn_splits:
-                    amt = int(s.amount_minor)
+                for split_category_id, amt in txn_splits:
                     total_by_day[d] += amt
-                    cat_by_day[s.category_id][d] += amt
+                    cat_by_day[split_category_id][d] += amt
             else:
                 amt = int(txn.amount_minor)
                 total_by_day[d] += amt

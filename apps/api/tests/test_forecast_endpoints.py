@@ -44,10 +44,12 @@ async def _setup_user_wallet_and_categories(
 
 
 @pytest.mark.asyncio
-async def test_forecast_endpoint_cold_start_caching_and_invalidation(
+async def test_forecast_endpoint_serves_precomputed_snapshot_and_refreshes_on_write(
     client: AsyncClient,
     test_app: tuple[object, async_sessionmaker[AsyncSession]],
 ) -> None:
+    """Inline mode (no Celery, as in tests): writes recompute the stored forecast; reads only
+    read it. ADR-0015."""
     _, session_factory = test_app
     headers, wallet_id, cats = await _setup_user_wallet_and_categories(
         client, session_factory, "fc_user@example.in"
@@ -65,19 +67,33 @@ async def test_forecast_endpoint_cold_start_caching_and_invalidation(
     assert res1.status_code == 200
     d1 = res1.json()
     assert d1["horizon"] == 15
+    assert d1["status"] == "ready"
+    assert d1["refresh_queued"] is False
     assert d1["low_data_confidence"] is True
-    assert d1["cached"] is False
+    assert d1["data_sufficiency"] == "limited"
+    assert d1["model_version"].startswith("lightgbm_quantile-p")
+    assert d1["model_name"] == "lightgbm_quantile_cold_start"
+    assert len(d1["input_hash"]) == 64
+    assert d1["computed_at"]
     assert len(d1["daily"]) == 15
     assert len(d1["by_category"]) >= 1
     assert isinstance(d1["total_p10_minor"], int)
     assert d1["total_p10_minor"] <= d1["total_p50_minor"] <= d1["total_p90_minor"]
+    assert d1["total_p50_minor"] == sum(d["p50_minor"] for d in d1["daily"])
 
-    # Second call hits cache
+    # Any horizon is a slice of the one stored run: same inputs, same computation.
+    res_long = (await client.get("/api/v1/ml/forecast?horizon=45", headers=headers)).json()
+    assert res_long["input_hash"] == d1["input_hash"]
+    assert res_long["computed_at"] == d1["computed_at"]
+    assert res_long["daily"][:15] == d1["daily"]
+
+    # Second call: same inputs, served from the cache.
     res2 = await client.get("/api/v1/ml/forecast?horizon=15", headers=headers)
     assert res2.status_code == 200
     assert res2.json()["cached"] is True
+    assert res2.json()["input_hash"] == d1["input_hash"]
 
-    # Adding a new transaction invalidates cache
+    # A new transaction changes the inputs: the write recomputes, the read serves the new run.
     t_new = await client.post(
         "/api/v1/transactions",
         json={
@@ -93,7 +109,10 @@ async def test_forecast_endpoint_cold_start_caching_and_invalidation(
 
     res3 = await client.get("/api/v1/ml/forecast?horizon=15", headers=headers)
     assert res3.status_code == 200
-    assert res3.json()["cached"] is False
+    d3 = res3.json()
+    assert d3["status"] == "ready"
+    assert d3["input_hash"] != d1["input_hash"]
+    assert d3["computed_at"] >= d1["computed_at"]
 
 
 @pytest.mark.asyncio
@@ -145,6 +164,8 @@ async def test_budget_risk_endpoint_and_user_isolation(
     assert risk_a.status_code == 200
     data_a = risk_a.json()
     assert data_a["month"] == month_str
+    assert data_a["status"] == "ready"
+    assert data_a["computed_at"]
     assert len(data_a["items"]) == 1
     item = data_a["items"][0]
     assert item["spent_so_far_minor"] == 90_000
@@ -155,3 +176,4 @@ async def test_budget_risk_endpoint_and_user_isolation(
     risk_b = await client.get("/api/v1/ml/budget-risk", headers=headers_b)
     assert risk_b.status_code == 200
     assert risk_b.json()["items"] == []
+    assert risk_b.json()["input_hash"] != data_a["input_hash"]

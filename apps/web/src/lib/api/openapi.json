@@ -2188,6 +2188,15 @@
             "title": "Cached",
             "type": "boolean"
           },
+          "computed_at": {
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
+          },
+          "input_hash": {
+            "title": "Input Hash",
+            "type": "string"
+          },
           "items": {
             "items": {
               "$ref": "#/components/schemas/BudgetRiskItemResponse"
@@ -2195,15 +2204,37 @@
             "title": "Items",
             "type": "array"
           },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
           "month": {
             "title": "Month",
+            "type": "string"
+          },
+          "refresh_queued": {
+            "title": "Refresh Queued",
+            "type": "boolean"
+          },
+          "status": {
+            "enum": [
+              "ready",
+              "stale",
+              "computing"
+            ],
+            "title": "Status",
             "type": "string"
           }
         },
         "required": [
           "month",
           "items",
-          "cached"
+          "cached",
+          "status",
+          "model_version",
+          "input_hash",
+          "computed_at",
+          "refresh_queued"
         ],
         "title": "MlBudgetRiskResponse",
         "type": "object"
@@ -2529,8 +2560,14 @@
             "type": "array"
           },
           "cached": {
+            "description": "Served from the Redis cache.",
             "title": "Cached",
             "type": "boolean"
+          },
+          "computed_at": {
+            "format": "date-time",
+            "title": "Computed At",
+            "type": "string"
           },
           "daily": {
             "items": {
@@ -2538,6 +2575,16 @@
             },
             "title": "Daily",
             "type": "array"
+          },
+          "data_sufficiency": {
+            "description": "none: no expenses; limited: under 60 days of history; sufficient otherwise.",
+            "enum": [
+              "none",
+              "limited",
+              "sufficient"
+            ],
+            "title": "Data Sufficiency",
+            "type": "string"
           },
           "history_days": {
             "title": "History Days",
@@ -2547,12 +2594,36 @@
             "title": "Horizon",
             "type": "integer"
           },
+          "input_hash": {
+            "description": "SHA-256 of the expense history the forecast is from.",
+            "title": "Input Hash",
+            "type": "string"
+          },
           "low_data_confidence": {
             "title": "Low Data Confidence",
             "type": "boolean"
           },
           "model_name": {
             "title": "Model Name",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "refresh_queued": {
+            "description": "A recompute was requested within the current debounce window.",
+            "title": "Refresh Queued",
+            "type": "boolean"
+          },
+          "status": {
+            "description": "ready: computed from your current transactions. stale: computed before your latest changes, a refresh is queued. computing: nothing stored yet, so a 28-day moving average is shown while the forecast is computed.",
+            "enum": [
+              "ready",
+              "stale",
+              "computing"
+            ],
+            "title": "Status",
             "type": "string"
           },
           "total_p10_minor": {
@@ -2583,7 +2654,13 @@
           "total_p90_minor",
           "daily",
           "by_category",
-          "cached"
+          "cached",
+          "status",
+          "data_sufficiency",
+          "model_version",
+          "input_hash",
+          "computed_at",
+          "refresh_queued"
         ],
         "title": "MlForecastResponse",
         "type": "object"
@@ -7720,7 +7797,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Monte Carlo probability of exceeding each budget by month end",
+        "summary": "Monte Carlo budget risk over the stored category forecasts; never fits a model",
         "tags": [
           "ml"
         ]
@@ -7992,7 +8069,7 @@
             "HTTPBearer": []
           }
         ],
-        "summary": "Forecast total and per-category spending with P10/P50/P90 intervals",
+        "summary": "Stored total and per-category spending forecast (P10/P50/P90); never fits a model",
         "tags": [
           "ml"
         ]

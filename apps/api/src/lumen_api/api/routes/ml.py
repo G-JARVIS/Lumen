@@ -178,7 +178,7 @@ async def get_review_queue(
     "/forecast",
     response_model=MlForecastResponse,
     status_code=status.HTTP_200_OK,
-    summary="Forecast total and per-category spending with P10/P50/P90 intervals",
+    summary="Stored total and per-category spending forecast (P10/P50/P90); never fits a model",
     responses={401: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
 async def get_spending_forecast(
@@ -202,6 +202,12 @@ async def get_spending_forecast(
         daily=[ForecastDayResponse.model_validate(d) for d in result.daily],
         by_category=[CategoryForecastResponse.model_validate(c) for c in result.by_category],
         cached=result.cached,
+        status=result.status.value,
+        data_sufficiency=result.data_sufficiency.value,
+        model_version=result.model_version,
+        input_hash=result.input_hash,
+        computed_at=result.computed_at,
+        refresh_queued=result.refresh_queued,
     )
 
 
@@ -209,7 +215,7 @@ async def get_spending_forecast(
     "/budget-risk",
     response_model=MlBudgetRiskResponse,
     status_code=status.HTTP_200_OK,
-    summary="Monte Carlo probability of exceeding each budget by month end",
+    summary="Monte Carlo budget risk over the stored category forecasts; never fits a model",
     responses={401: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
 )
 async def get_budget_risk(
@@ -225,6 +231,11 @@ async def get_budget_risk(
         month=result.month,
         items=[BudgetRiskItemResponse.model_validate(item) for item in result.items],
         cached=result.cached,
+        status=result.status.value,
+        model_version=result.model_version,
+        input_hash=result.input_hash,
+        computed_at=result.computed_at,
+        refresh_queued=result.refresh_queued,
     )
 
 

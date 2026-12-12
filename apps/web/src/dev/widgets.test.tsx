@@ -14,15 +14,17 @@ import { ConfidenceChip } from '../components/ai/ConfidenceChip';
 import { TooltipProvider } from '../components/ui/overlays';
 import { LoadState, Panel } from '../components/ui/panel';
 import { Modal } from '../components/ui/sheet';
-import { BudgetTides, likelyRange, tideStatus } from '../components/widgets/BudgetTides';
+import { BudgetTides, likelyRange, riskHint, tideStatus } from '../components/widgets/BudgetTides';
 import { toSlices } from '../components/widgets/CategoryDonut';
 import { monthsToReach, requiredMonthly, whatIf } from '../components/widgets/GoalRing';
+import { ForecastRibbon, forecastState } from '../components/widgets/ForecastRibbon';
 import { describeSpendDay, HeatCalendar, spendLevels } from '../components/widgets/HeatCalendar';
 import { InsightCard, InsightStories } from '../components/widgets/Insights';
 import { topFlows } from '../components/widgets/MoneyRiver';
 import { ReviewStack } from '../components/widgets/ReviewStack';
 import { TransactionRow, categoryState } from '../components/widgets/TransactionRow';
 import { parseDay } from '../lib/format';
+import { PENDING_FORECAST_POLL_MS, pollWhilePending } from '../lib/queries/ml';
 import { setMedia } from '../test/media';
 import * as fx from './fixtures';
 
@@ -283,5 +285,52 @@ describe('aurora rule', () => {
     const aurora = container.querySelectorAll('[class*="aurora-"]');
     expect(aurora.length).toBeGreaterThan(5);
     for (const el of aurora) expect(el.closest('[data-ai]')).not.toBeNull();
+  });
+});
+
+describe('precomputed forecast states (ADR-0015)', () => {
+  const ready = fx.forecast;
+
+  it('flags nothing for a ready forecast with enough history', () => {
+    expect(forecastState(ready)).toBeNull();
+  });
+
+  it('says "Computing" over the moving-average stand-in, "Updating" over an older run', () => {
+    const computing = forecastState({ ...ready, status: 'computing', low_data_confidence: true });
+    expect(computing).toMatchObject({ label: 'Computing', busy: true });
+    expect(computing?.hint).toMatch(/28-day average/);
+    const stale = forecastState({ ...ready, status: 'stale' });
+    expect(stale).toMatchObject({ label: 'Updating', busy: true });
+    expect(stale?.hint).toMatch(/Showing the forecast from/);
+    expect(forecastState({ ...ready, low_data_confidence: true, history_days: 30 })?.label).toBe(
+      'Limited data',
+    );
+  });
+
+  it('shows the state chip on the ribbon and names it for screen readers', () => {
+    ui(
+      <ForecastRibbon
+        data={{ ...ready, status: 'computing', low_data_confidence: true }}
+        isLoading={false}
+      />,
+    );
+    expect(screen.getByLabelText(/^Computing\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/quick estimate while the full forecast is computed/),
+    ).toBeInTheDocument();
+  });
+
+  it('polls only while the stored forecast is missing or stale', () => {
+    expect(pollWhilePending(undefined)).toBe(false);
+    expect(pollWhilePending({ status: 'ready' as const })).toBe(false);
+    expect(pollWhilePending({ status: 'computing' as const })).toBe(PENDING_FORECAST_POLL_MS);
+    expect(pollWhilePending({ status: 'stale' as const })).toBe(PENDING_FORECAST_POLL_MS);
+  });
+
+  it('budget hint says where the month-end estimate comes from', () => {
+    const r = fx.budgetRisks[0];
+    expect(riskHint(r, 'computing')).toMatch(/28-day average/);
+    expect(riskHint(r, 'stale')).toMatch(/previous forecast/);
+    expect(riskHint(r)).toMatch(/^Model estimate from \d+ days left/);
   });
 });

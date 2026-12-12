@@ -54,3 +54,26 @@ def test_api_routers_do_not_touch_db_or_repositories() -> None:
             if any(imp == bad or imp.startswith(f"{bad}.") for bad in FORBIDDEN_API_IMPORTS)
         }
         assert not violations, f"Forbidden DB/repository imports {violations} in {py_file}"
+
+
+#: Modules that fit models. The forecast read path must never import them (ADR-0015).
+FITTING_MODULES = {
+    "lightgbm",
+    "statsmodels",
+    "ml.models.forecaster.lgbm_model",
+    "ml.models.forecaster.sarima_model",
+}
+
+
+def test_forecast_read_path_cannot_fit_models() -> None:
+    """GET /ml/forecast and /ml/budget-risk serve stored results only: neither the routers nor
+    the read service may import a fitting forecaster (precompute lives in its own service)."""
+    read_path = [SRC_ROOT / "services" / "forecast_service.py", *(SRC_ROOT / "api").rglob("*.py")]
+    for py_file in read_path:
+        imports = _imported_roots(py_file)
+        violations = {
+            imp
+            for imp in imports
+            if any(imp == bad or imp.startswith(f"{bad}.") for bad in FITTING_MODULES)
+        }
+        assert not violations, f"Fitting-model imports {violations} in {py_file}"

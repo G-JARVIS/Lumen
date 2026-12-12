@@ -41,6 +41,7 @@ from lumen_api.domain.entities import (
     Wallet,
     WalletType,
 )
+from lumen_api.domain.forecasting import ForecastSnapshot
 
 
 class UserRepository(Protocol):
@@ -717,3 +718,11 @@ class ReplayRepository(Protocol):
     async def advance_stream(
         self, *, user_id: UUID, expected_cursor: int, new_cursor: int, active: bool
     ) -> bool: ...
+
+
+class ForecastSnapshotRepository(Protocol):
+    """Precomputed forecasts (ADR-0015): one row per user. Every method is scoped by ``user_id``."""
+
+    async def get(self, user_id: UUID) -> ForecastSnapshot | None: ...
+
+    async def upsert(self, snapshot: ForecastSnapshot) -> None: ...

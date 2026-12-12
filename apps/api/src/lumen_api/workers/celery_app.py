@@ -25,6 +25,16 @@ def create_celery_app() -> Celery:
         timezone="UTC",
         enable_utc=True,
         task_always_eager=settings.celery_task_always_eager,
+        # Every send also subscribes to the result backend, which by default retries 20 times:
+        # with Redis down one send blocked its request for 64-80 s (measured, ADR-0015).
+        result_backend_transport_options={
+            "retry_policy": {
+                "max_retries": 1,
+                "interval_start": 0,
+                "interval_step": 0.1,
+                "interval_max": 0.1,
+            }
+        },
     )
     return app
 

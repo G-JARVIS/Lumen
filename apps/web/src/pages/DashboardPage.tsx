@@ -269,7 +269,9 @@ function Budgets() {
   const month = format(new Date(), 'yyyy-MM');
   const budgets = useBudgets(month);
   const risk = useBudgetRisk(month);
-  return <BudgetTides {...fromQuery(budgets)} risks={risk.data?.items} />;
+  return (
+    <BudgetTides {...fromQuery(budgets)} risks={risk.data?.items} riskStatus={risk.data?.status} />
+  );
 }
 
 function InsightsStrip() {

@@ -56,3 +56,19 @@ async def test_unreachable_redis_rate_limiter_falls_back_quickly() -> None:
     for _ in range(5):
         await limiter.check(key="login:1.2.3.4", limit=10, window_seconds=60)
     assert time.perf_counter() - t0 < 3.0
+
+
+def test_redis_cache_client_follows_the_event_loop() -> None:
+    """Celery tasks each run in their own ``asyncio.run`` loop while the cache is process-wide:
+    a client from an earlier (closed) loop must not be reused (ADR-0015)."""
+    import asyncio
+
+    cache = RedisWithFallbackForecastCache("redis://127.0.0.1:1/0")
+
+    async def client_ids() -> tuple[int, int]:
+        return id(cache._redis), id(cache._redis)
+
+    first_a, first_b = asyncio.run(client_ids())
+    second_a, _ = asyncio.run(client_ids())
+    assert first_a == first_b  # one client per loop
+    assert second_a != first_a  # a new loop gets a new client

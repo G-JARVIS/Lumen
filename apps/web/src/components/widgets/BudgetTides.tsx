@@ -42,7 +42,26 @@ export function likelyRange(r: Risk): string {
   return lo === hi ? `Likely about ${lo}` : `Likely ${lo}–${hi}`;
 }
 
-function Tide({ budget: b, risk: r }: { budget: Budget; risk?: Risk }) {
+type RiskStatus = components['schemas']['MlBudgetRiskResponse']['status'];
+
+/** Hint for the month-end estimate: where the numbers come from (ADR-0015). */
+export function riskHint(r: Risk, status: RiskStatus = 'ready'): string {
+  const base = `Model estimate from ${r.remaining_days} days left in the month`;
+  if (status === 'computing')
+    return `${base}, from your 28-day average while the full forecast is computed.`;
+  if (status === 'stale') return `${base}, from the previous forecast; an update is on its way.`;
+  return `${base}${r.low_data_confidence ? ', with limited history' : ''}.`;
+}
+
+function Tide({
+  budget: b,
+  risk: r,
+  riskStatus,
+}: {
+  budget: Budget;
+  risk?: Risk;
+  riskStatus?: RiskStatus;
+}) {
   const status = tideStatus(b, r);
   const s = STATUS[status];
   const Icon = s.icon;
@@ -101,12 +120,14 @@ function Tide({ budget: b, risk: r }: { budget: Budget; risk?: Risk }) {
             : ` · ${rupees(b.remaining_minor)} left`}
         </span>
         {r ? (
-          <Hint
-            content={`Model estimate from ${r.remaining_days} days left in the month${r.low_data_confidence ? ', with limited history' : ''}.`}
-          >
+          <Hint content={riskHint(r, riskStatus)}>
             <span tabIndex={0} className="text-ai">
               {likelyRange(r)} by month end
-              {r.low_data_confidence ? ' (limited data)' : ''}
+              {riskStatus === 'stale'
+                ? ' (updating)'
+                : r.low_data_confidence
+                  ? ' (limited data)'
+                  : ''}
             </span>
           </Hint>
         ) : null}
@@ -118,9 +139,11 @@ function Tide({ budget: b, risk: r }: { budget: Budget; risk?: Risk }) {
 interface BudgetTidesProps extends Loadable<Budget[]> {
   /** Budget risk is a separate model call; tides render without it while it loads or if it fails. */
   risks?: Risk[];
+  /** Whether those estimates come from the current stored forecast (see riskHint). */
+  riskStatus?: RiskStatus;
 }
 
-export function BudgetTides({ risks, ...state }: BudgetTidesProps) {
+export function BudgetTides({ risks, riskStatus, ...state }: BudgetTidesProps) {
   const byBudget = new Map((risks ?? []).map((r) => [r.budget_id, r]));
   return (
     <Panel
@@ -166,7 +189,7 @@ export function BudgetTides({ risks, ...state }: BudgetTidesProps) {
           <ul className="flex flex-col gap-5">
             {budgets.map((b, i) => (
               <StaggerItem as="li" key={b.id} index={i}>
-                <Tide budget={b} risk={byBudget.get(b.id)} />
+                <Tide budget={b} risk={byBudget.get(b.id)} riskStatus={riskStatus} />
               </StaggerItem>
             ))}
           </ul>

@@ -8,6 +8,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import lumen_api.repositories.models  # noqa: F401
+import lumen_api.services.factories as factories
 from lumen_api.api.deps import get_rate_limiter
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.core.database import Base, get_db_session
@@ -17,6 +18,12 @@ from lumen_api.services.rate_limit import InMemoryRateLimiter
 
 def _test_database_url() -> str:
     return os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+
+
+@pytest.fixture(autouse=True)
+def _no_forecast_broker(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests that enable Celery must never reach for a real broker to refresh a forecast."""
+    monkeypatch.setattr(factories, "_send_precompute_task", lambda _user_id, _countdown: None)
 
 
 @pytest.fixture

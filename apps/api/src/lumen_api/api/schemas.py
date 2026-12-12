@@ -805,7 +805,23 @@ class MlForecastResponse(BaseModel):
     total_p90_minor: int
     daily: list[ForecastDayResponse]
     by_category: list[CategoryForecastResponse]
-    cached: bool
+    cached: bool = Field(description="Served from the Redis cache.")
+    status: Literal["ready", "stale", "computing"] = Field(
+        description=(
+            "ready: computed from your current transactions. stale: computed before your latest "
+            "changes, a refresh is queued. computing: nothing stored yet, so a 28-day moving "
+            "average is shown while the forecast is computed."
+        )
+    )
+    data_sufficiency: Literal["none", "limited", "sufficient"] = Field(
+        description="none: no expenses; limited: under 60 days of history; sufficient otherwise."
+    )
+    model_version: str
+    input_hash: str = Field(description="SHA-256 of the expense history the forecast is from.")
+    computed_at: datetime
+    refresh_queued: bool = Field(
+        description="A recompute was requested within the current debounce window."
+    )
 
 
 class BudgetRiskItemResponse(BaseModel):
@@ -830,6 +846,11 @@ class MlBudgetRiskResponse(BaseModel):
     month: str
     items: list[BudgetRiskItemResponse]
     cached: bool
+    status: Literal["ready", "stale", "computing"]
+    model_version: str
+    input_hash: str
+    computed_at: datetime
+    refresh_queued: bool
 
 
 # --- Insights & Recurring Detection ---

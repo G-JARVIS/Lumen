@@ -1,6 +1,6 @@
 import { scaleLinear, scaleTime } from 'd3-scale';
 import { area, curveMonotoneX, line } from 'd3-shape';
-import { Info } from 'lucide-react';
+import { Info, Loader, RefreshCw } from 'lucide-react';
 import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import type { components } from '../../lib/api/schema';
@@ -30,6 +30,39 @@ export function describeDay(d: Day): string {
   return d.kind === 'actual'
     ? `${day}: you spent ${rupees(d.spent)}`
     : `${day}: likely ${rupees(d.p10)}–${rupees(d.p90)}`;
+}
+
+const fmtComputed = (iso: string) => fmtDay(new Date(iso), 'd MMM, HH:mm');
+
+/** What the panel says about where the numbers come from (ADR-0015). Null when nothing to flag. */
+export function forecastState(
+  f: Forecast,
+): { label: string; hint: string; tone: 'info' | 'neutral'; busy: boolean } | null {
+  if (f.status === 'computing') {
+    return {
+      label: 'Computing',
+      tone: 'info',
+      busy: true,
+      hint: 'A quick estimate from your 28-day average while the full forecast is computed. This updates on its own.',
+    };
+  }
+  if (f.status === 'stale') {
+    return {
+      label: 'Updating',
+      tone: 'neutral',
+      busy: true,
+      hint: `Showing the forecast from ${fmtComputed(f.computed_at)}. A newer one with your latest changes is on its way.`,
+    };
+  }
+  if (f.low_data_confidence) {
+    return {
+      label: 'Limited data',
+      tone: 'info',
+      busy: false,
+      hint: `Based on ${f.history_days} days of history. Ranges are wider until there is more. Updated ${fmtComputed(f.computed_at)}.`,
+    };
+  }
+  return null;
 }
 
 export function forecastHeadline(f: Forecast): string {
@@ -269,8 +302,26 @@ interface ForecastRibbonProps extends Loadable<Forecast> {
 }
 
 /** Dashboard hero: recent daily spending, then the model's likely range for the coming days. */
-export function ForecastRibbon({ actuals = [], ...state }: ForecastRibbonProps) {
-  const f = state.data;
+function StateChip({ label, hint, tone, busy }: NonNullable<ReturnType<typeof forecastState>>) {
+  const Icon = !busy ? Info : label === 'Computing' ? Loader : RefreshCw;
+  return (
+    <Hint content={hint}>
+      <span tabIndex={0} className="rounded-full" aria-label={`${label}. ${hint}`}>
+        <Chip tone={tone}>
+          <Icon
+            aria-hidden
+            className={busy ? 'animate-spin motion-reduce:animate-none' : undefined}
+          />
+          {label}
+        </Chip>
+      </span>
+    </Hint>
+  );
+}
+
+export function ForecastRibbon({ actuals = [], ...load }: ForecastRibbonProps) {
+  const f = load.data;
+  const state = f ? forecastState(f) : null;
   return (
     <Panel
       ai
@@ -283,23 +334,10 @@ export function ForecastRibbon({ actuals = [], ...state }: ForecastRibbonProps) 
           'What the coming days are likely to cost.'
         )
       }
-      action={
-        f?.low_data_confidence ? (
-          <Hint
-            content={`Based on ${f.history_days} days of history. Ranges are wider until there is more.`}
-          >
-            <span tabIndex={0} className="rounded-full">
-              <Chip tone="info">
-                <Info aria-hidden />
-                Limited data
-              </Chip>
-            </span>
-          </Hint>
-        ) : null
-      }
+      action={state ? <StateChip {...state} /> : null}
     >
       <LoadState
-        state={state}
+        state={load}
         errorTitle="The forecast could not be loaded"
         skeleton={<Skeleton className="h-[272px] w-full flex-1 rounded-sm" />}
         isEmpty={(d) => d.daily.length === 0}
@@ -316,7 +354,13 @@ export function ForecastRibbon({ actuals = [], ...state }: ForecastRibbonProps) 
             <Chart forecast={data} actuals={actuals} />
             <p className="sr-only">
               {forecastHeadline(data)}. Central estimate {rupees(data.total_p50_minor)}.
-              {data.low_data_confidence ? ' Based on limited history.' : ''}
+              {data.status === 'computing'
+                ? ' A quick estimate while the full forecast is computed.'
+                : data.status === 'stale'
+                  ? ` From ${fmtComputed(data.computed_at)}; an update is on its way.`
+                  : data.low_data_confidence
+                    ? ' Based on limited history.'
+                    : ''}
             </p>
           </>
         )}
