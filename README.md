@@ -34,6 +34,7 @@ The project is a monorepo with a layered FastAPI backend, a React frontend and a
 | **9 · Web app** | Dashboard, transactions, analytics (Sankey "money river", heat calendar), wallets, goals, budgets, insights, recurring and the Review Stack, in light and dark themes |
 | **9b · Hardening** | Direction-aware categorisation (credits can't become expenses), async batch imports with progress and crash-safe resume, auth rate limits, demo personas |
 | **9c · Demo & model lifecycle** | Single-tenant demo account with closed registration; held-out dataset replay with hidden labels and online accuracy; MLflow tracking and registry (`candidate` / `production` aliases); a trainer service that gates retrains; the API loads a hash-checked manifest and reports the served version ([workflow](docs/DEMO_WORKFLOW.md)) |
+| **9d · Precomputed forecasts** | Forecasts are fitted in the worker after imports and transaction changes (debounced per user), stored with an input hash and model version, and only read by the API; the dashboard labels a forecast that is still computing or updating |
 
 ## Architecture
 
@@ -233,6 +234,7 @@ CI runs lint, type checks, tests and the production build on every push.
 | [0012](docs/adr/ADR-0012-frontend-architecture.md) | Frontend architecture |
 | [0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md) | Direction-aware categorisation, async imports, auth limits, demo personas |
 | [0014](docs/adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) | Single-tenant demo, held-out replay, K-count retraining, MLflow lifecycle |
+| [0015](docs/adr/ADR-0015-precomputed-forecasts.md) | Precomputed forecasts: no model fitting in requests |
 
 Detailed verification notes for each phase are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
 

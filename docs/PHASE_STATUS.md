@@ -409,3 +409,31 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/
 - **Local state only.** The MLflow store, manifest, retrain history, replay pool and model binaries are not committed; rebuild them with `ml.data.replay build` and `ml.registry.lifecycle bootstrap`.
 - **Pre-existing `ml/` lint findings.** Ruff findings in `ml/` (import order, long lines) were left as they were. CI does not lint `ml/`; the new and changed ML files are clean.
 - **Purged dev account.** On the development database, the first `seed-demo` found an existing `demo@example.com` account (a leftover dev/smoke user) and purged its rows (658 transactions with their predictions and feedback) before seeding.
+
+## Phase 9d — Forecaster off the request path
+
+Branch `main`, local commits only (nothing pushed, no tag). ADR with all measurements: [ADR-0015](adr/ADR-0015-precomputed-forecasts.md) (amends ADR-0007 §5).
+
+### What was built
+- **Precompute.** The Celery task `lumen.ml.precompute_forecast` fits and stores each user's 90-day forecast, total and per category, in `forecast_snapshots` (migration 0009). It runs after imports, categorisation and transaction create, update and delete, debounced per user (`FORECAST_REFRESH_DEBOUNCE_SECONDS`, default 10). Without Celery, writes compute inline (tests).
+- **Read-only endpoints.** `GET /ml/forecast` and `/ml/budget-risk` read the stored run and return `status` (`ready`, `stale`, `computing`), `model_version`, `input_hash` and `computed_at`; the forecast also returns `data_sufficiency`. With nothing stored they return the moving-average baseline at once and request a compute. Budget risk runs its Monte Carlo over the stored quantiles.
+- **Dashboard.** The forecast shows "Computing", "Updating" or "Limited data" and polls until ready. Budget estimates say when they are provisional.
+- **Fixes found on the way** (details in the ADR): the worker's Redis cache failed after its first task; the redis-py pin stopped a freshly built worker from starting; a Celery send blocked for over a minute with Redis down.
+
+### Phase gates (measured 2026-12-12)
+- `apps/api`: `pytest` 106 passed; `ruff` and `black --check` clean; `mypy` 0 issues in 87 files. Migration 0009 upgrades, downgrades and shows no drift on Postgres.
+- `ml`: `pytest ml/tests` 161 passed.
+- `apps/web`: `vitest` 193 passed, 2 skipped; `tsc --noEmit` and `eslint` clean.
+- New tests:
+  - no model is fitted during a request;
+  - the read path cannot import a fitting forecaster;
+  - snapshots and cache keys are isolated per user and per model version;
+  - the debounce, and a broker that fails or hangs;
+  - a stored horizon slice equals a direct forecast.
+- Live stack, p50: a forecast read that used to fit went from 1088 ms to 34 ms (443 rows) and from 1943 ms to 48 ms (1,683 rows). Task duration is 2.27 s and 3.27 s.
+
+### Deferred & known limitations
+- **Cache hits are slower than before** (about 8 ms to 25–46 ms), because each read hashes the expense history.
+- **A forecast trails a write** by about 13–14 s with the default window.
+- **The "no fitting in requests" rule needs Celery for writes.** In inline mode the write request computes.
+- **Not checked:** the new dashboard states in a real browser (component tests only), and a Redis outage on the live stack.

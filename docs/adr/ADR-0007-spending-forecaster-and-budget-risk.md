@@ -19,7 +19,7 @@ We compared four models using chronological rolling-origin cross-validation (`in
 2. **Cold-Start Policy**: Users/series with `< 60` days of history fall back to `MovingAverageForecaster(window=28)` and surface `low_data_confidence = true`.
 3. **Integer Minor Units**: All forecast outputs (`point_minor`, `p10_minor`, `p50_minor`, `p90_minor`, `total_*_minor`) and Monte Carlo projections are stored/returned as `int` paise.
 4. **Monte Carlo Budget Risk**: `estimate_budget_exceedance` samples `N=2000` trajectories from each category's daily P10/P50/P90 distributions over the remaining days of the month to compute `exceed_probability` and `risk_level`.
-5. **Caching & Invalidation**: `GET /api/v1/ml/forecast` and `GET /api/v1/ml/budget-risk` are cached in Redis (`RedisWithFallbackForecastCache`, 1h TTL) and invalidated on `TransactionCreated`, `TransactionUpdated`, `TransactionDeleted`, and async Celery categorization completion.
+5. **Caching & Invalidation** *(superseded by [ADR-0015](ADR-0015-precomputed-forecasts.md): forecasts are precomputed in the worker, and requests never fit a model)*: `GET /api/v1/ml/forecast` and `GET /api/v1/ml/budget-risk` are cached in Redis (`RedisWithFallbackForecastCache`, 1h TTL) and invalidated on `TransactionCreated`, `TransactionUpdated`, `TransactionDeleted`, and async Celery categorization completion.
 
 ## Consequences
 - `apps/api` adds `lightgbm` to its dependencies; no heavy deep-learning runtime is required.
