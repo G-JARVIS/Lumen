@@ -34,7 +34,10 @@ ml/artifacts/*.pt
 ml/artifacts/*.onnx
 ml/data/raw/
 ml/data/processed/
-ml/data/own_eval/my_transactions.csv
+# Your own transactions: only the instructions and the empty template are tracked
+ml/data/own_eval/*
+!ml/data/own_eval/README.md
+!ml/data/own_eval/template.csv
 ml/reports/own_eval_errors.csv
 
 # Editors / OS
