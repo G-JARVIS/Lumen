@@ -9,7 +9,7 @@
 - **Lag & Rolling**: `lag_1`, `lag_7`, `lag_14`, `lag_28`, `rolling_mean_7`, `rolling_std_7`, `rolling_mean_28`, `rolling_std_28` (computed recursively across the forecast horizon)
 
 ## Rolling-Origin Cross-Validation Results
-Evaluated across 3 held-out simulator personas (`student=101`, `salaried=202`, `freelancer=303`), `initial_train=90d`, `step=14d`, `horizon=30d` (`21` folds total). See [forecaster_comparison.md](file:///C:/Users/Gandharva/Desktop/Lumen/ml/reports/forecaster_comparison.md).
+Evaluated across 3 held-out simulator personas (`student=101`, `salaried=202`, `freelancer=303`), `initial_train=90d`, `step=14d`, `horizon=30d` (`21` folds total). See [forecaster_comparison.md](../../ml/reports/forecaster_comparison.md).
 
 | Model | sMAPE (%) | MASE | P10–P90 Coverage | Avg Latency (ms) |
 | :--- | :---: | :---: | :---: | :---: |

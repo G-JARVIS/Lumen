@@ -1,6 +1,6 @@
 # Lumen ML Raw Data Quality Report
 
-Raw directory: `C:\Users\Gandharva\Desktop\Lumen\ml\data\raw`
+Raw directory: `ml/data/raw`
 Sources found: mitulshah, expense_tracker_002, arunagirinathan, creditcard
 
 ## Source: `mitulshah`

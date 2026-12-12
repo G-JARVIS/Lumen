@@ -483,8 +483,8 @@ def main() -> None:
             "",
             "### Diagnostic Plots",
             "",
-            f"- Confusion Matrix: [confusion_matrix_model_a.png](file:///{cm_path.resolve().as_posix()})",
-            f"- Reliability Curve: [reliability_curve_model_a.png](file:///{rel_path.resolve().as_posix()})",
+            f"- Confusion Matrix: [confusion_matrix_model_a.png](figures/{cm_path.name})",
+            f"- Reliability Curve: [reliability_curve_model_a.png](figures/{rel_path.name})",
             "",
         ]
     )

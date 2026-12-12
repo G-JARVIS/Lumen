@@ -74,4 +74,4 @@
 
 ## Shift Calibration (`india_like`)
 - `india_like` ECE: `0.5558` (raw) → `0.0119` (val-calibrated) vs. `0.0474` (`simulator`); `5x india_like` calibration mix yielded `0.0127`.
-- Reliability curve: [reliability_curve_india_like.png](file:///C:/Users/Gandharva/Desktop/Lumen/ml/reports/figures/reliability_curve_india_like.png)
+- Reliability curve: [reliability_curve_india_like.png](figures/reliability_curve_india_like.png)

@@ -5,10 +5,10 @@
 - **Date**: 2026-12-06
 
 ### What Was Built
-- **Simulator** ([simulator.py](file:///C:/Users/Gandharva/Desktop/Lumen/ml/data/simulator.py)): Extended with 5 labelled anomaly types (`amount_spike`, `odd_hour`, `new_merchant_large`, `duplicate_charge`, `burst_small`) and persona-realistic normal hour weights.
-- **Anomaly Detection** ([ml/models/anomaly/](file:///C:/Users/Gandharva/Desktop/Lumen/ml/models/anomaly/__init__.py), [anomaly_thresholds.yaml](file:///C:/Users/Gandharva/Desktop/Lumen/ml/config/anomaly_thresholds.yaml)): `RobustZScoreDetector` (per-merchant `>= 5` / per-category / `< 20` cold-start global prior), `IsolationForestDetector`, `DuplicateChargeDetector`, `VelocityBurstDetector`, and `CombinedAnomalyDetector` (union ranked by calibrated severity; `Frugal Union` selected for production).
-- **Recurring Detection** ([ml/models/recurring/](file:///C:/Users/Gandharva/Desktop/Lumen/ml/models/recurring/__init__.py), [recurring_thresholds.yaml](file:///C:/Users/Gandharva/Desktop/Lumen/ml/config/recurring_thresholds.yaml)): Algorithmic detector for `weekly`/`monthly`/`quarterly`/`yearly` (`2` occurrences for yearly, `3` for others), variable bills, missed months, price changes, and anomaly suppression (`should_suppress_amount_anomaly`).
-- **API & Persistence** ([0004_insights_and_recurring.py](file:///C:/Users/Gandharva/Desktop/Lumen/apps/api/alembic/versions/0004_insights_and_recurring.py), [insight_service.py](file:///C:/Users/Gandharva/Desktop/Lumen/apps/api/src/lumen_api/services/insight_service.py), [insights.py](file:///C:/Users/Gandharva/Desktop/Lumen/apps/api/src/lumen_api/api/routes/insights.py)): `insights`, `insight_feedback`, `user_anomaly_preferences`, and `recurring_candidates` tables; `TransactionCreated` Celery + inline pipeline with dedupe, daily alert cap, feedback down-weighting, and `GET /api/v1/insights`, `POST /api/v1/insights/{id}/feedback`, `GET /api/v1/recurring/detected`, `POST /api/v1/recurring/{id}/confirm|reject`.
+- **Simulator** ([simulator.py](../ml/data/simulator.py)): Extended with 5 labelled anomaly types (`amount_spike`, `odd_hour`, `new_merchant_large`, `duplicate_charge`, `burst_small`) and persona-realistic normal hour weights.
+- **Anomaly Detection** ([ml/models/anomaly/](../ml/models/anomaly/__init__.py), [anomaly_thresholds.yaml](../ml/config/anomaly_thresholds.yaml)): `RobustZScoreDetector` (per-merchant `>= 5` / per-category / `< 20` cold-start global prior), `IsolationForestDetector`, `DuplicateChargeDetector`, `VelocityBurstDetector`, and `CombinedAnomalyDetector` (union ranked by calibrated severity; `Frugal Union` selected for production).
+- **Recurring Detection** ([ml/models/recurring/](../ml/models/recurring/__init__.py), [recurring_thresholds.yaml](../ml/config/recurring_thresholds.yaml)): Algorithmic detector for `weekly`/`monthly`/`quarterly`/`yearly` (`2` occurrences for yearly, `3` for others), variable bills, missed months, price changes, and anomaly suppression (`should_suppress_amount_anomaly`).
+- **API & Persistence** ([0004_insights_and_recurring.py](../apps/api/alembic/versions/0004_insights_and_recurring.py), [insight_service.py](../apps/api/src/lumen_api/services/insight_service.py), [insights.py](../apps/api/src/lumen_api/api/routes/insights.py)): `insights`, `insight_feedback`, `user_anomaly_preferences`, and `recurring_candidates` tables; `TransactionCreated` Celery + inline pipeline with dedupe, daily alert cap, feedback down-weighting, and `GET /api/v1/insights`, `POST /api/v1/insights/{id}/feedback`, `GET /api/v1/recurring/detected`, `POST /api/v1/recurring/{id}/confirm|reject`.
 
 ### What Was Verified (Commands & Results)
 - `ml/.venv/Scripts/python.exe -m pytest ml/tests -q` -> **78 passed** (including `test_anomaly_detectors.py` and `test_recurring_detector.py`).
@@ -225,7 +225,7 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
   - Sensitive filenames ever committed -> only `.env.example`.
   - 32-hex strings are MLflow model IDs.
 - **Personal data, not secrets**:
-  - Tracked `ml/mlflow.db` (1.1 MB) contains 99 absolute local paths that include the Windows username (`C:\Users\<name>`).
+  - Tracked `ml/mlflow.db` (1.1 MB) contains 99 absolute local paths that include the Windows username.
   - `mlruns/` (72 MB, 26 tracked files) holds model binaries.
   - Untracking either is the owner's decision (deferred).
 
