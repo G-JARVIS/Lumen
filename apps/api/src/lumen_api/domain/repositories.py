@@ -53,6 +53,16 @@ class UserRepository(Protocol):
         full_name: str | None,
     ) -> User: ...
 
+    async def update_password_hash(self, user_id: UUID, password_hash: str) -> None: ...
+
+    async def delete(self, user_id: UUID) -> None: ...
+
+
+class UserDataRepository(Protocol):
+    """Removes every row a user owns, keeping the account, its sessions and the audit log."""
+
+    async def purge_user_data(self, user_id: UUID) -> dict[str, int]: ...
+
 
 class RefreshTokenRepository(Protocol):
     async def create(
@@ -75,6 +85,8 @@ class RefreshTokenRepository(Protocol):
     ) -> None: ...
 
     async def revoke_family(self, family_id: UUID, *, revoked_at: datetime) -> None: ...
+
+    async def revoke_all_for_user(self, user_id: UUID, *, revoked_at: datetime) -> None: ...
 
 
 class WalletRepository(Protocol):

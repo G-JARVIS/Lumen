@@ -84,6 +84,48 @@ describe('command palette (Ctrl/Cmd + K)', () => {
   });
 });
 
+describe('sign-in options from GET /auth/config', () => {
+  const signedOut = (config: { registration_enabled: boolean; demo_enabled: boolean }) => ({
+    'POST /api/v1/auth/refresh': new Response('{}', { status: 401 }),
+    'GET /api/v1/auth/config': config,
+  });
+
+  it('hides sign-up when registration is closed and enters the demo without a password', async () => {
+    const demoUser = { ...TEST_USER, email: 'demo@example.com', is_demo: true };
+    const { calls } = stubApi({
+      ...signedOut({ registration_enabled: false, demo_enabled: true }),
+      'POST /api/v1/auth/demo': { access_token: 'demo-token', expires_in: 900, user: demoUser },
+      'GET /api/v1/wallets': [TEST_WALLET],
+      'GET /api/v1/notifications': [],
+      'GET /api/v1/categories': [],
+      'GET /api/v1/auth/me': demoUser,
+    });
+    const user = userEvent.setup();
+    const { router } = renderApp('/login');
+    const enter = await screen.findByRole('button', { name: 'Enter demo' });
+    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+
+    await user.click(enter);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+    expect(calls).toContain('POST /api/v1/auth/demo');
+    expect(await screen.findByRole('note')).toHaveTextContent(/replayed from held-out/i);
+  });
+
+  it('offers sign-up and no demo when registration is open and demo mode is off', async () => {
+    stubApi(signedOut({ registration_enabled: true, demo_enabled: false }));
+    renderApp('/login');
+    expect(await screen.findByRole('link', { name: 'Create an account' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Enter demo' })).not.toBeInTheDocument();
+  });
+
+  it('shows "Sign-up is closed" instead of the form on /register', async () => {
+    stubApi(signedOut({ registration_enabled: false, demo_enabled: true }));
+    renderApp('/register');
+    expect(await screen.findByRole('heading', { name: 'Sign-up is closed' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create account' })).not.toBeInTheDocument();
+  });
+});
+
 describe('route guards', () => {
   it('sends a signed-out visitor to /login, keeping where they were going', async () => {
     stubApi({ 'POST /api/v1/auth/refresh': new Response('{}', { status: 401 }) });

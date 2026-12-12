@@ -1,6 +1,7 @@
 from functools import lru_cache
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,6 +12,9 @@ class Settings(BaseSettings):
         env_file=".env",
         env_file_encoding="utf-8",
         extra="ignore",
+        # An empty variable (e.g. REGISTRATION_ENABLED= in .env, or ${VAR:-} in compose) means
+        # "use the default", not "parse the empty string".
+        env_ignore_empty=True,
     )
 
     app_name: str = "Lumen"
@@ -41,6 +45,19 @@ class Settings(BaseSettings):
     auth_rate_limit_requests: int = 10
     auth_rate_limit_window_seconds: int = 60
 
+    # Registration. None means "open everywhere except production"; set REGISTRATION_ENABLED to
+    # force it either way.
+    registration_enabled: bool | None = None
+
+    # Single-tenant demo mode: one seeded demo account, entered through POST /auth/demo.
+    # Credentials come from the environment (.env, never committed).
+    demo_mode_enabled: bool = False
+    demo_user_email: str | None = None
+    demo_user_password: SecretStr | None = None
+    demo_user_full_name: str = "Demo User"
+    #: Shared secret for admin-only endpoints (X-Admin-Token). Unset: those endpoints are 404.
+    admin_token: SecretStr | None = None
+
     # Demo / Simulator
     demo_stream_enabled: bool = True
 
@@ -54,6 +71,25 @@ class Settings(BaseSettings):
     #: Import processing: rows per model call / commit, and the worker lease length.
     import_chunk_size: int = 256
     import_lease_seconds: int = 60
+
+    @property
+    def registration_open(self) -> bool:
+        """Whether POST /auth/register accepts new accounts."""
+        if self.registration_enabled is not None:
+            return self.registration_enabled
+        return self.app_env.strip().lower() != "production"
+
+    @property
+    def demo_email_normalized(self) -> str | None:
+        """The configured demo user's email, lower-cased, or None when unset."""
+        if not self.demo_user_email:
+            return None
+        return self.demo_user_email.strip().lower()
+
+    def is_demo_email(self, email: str) -> bool:
+        """True when ``email`` belongs to the configured demo user."""
+        demo = self.demo_email_normalized
+        return demo is not None and email.strip().lower() == demo
 
 
 @lru_cache

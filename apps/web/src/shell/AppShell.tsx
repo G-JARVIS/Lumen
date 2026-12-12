@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { Outlet, useLocation } from 'react-router';
 
 import { FeedbackProvider } from '../components/ai/FeedbackProvider';
+import { useSession } from '../lib/api/session';
 import { RouteTransition } from '../motion/RouteTransition';
 import { BottomTabs } from './BottomTabs';
 import { ShellContext, type ShellActions } from './ShellContext';
@@ -16,6 +17,21 @@ const CommandPalette = lazy(() =>
 const AddTransactionSheet = lazy(() =>
   import('./AddTransactionSheet').then((m) => ({ default: m.AddTransactionSheet })),
 );
+
+/** Shown on every page of the shared demo account, so nobody mistakes its data for real money. */
+function DemoBanner() {
+  const { user } = useSession();
+  if (!user?.is_demo) return null;
+  return (
+    <p
+      role="note"
+      className="border-b border-hairline bg-info-soft px-4 py-2 text-center text-body-sm text-info"
+    >
+      Demo account. Transactions are simulated or replayed from held-out public datasets, not real
+      money.
+    </p>
+  );
+}
 
 export function AppShell() {
   const location = useLocation();
@@ -57,6 +73,7 @@ export function AppShell() {
         <div className="min-h-dvh sm:grid sm:grid-cols-[auto_minmax(0,1fr)]">
           <Sidebar />
           <div className="flex min-w-0 flex-col">
+            <DemoBanner />
             <TopBar />
             <main
               id="main"

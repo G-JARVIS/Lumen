@@ -1,9 +1,10 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from lumen_api.core.database import Base
 from lumen_api.domain.entities import RefreshToken, User
 from lumen_api.repositories.models import RefreshTokenModel, UserModel
 
@@ -67,6 +68,40 @@ class SqlAlchemyUserRepository:
         await self._session.refresh(model)
         return _to_user(model)
 
+    async def update_password_hash(self, user_id: UUID, password_hash: str) -> None:
+        stmt = update(UserModel).where(UserModel.id == user_id).values(password_hash=password_hash)
+        await self._session.execute(stmt)
+        await self._session.commit()
+
+    async def delete(self, user_id: UUID) -> None:
+        """Delete the user row; every user-owned table cascades on users.id."""
+        await self._session.execute(delete(UserModel).where(UserModel.id == user_id))
+        await self._session.commit()
+
+
+#: Tables that the purge keeps: the account itself, its sessions, and the audit trail.
+_PURGE_EXCLUDED_TABLES = frozenset({"users", "refresh_tokens", "audit_log"})
+
+
+class SqlAlchemyUserDataRepository:
+    """Deletes every row a user owns while keeping the account (used by the demo reset)."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def purge_user_data(self, user_id: UUID) -> dict[str, int]:
+        deleted: dict[str, int] = {}
+        # Children before parents, so the purge never relies on database-level cascades.
+        for table in reversed(Base.metadata.sorted_tables):
+            if table.name in _PURGE_EXCLUDED_TABLES or "user_id" not in table.c:
+                continue
+            result = await self._session.execute(delete(table).where(table.c.user_id == user_id))
+            count = int(getattr(result, "rowcount", 0) or 0)
+            if count:
+                deleted[table.name] = count
+        await self._session.commit()
+        return deleted
+
 
 class SqlAlchemyRefreshTokenRepository:
     def __init__(self, session: AsyncSession) -> None:
@@ -108,6 +143,18 @@ class SqlAlchemyRefreshTokenRepository:
             update(RefreshTokenModel)
             .where(RefreshTokenModel.id == token_id)
             .values(revoked_at=revoked_at, replaced_by_id=replaced_by_id)
+        )
+        await self._session.execute(stmt)
+        await self._session.commit()
+
+    async def revoke_all_for_user(self, user_id: UUID, *, revoked_at: datetime) -> None:
+        stmt = (
+            update(RefreshTokenModel)
+            .where(
+                RefreshTokenModel.user_id == user_id,
+                RefreshTokenModel.revoked_at.is_(None),
+            )
+            .values(revoked_at=revoked_at)
         )
         await self._session.execute(stmt)
         await self._session.commit()

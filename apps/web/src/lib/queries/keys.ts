@@ -17,6 +17,7 @@ export type RecurringStatus = QueryOf<'/api/v1/recurring/detected'>['status'];
 
 export const qk = {
   me: ['me'] as const,
+  authConfig: ['auth-config'] as const,
   wallets: {
     all: ['wallets'] as const,
     detail: (id: string) => ['wallets', 'detail', id] as const,

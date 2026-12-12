@@ -7,6 +7,7 @@ import { Button } from '../../components/ui/button';
 import { Field } from '../../components/ui/field';
 import { Input } from '../../components/ui/input';
 import { register as registerAccount } from '../../lib/api/client';
+import { useAuthConfig } from '../../lib/queries/core';
 import { AuthLayout } from './AuthLayout';
 import { authErrorMessage } from './LoginPage';
 
@@ -18,7 +19,29 @@ const schema = z.object({
 });
 type Values = z.infer<typeof schema>;
 
+function RegistrationClosed() {
+  return (
+    <AuthLayout title="Sign-up is closed" subtitle="This deployment runs a single demo account.">
+      <p className="text-body text-ink-muted">
+        New accounts can’t be created here. You can explore the shared demo from the sign-in page.
+      </p>
+      <Link
+        to="/login"
+        className="mt-6 inline-block font-medium text-accent-text underline underline-offset-4"
+      >
+        Go to sign in
+      </Link>
+    </AuthLayout>
+  );
+}
+
 export default function RegisterPage() {
+  const config = useAuthConfig();
+  if (config.data && !config.data.registration_enabled) return <RegistrationClosed />;
+  return <RegisterForm />;
+}
+
+function RegisterForm() {
   const { register, handleSubmit, formState, setError } = useForm<Values>({
     resolver: zodResolver(schema),
     defaultValues: { fullName: '', email: '', password: '' },

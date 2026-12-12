@@ -25,6 +25,7 @@ from lumen_api.repositories.notification_repo import SqlAlchemyNotificationRepos
 from lumen_api.repositories.transaction_repo import SqlAlchemyTransactionRepository
 from lumen_api.repositories.user_repo import (
     SqlAlchemyRefreshTokenRepository,
+    SqlAlchemyUserDataRepository,
     SqlAlchemyUserRepository,
 )
 from lumen_api.repositories.wallet_repo import SqlAlchemyWalletRepository
@@ -32,6 +33,7 @@ from lumen_api.services.analytics_service import AnalyticsService
 from lumen_api.services.auth_service import AuthService
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.category_service import CategoryService
+from lumen_api.services.demo_service import DemoService
 from lumen_api.services.event_bus import InProcessEventBus
 from lumen_api.services.forecast_service import (
     ForecastCache,
@@ -185,6 +187,19 @@ def build_auth_service(session: AsyncSession, settings: Settings) -> AuthService
         user_repo=SqlAlchemyUserRepository(session),
         refresh_token_repo=SqlAlchemyRefreshTokenRepository(session),
         settings=settings,
+    )
+
+
+def build_demo_service(session: AsyncSession, settings: Settings) -> DemoService:
+    """Construct DemoService (seed and reset of the single demo account)."""
+    return DemoService(
+        settings=settings,
+        user_repo=SqlAlchemyUserRepository(session),
+        user_data_repo=SqlAlchemyUserDataRepository(session),
+        category_repo=SqlAlchemyCategoryRepository(session),
+        wallet_service=build_wallet_service(session),
+        budget_service=build_budget_command_service(session, settings),
+        goal_service=build_goal_service(session),
     )
 
 

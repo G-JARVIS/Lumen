@@ -6,6 +6,8 @@ import { toast } from 'sonner';
 import { PageHeader } from '../components/layout/PageHeader';
 import { ErrorState, errorMessage } from '../components/layout/states';
 import { Button } from '../components/ui/button';
+import { Field } from '../components/ui/field';
+import { Input } from '../components/ui/input';
 import { SegmentedControl } from '../components/ui/segmented';
 import { setTheme, type Theme } from '../design/theme';
 import { useTheme } from '../design/useTheme';
@@ -14,6 +16,8 @@ import { dayParam } from '../lib/dates';
 import {
   isImportRunning,
   useActiveImports,
+  useChangePassword,
+  useDeleteAccount,
   useImportBatch,
   useMe,
   useSimulateDemo,
@@ -114,6 +118,118 @@ function DemoData() {
   );
 }
 
+function ChangePasswordForm() {
+  const change = useChangePassword();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const tooShort = next.length > 0 && next.length < 8;
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    change.mutate(
+      { current_password: current, new_password: next },
+      {
+        onSuccess: () => {
+          setCurrent('');
+          setNext('');
+          toast.success('Password changed. Other sessions were signed out.');
+        },
+        onError: (err) => toast.error(errorMessage(err)),
+      },
+    );
+  };
+  return (
+    <form onSubmit={submit} className="mt-4 flex max-w-md flex-col gap-4" noValidate>
+      <Field label="Current password">
+        <Input
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+        />
+      </Field>
+      <Field
+        label="New password"
+        hint="At least 8 characters"
+        error={tooShort ? 'Use at least 8 characters' : undefined}
+      >
+        <Input
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+        />
+      </Field>
+      <Button
+        type="submit"
+        variant="secondary"
+        loading={change.isPending}
+        disabled={!current || next.length < 8}
+      >
+        Change password
+      </Button>
+    </form>
+  );
+}
+
+function DeleteAccountForm() {
+  const remove = useDeleteAccount();
+  const [password, setPassword] = useState('');
+  const submit = (e: React.FormEvent) => {
+    e.preventDefault();
+    remove.mutate(
+      { password },
+      {
+        onSuccess: () => void logout(),
+        onError: (err) => toast.error(errorMessage(err)),
+      },
+    );
+  };
+  return (
+    <form onSubmit={submit} className="mt-6 flex max-w-md flex-col gap-4" noValidate>
+      <h3 className="text-h3 font-semibold">Delete account</h3>
+      <p className="text-body-sm text-ink-muted">
+        Permanently deletes your account, wallets, transactions and every other record. This cannot
+        be undone.
+      </p>
+      <Field label="Confirm with your password">
+        <Input
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+        />
+      </Field>
+      <Button type="submit" variant="danger" loading={remove.isPending} disabled={!password}>
+        Delete my account
+      </Button>
+    </form>
+  );
+}
+
+function Security({ isDemo }: { isDemo: boolean }) {
+  return (
+    <section
+      aria-labelledby="security-h"
+      className="rounded-md border border-hairline bg-surface p-6"
+    >
+      <h2 id="security-h" className="font-display text-h2">
+        Security
+      </h2>
+      {isDemo ? (
+        <p className="mt-2 max-w-prose text-body-sm text-ink-muted">
+          This is the shared demo account, so its password can’t be changed and it can’t be deleted.
+          An administrator resets it to its starting state.
+        </p>
+      ) : (
+        <>
+          <ChangePasswordForm />
+          <DeleteAccountForm />
+        </>
+      )}
+    </section>
+  );
+}
+
 export default function SettingsPage() {
   const me = useMe();
   const theme = useTheme();
@@ -195,6 +311,7 @@ export default function SettingsPage() {
             ]}
           />
         </section>
+        {me.data ? <Security isDemo={me.data.is_demo ?? false} /> : null}
         {import.meta.env.DEV ? <DemoData /> : null}
       </div>
     </>

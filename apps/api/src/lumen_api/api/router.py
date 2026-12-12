@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 
+from lumen_api.api.routes.admin import router as admin_router
 from lumen_api.api.routes.analytics import router as analytics_router
 from lumen_api.api.routes.auth import router as auth_router
 from lumen_api.api.routes.budgets import router as budgets_router
@@ -30,3 +31,4 @@ api_router.include_router(imports_router)
 api_router.include_router(ml_router)
 api_router.include_router(insights_router)
 api_router.include_router(demo_router)
+api_router.include_router(admin_router)

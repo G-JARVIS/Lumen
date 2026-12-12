@@ -44,6 +44,11 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost:5173"]}
       PYTHONPATH: /app/src:/app
       ML_CELERY_ENABLED: ${ML_CELERY_ENABLED:-true}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-}
+      DEMO_MODE_ENABLED: ${DEMO_MODE_ENABLED:-false}
+      DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     ports:
       - "${API_PORT:-8000}:8000"
     volumes:
@@ -78,6 +83,11 @@ services:
       CACHE_BACKEND: ${CACHE_BACKEND:-redis}
       PYTHONPATH: /app/src:/app
       ML_CELERY_ENABLED: ${ML_CELERY_ENABLED:-true}
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-}
+      DEMO_MODE_ENABLED: ${DEMO_MODE_ENABLED:-false}
+      DEMO_USER_EMAIL: ${DEMO_USER_EMAIL:-}
+      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
     volumes:
       - ./apps/api/src:/app/src
       - ./apps/api/alembic:/app/alembic

@@ -20,6 +20,29 @@ export function useMe() {
   });
 }
 
+/** Public sign-in options (works signed out): is sign-up open, is there a demo to enter. */
+export function useAuthConfig() {
+  return useQuery({
+    queryKey: qk.authConfig,
+    queryFn: ({ signal }) => unwrap(api.GET('/api/v1/auth/config', { signal })),
+    staleTime: 10 * 60_000,
+  });
+}
+
+export function useChangePassword() {
+  return useMutation({
+    mutationFn: (body: S['ChangePasswordRequest']) =>
+      unwrap(api.POST('/api/v1/auth/change-password', { body })),
+  });
+}
+
+export function useDeleteAccount() {
+  return useMutation({
+    mutationFn: (body: S['DeleteAccountRequest']) =>
+      unwrap(api.DELETE('/api/v1/auth/account', { body })),
+  });
+}
+
 export function useWallets() {
   return useQuery({
     queryKey: qk.wallets.all,

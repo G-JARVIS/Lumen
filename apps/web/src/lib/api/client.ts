@@ -15,7 +15,13 @@ import { session } from './session';
 
 type AuthResponse = components['schemas']['AuthResponse'];
 
-const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/logout'];
+const AUTH_ENDPOINTS = [
+  '/auth/login',
+  '/auth/register',
+  '/auth/demo',
+  '/auth/refresh',
+  '/auth/logout',
+];
 const REFRESH_LOCK = 'lumen-auth-refresh';
 
 export interface ApiClientOptions {
@@ -123,6 +129,14 @@ export function createApiClient({ baseUrl, fetchImpl, locks }: ApiClientOptions)
     return data;
   }
 
+  /** Sign in to the shared demo account. The server holds its credentials; the browser never does. */
+  async function enterDemo(): Promise<AuthResponse> {
+    const { data, error, response } = await client.POST('/api/v1/auth/demo');
+    if (!data) throw await ApiError.fromResponse(response, error);
+    session.signIn(data.access_token, data.user);
+    return data;
+  }
+
   async function logout(): Promise<void> {
     try {
       await client.POST('/api/v1/auth/logout');
@@ -131,14 +145,14 @@ export function createApiClient({ baseUrl, fetchImpl, locks }: ApiClientOptions)
     }
   }
 
-  return { client, authFetch, refreshSession, login, register, logout };
+  return { client, authFetch, refreshSession, login, register, enterDemo, logout };
 }
 
 export const API_BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:8000';
 
 const instance = createApiClient({ baseUrl: API_BASE_URL });
 export const api = instance.client;
-export const { refreshSession, login, register, logout } = instance;
+export const { refreshSession, login, register, enterDemo, logout } = instance;
 
 /** Unwrap an openapi-fetch result: return data or throw ApiError. */
 export async function unwrap<T>(

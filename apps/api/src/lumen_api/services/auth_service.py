@@ -4,7 +4,12 @@ from uuid import UUID, uuid4
 
 from lumen_api.core.config import Settings
 from lumen_api.domain.entities import User
-from lumen_api.domain.errors import AuthenticationError, ConflictError
+from lumen_api.domain.errors import (
+    AuthenticationError,
+    AuthorizationError,
+    ConflictError,
+    NotFoundError,
+)
 from lumen_api.domain.repositories import RefreshTokenRepository, UserRepository
 from lumen_api.services.security import (
     create_access_token,
@@ -51,6 +56,14 @@ class AuthService:
         password: str,
         full_name: str | None,
     ) -> AuthResult:
+        if not self._settings.registration_open:
+            raise AuthorizationError(
+                code="AUTH_REGISTRATION_CLOSED",
+                message=(
+                    "Registration is closed on this deployment. "
+                    "It runs a single demo account: use 'Enter demo' on the sign-in page."
+                ),
+            )
         normalized_email = email.strip().lower()
         existing = await self._users.get_by_email(normalized_email)
         if existing is not None:
@@ -80,6 +93,51 @@ class AuthService:
                 message="User account is inactive.",
             )
         return await self._issue_tokens(user=user, family_id=uuid4())
+
+    async def login_demo(self) -> AuthResult:
+        """Sign in as the configured demo user; the client never sees its password."""
+        demo_email = self._settings.demo_email_normalized
+        if not self._settings.demo_mode_enabled or demo_email is None:
+            raise NotFoundError(code="DEMO_DISABLED", message="Demo mode is not enabled.")
+        user = await self._users.get_by_email(demo_email)
+        if user is None or not user.is_active:
+            raise NotFoundError(
+                code="DEMO_NOT_SEEDED",
+                message="The demo account has not been created yet (run the seed-demo command).",
+            )
+        return await self._issue_tokens(user=user, family_id=uuid4())
+
+    def is_demo_user(self, user: User) -> bool:
+        return self._settings.is_demo_email(user.email)
+
+    def _forbid_demo(self, user: User, *, action: str) -> None:
+        if self.is_demo_user(user):
+            raise AuthorizationError(
+                code="DEMO_ACCOUNT_LOCKED",
+                message=f"The shared demo account cannot {action}.",
+            )
+
+    async def change_password(
+        self, *, user: User, current_password: str, new_password: str
+    ) -> None:
+        self._forbid_demo(user, action="change its password")
+        if not verify_password(user.password_hash, current_password):
+            raise AuthenticationError(
+                code="AUTH_INVALID_CREDENTIALS",
+                message="Current password is incorrect.",
+            )
+        await self._users.update_password_hash(user.id, hash_password(new_password))
+        # Every other session must sign in again with the new password.
+        await self._refresh_tokens.revoke_all_for_user(user.id, revoked_at=datetime.now(UTC))
+
+    async def delete_account(self, *, user: User, password: str) -> None:
+        self._forbid_demo(user, action="be deleted")
+        if not verify_password(user.password_hash, password):
+            raise AuthenticationError(
+                code="AUTH_INVALID_CREDENTIALS",
+                message="Password is incorrect.",
+            )
+        await self._users.delete(user.id)
 
     async def refresh(self, *, raw_refresh_token: str | None) -> AuthResult:
         if not raw_refresh_token:

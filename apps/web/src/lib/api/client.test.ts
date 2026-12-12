@@ -9,6 +9,7 @@ const user = {
   email: 'a@example.in',
   full_name: 'A',
   is_active: true,
+  is_demo: false,
   created_at: '2026-12-01T00:00:00Z',
 };
 

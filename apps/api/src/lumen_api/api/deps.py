@@ -1,22 +1,25 @@
+import hmac
 from functools import lru_cache
 from typing import Annotated, Any
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.core.database import get_db_session
 from lumen_api.domain.entities import User
-from lumen_api.domain.errors import AuthenticationError
+from lumen_api.domain.errors import AuthenticationError, AuthorizationError, NotFoundError
 from lumen_api.services.analytics_service import AnalyticsService
 from lumen_api.services.auth_service import AuthService
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.category_service import CategoryService
+from lumen_api.services.demo_service import DemoService
 from lumen_api.services.factories import (
     build_analytics_service,
     build_auth_service,
     build_budget_command_service,
     build_category_service,
+    build_demo_service,
     build_forecast_service,
     build_goal_service,
     build_ingestion_service,
@@ -167,6 +170,29 @@ def get_insight_service(
 @lru_cache
 def get_csv_upload_store() -> InMemoryCsvUploadStore:
     return InMemoryCsvUploadStore()
+
+
+def get_demo_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> DemoService:
+    return build_demo_service(session, settings)
+
+
+async def require_admin(
+    settings: Annotated[Settings, Depends(get_settings)],
+    x_admin_token: Annotated[str | None, Header()] = None,
+) -> None:
+    """Admin-only endpoints: a shared secret from the environment, compared in constant time.
+
+    With no ADMIN_TOKEN configured the endpoints do not exist (404), so a deployment that never
+    sets one exposes nothing.
+    """
+    if settings.admin_token is None or not settings.admin_token.get_secret_value():
+        raise NotFoundError(code="NOT_FOUND", message="Not found.")
+    expected = settings.admin_token.get_secret_value().encode()
+    if x_admin_token is None or not hmac.compare_digest(x_admin_token.encode(), expected):
+        raise AuthorizationError(code="ADMIN_TOKEN_INVALID", message="Admin token required.")
 
 
 async def get_current_user(

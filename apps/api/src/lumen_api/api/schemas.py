@@ -45,6 +45,8 @@ class UserResponse(BaseModel):
     full_name: str | None
     is_active: bool
     created_at: datetime
+    #: True for the shared demo account (password change and deletion are disabled).
+    is_demo: bool = False
 
 
 class AuthResponse(BaseModel):
@@ -56,6 +58,31 @@ class AuthResponse(BaseModel):
 
 class MessageResponse(BaseModel):
     message: str
+
+
+class AuthConfigResponse(BaseModel):
+    """Public sign-in options, so the UI can hide sign-up and offer "Enter demo"."""
+
+    registration_enabled: bool
+    demo_enabled: bool
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(min_length=1, max_length=128)
+
+
+class DemoResetResponse(BaseModel):
+    user_id: UUID
+    created_user: bool
+    purged_rows: dict[str, int]
+    wallets: int
+    budgets: int
+    goals: int
 
 
 # --- Wallets & Transfers ---

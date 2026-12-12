@@ -11,6 +11,7 @@ export const TEST_USER = {
   email: 'asha@example.in',
   full_name: 'Asha Rao',
   is_active: true,
+  is_demo: false,
   created_at: '2026-11-01T00:00:00Z',
 };
 
