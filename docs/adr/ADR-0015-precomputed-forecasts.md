@@ -17,7 +17,7 @@ The completion audit found this by reading the code. This ADR measures it and re
    - `ForecastPrecomputeService` is the only application code that runs a fitting forecaster. The Celery task `lumen.ml.precompute_forecast` calls it in the API worker.
    - `ForecastService` (behind the endpoints) can build only the moving-average baseline.
 2. **One stored run per user.** `forecast_snapshots` (migration 0009) holds 90 days of daily P10/P50/P90 for the total and each category, with data sufficiency, model version, input hash, `computed_at` and compute time. A horizon of *h* days is the first *h* stored days. That equals a direct *h*-day forecast, because the fit does not depend on the horizon (tested).
-3. **The input hash decides freshness.** It is a SHA-256 over the daily expense series (total and per category), the model version and the stored horizon. Every read recomputes it, so a change is noticed even if no event was published.
+3. **The input hash decides freshness.** It is a SHA-256 over the daily expense series (total and per category), the model version and the stored horizon. Every read recomputes it, so a change is noticed even if no event was published. *Amended below: the hash is now remembered per version of the data.*
 4. **Content-addressed cache.** Redis keys are `ml:forecast:{user_id}:{model_version}:{input_hash}`. A key can only hold the forecast for those inputs, so nothing needs invalidating.
 5. **Three states in the API.**
 
@@ -66,7 +66,7 @@ Both users have 60 or more days of history, so both get `lightgbm_quantile` with
 
 ## Consequences
 - **Reads that used to fit are faster at p50: 32–40 times for the forecast, 5–7 times for budget risk**, and no read blocks the process.
-- **Cache hits are 3–6 times slower** (about 8 ms to 25–46 ms). That is the price of hashing the history on every read, and it grows with the number of expenses. Slimming the series query cut it by a third to a half. If histories get much larger, keep a per-user input version that writes bump, and hash only in the worker.
+- **Cache hits are 3–6 times slower** (about 8 ms to 25–46 ms). That is the price of hashing the history on every read, and it grows with the number of expenses. Slimming the series query cut it by a third to a half. If histories get much larger, keep a per-user input version that writes bump, and hash only in the worker. *(Largely addressed by the amendment below.)*
 - **A forecast trails the data** by the debounce window plus the compute. The UI shows "Updating" or "Computing" and polls every 5 s until the result is ready.
 - **The worker does more CPU work in total.** It always computes 90 days for every category, whether or not anyone looks. The default window means at most about one run per user every 10 s.
 - **Changing the model** changes `LightGBMForecaster.version`. Every stored run then stops matching, and users see the baseline until their next refresh.
@@ -75,3 +75,26 @@ Both users have 60 or more days of history, so both get `lightgbm_quantile` with
 - **The worker's Redis cache never worked after its first task.** The cache client is process-wide, but each Celery task runs in its own event loop. From the second task on, every call failed with "Event loop is closed" and fell back to the worker's own memory. The old invalidation after categorisation therefore often never reached the API, which could serve an outdated forecast for up to the 1 h TTL. The client now follows the running loop (tested).
 - **A freshly built API image could not run the worker.** Celery 5.7 pulls in a kombu that needs redis-py 6.1 or later, while `apps/api` capped it below 6. The pin is now `>=6.1,<7`, as in the trainer.
 - **With Redis down, one Celery send blocked its request for 64–80 s.** `retry=False` covers publishing, not the result backend, which retried 20 times. Retries are now capped app-wide (7–9 s for the send itself). Forecast refreshes are sent from a thread with a 1 s limit, and a failed send holds the debounce key for `2 × window + 30` s, so an outage does not cost a wait on every write. Categorisation and retrain dispatches still wait out the 7–9 s. Measured on the host with an unreachable Redis, not by stopping Redis in the live stack.
+
+## Amendment (2026-12-12): remember the input hash per data version
+
+**Problem.** Every read loaded and hashed the user's whole expense history, even when nothing had changed.
+
+**Decision.** `users.expense_version` (migration 0011) is a random token. Database triggers renew it in the same transaction as any insert, update or delete on the user's `transactions` or `transaction_splits`, the only tables the hash depends on. A read fetches the token and looks up `ml:forecast_inputs:{user_id}:{model_version}:{schema}:{horizon}:{token}` in Redis. Only if that is missing does it load and hash the history. The input hash still decides freshness; the token only says whether it has to be recomputed.
+
+- **Triggers, not application code.** They cover every writer, including cascades, bulk updates and psql, so a new write path cannot forget to bump the version.
+- **A token, not a counter.** Restoring a backup would rewind a counter to values Redis may already hold for different data.
+- **Staleness tests.** Nine kinds of write (ORM, bulk SQL, splits, wallet cascade, category set-null) each renew the token, leave other users' tokens alone, and give the same hash as a full recomputation. They pass on SQLite in the test suite, and were run against the real triggers on a scratch Postgres database.
+
+**Measured** on the live stack. The two paths alternated within one run (200 reads each, p50 / p95 in ms), because the machine's speed drifted between runs. The forecast is a Redis hit in both.
+
+| Read | Hashing every time | Version token | Authentication alone |
+|---|---|---|---|
+| Forecast, 443 rows | 14.1 / 22.1 | 9.5 / 15.0 | 4.4 / 6.7 |
+| Budget risk, 443 rows | 13.3 / 20.1 | 8.5 / 13.5 | 4.4 / 6.7 |
+| Forecast, 1,683 rows | 21.8 / 111.0 | 10.2 / 18.1 | 4.7 / 7.9 |
+| Budget risk, 1,683 rows | 19.9 / 113.8 | 8.8 / 13.9 | 4.6 / 6.8 |
+
+Read time no longer grows with the history. The first read after a write still hashes.
+
+**Cost.** The trigger takes about 0.6 ms for a one-row write and 1.8 ms for a statement touching all of an account's rows. Concurrent writes by one user queue on that user's row until the first commits. Six concurrent writers ran 120 transactions without a deadlock.

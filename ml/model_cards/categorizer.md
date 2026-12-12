@@ -85,3 +85,21 @@
 
 ### Known limitation: text-only model
 The model reads only the narration, so it cannot tell a salary credit from a debit that mentions "salary". Direction is applied at inference as a restriction, not learned. **At the next retrain, direction should become a training feature**. That needs datasets that record it: none of the current training, validation or test sources do. The refund/cashback convention (labelled `Income` today) should be revisited at the same time.
+
+## Retraining from user corrections (Phase 9e)
+The served model is still v3.0 (registry version 1). No retrained version has been promoted.
+
+- **What corrections do without a retrain.** A per-user override fixes the corrected merchant immediately, for later transactions with the same normalised name. In single-tenant mode that already covers every merchant the user has corrected.
+- **What a global retrain can add.** Generalisation to *similar* merchants that no override matches, such as other spellings or branches.
+- **Promotion gate** ([ADR-0016](../../docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)). The candidate must be significantly better on held-out corrections (one-sided exact test, p < 0.05). It must also not lose more than one bootstrap standard error of macro-F1, or 3 points in any class, on global validation. Fewer than 5 corrected merchants: "insufficient feedback".
+- **Latest real run** (2026-12-12, candidate version 3): **rejected**.
+
+  | | Production v3.0 | Candidate |
+  |---|---|---|
+  | Held-out corrections, 6 distinct texts (p = 0.0156) | 0.0 | 1.0 |
+  | Global validation macro-F1 (Δ −0.000139, allowance 0.000101) | 0.995488 | 0.995350 |
+  | Uncorrected spellings of the two corrected brands, 98 texts (report only) | 4 | 56 |
+  | Other unseen merchants, 1,520 texts (report only) | 688 | 680 |
+  | Sealed final-test macro-F1 (report only) | | 0.989827 |
+
+- **Caveats.** All 6 held-out texts were also in the training part, and they come from only 2 brands, so the feedback check overstates the evidence. The report-only rows use the replay pool's hidden labels and are the better sign of generalisation, but they also cover only two brands.

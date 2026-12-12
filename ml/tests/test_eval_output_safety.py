@@ -111,7 +111,8 @@ def test_output_guard_without_promote_never_touches_committed(tmp_path: Path) ->
 # helpers that only write to a caller-supplied path, the guard itself, raw-data downloaders that
 # write only to git-ignored ml/data/raw|processed, the replay-pool builder (git-ignored
 # ml/data/replay), the registry lifecycle (git-ignored manifest/history and the MLflow store,
-# never committed files), and the git-ignored own-data evaluation.
+# never committed files), the gate fixture (a temporary directory only), and the git-ignored
+# own-data evaluation.
 _EXEMPT = {
     "ml/output_guard.py",
     "ml/models/anomaly/isolation_forest.py",
@@ -121,6 +122,7 @@ _EXEMPT = {
     "ml/data/split.py",
     "ml/data/replay.py",
     "ml/registry/lifecycle.py",
+    "ml/registry/gate_fixture.py",
     "ml/models/categorizer/eval_own.py",
 }
 _WRITE_CALLS = {"write_text", "write_bytes", "safe_dump", "to_parquet", "to_csv", "save", "dump"}

@@ -403,12 +403,12 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/
   - end-to-end retrain: 79.1 s, gate **rejected**. Figures are in DEMO_WORKFLOW.md.
 
 ### Deferred & known limitations
-- **Gate cannot see new merchants.** The validation set has none of the demo's merchants, so corrections on them never show a validation gain and are rejected (Δ 0.0, noise 0.0 in the measured run). They still help the user through per-user overrides.
+- **Gate cannot see new merchants** (resolved in Phase 9e). The validation set has none of the demo's merchants, so corrections on them never show a validation gain and are rejected (Δ 0.0, noise 0.0 in the measured run). They still help the user through per-user overrides.
 - **Low accuracy on held-out merchants.** Online accuracy with v3.0: auto-apply 77.9%, review 69.7%, suggest-only 0.0%. That is far below validation-set figures.
 - **Live stream needs a poller.** It advances only when ticked (the Settings panel polls every 5 s while open). No scheduler was added.
 - **Local state only.** The MLflow store, manifest, retrain history, replay pool and model binaries are not committed; rebuild them with `ml.data.replay build` and `ml.registry.lifecycle bootstrap`.
 - **Pre-existing `ml/` lint findings.** Ruff findings in `ml/` (import order, long lines) were left as they were. CI does not lint `ml/`; the new and changed ML files are clean.
-- **Purged dev account.** On the development database, the first `seed-demo` found an existing `demo@example.com` account (a leftover dev/smoke user) and purged its rows (658 transactions with their predictions and feedback) before seeding.
+- **Purged dev account.** On the development database, the first `seed-demo` found an existing `demo@example.com` account (a leftover dev/smoke user) and purged its rows (658 transactions with their predictions and feedback) before seeding. Phase 9e makes this impossible without a flag, a confirmation and a backup.
 
 ## Phase 9d — Forecaster off the request path
 
@@ -433,7 +433,38 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR with all measure
 - Live stack, p50: a forecast read that used to fit went from 1088 ms to 34 ms (443 rows) and from 1943 ms to 48 ms (1,683 rows). Task duration is 2.27 s and 3.27 s.
 
 ### Deferred & known limitations
-- **Cache hits are slower than before** (about 8 ms to 25–46 ms), because each read hashes the expense history.
+- **Cache hits are slower than before** (about 8 ms to 25–46 ms), because each read hashes the expense history. Reduced in Phase 9e: only the first read after a write hashes it.
 - **A forecast trails a write** by about 13–14 s with the default window.
 - **The "no fitting in requests" rule needs Celery for writes.** In inline mode the write request computes.
 - **Not checked:** the new dashboard states in a real browser (component tests only), and a Redis outage on the live stack.
+
+## Phase 9e — Demo seed safety and a retrain gate that sees feedback
+
+Branch `fix/seed-and-gate`, local commits only (nothing pushed, no tag). ADR with all measurements: [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) (amends ADR-0006 and ADR-0014), plus an amendment to [ADR-0015](adr/ADR-0015-precomputed-forecasts.md).
+
+### What was built
+- **Seed safety.** `users.is_demo` (migration 0010) is the only demo identity. `seed-demo`, `reset-demo` and the admin reset refuse an unflagged account. Otherwise they print row counts, need `--yes` or the typed email, and write a verified `pg_dump` to `backups/` before deleting. `mark-demo` adopts an existing account without deleting anything.
+- **Retrain gate.** Each corrected merchant's transactions are split by hash into training and held-out parts. Promotion needs a significant gain on the held-out part (one-sided exact test, p < 0.05) and no global regression beyond one bootstrap standard error or 3 points in a class. Fewer than `RETRAIN_MIN_MERCHANTS` (5) corrected merchants: "insufficient feedback".
+- **Forecast reads.** Database triggers renew a per-user version token on every write to transactions or splits (migration 0011), so reads reuse the input hash until the data changes.
+
+### Measured (2026-12-12)
+- **Seed safety**, on a scratch clone of the development database:
+  - an unflagged `demo@example.com` with 2,374 rows was refused, and so was every run without confirmation;
+  - a failed backup deleted nothing;
+  - a confirmed reset took 3.4 s, and its backup restored to the original counts.
+- **Real retrain: rejected.** Held-out corrections 0/6 → 6/6 (p = 0.0156, passed). Global macro-F1 0.995488 → 0.995350 (Δ −0.000139, allowance 0.000101, failed). Production stays on v3.0.
+- **Fixture retrain** (made-up data, temporary registry): promoted at p = 0.0039, then rejected on a repeat, rejected with four merchants, and rolled back.
+- **Forecast read**, 1,683 rows, p50 / p95: 21.8 / 111.0 ms → 10.2 / 18.1 ms. The trigger adds about 0.6 ms to a one-row write.
+
+### Phase gates (measured 2026-12-12)
+- `apps/api`: `pytest` 126 passed; `ruff` and `black --check` clean; `mypy` 0 issues in 89 files. Migrations 0010 and 0011 show no drift on Postgres; 0011 was also downgraded and re-applied.
+- `ml`: `pytest ml/tests` 169 passed.
+- `apps/web` (regenerated API client only): `vitest` 193 passed, 2 skipped; `tsc --noEmit` and `eslint` clean.
+
+### Deferred & known limitations
+- **The development demo account is not flagged yet.** "Enter demo" answers 404 there until its owner runs `cli mark-demo`.
+- **The global allowance is strict.** The real candidate failed on 2 of 12,026 validation rows. The rule was fixed before the run and not changed afterwards; whether to relax it is an open decision.
+- **The feedback check can overstate the evidence.** In the real run all 6 held-out texts also appeared in the training part, and the 6 merchants are misspellings of 2 brands.
+- **Backups are not pruned**, and each contains every account's data.
+- **Noisy worker log (already there).** Deleting a transaction right after creating it makes its categorisation task fail with a foreign-key traceback. It was seen during benchmarking and has no effect on data.
+- **Not checked:** typing the email at a real terminal prompt (unit-tested with a simulated one), and the admin reset endpoint on the live stack (API tests only).

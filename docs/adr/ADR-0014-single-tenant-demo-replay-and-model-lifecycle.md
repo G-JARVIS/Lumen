@@ -3,6 +3,7 @@
 - **Status**: Accepted
 - **Date**: 2026-12-12
 - **Amends**: ADR-0004 (ingestion), ADR-0006 (ML integration and active learning)
+- **Amended by**: [ADR-0016](ADR-0016-demo-seed-safety-and-feedback-gate.md): seeding and reset (§1), promotion gate (§3)
 
 The deployment runs one shared demo account. The multi-user schema, `user_id` scoping and the isolation tests are unchanged: every new table and query is user-scoped, and every new endpoint has an isolation test.
 
@@ -10,7 +11,7 @@ The deployment runs one shared demo account. The multi-user schema, `user_id` sc
 
 ### Decision
 - **Registration flag.** `REGISTRATION_ENABLED` (pydantic-settings). When unset, registration is closed in `production` and open elsewhere. A closed `POST /auth/register` returns 403 `AUTH_REGISTRATION_CLOSED`, and `GET /auth/config` tells the UI to hide sign-up.
-- **Seeding.** `python -m lumen_api.cli seed-demo|reset-demo` seeds one demo user from `DEMO_USER_EMAIL` / `DEMO_USER_PASSWORD` (`.env`, never committed). It creates bank, UPI, cash and credit-card wallets, two months of budgets and two goals. The command is idempotent: it purges the account's rows, then rebuilds them.
+- **Seeding.** `python -m lumen_api.cli seed-demo|reset-demo` seeds one demo user from `DEMO_USER_EMAIL` / `DEMO_USER_PASSWORD` (`.env`, never committed). It creates bank, UPI, cash and credit-card wallets, two months of budgets and two goals. The command is idempotent: it purges the account's rows, then rebuilds them. *Since [ADR-0016](ADR-0016-demo-seed-safety-and-feedback-gate.md) §1 it only touches an account flagged `is_demo`, and deletes only after a confirmation and a verified backup.*
 - **Sign-in.** "Enter demo" calls `POST /auth/demo`, which signs in on the server, so the password never reaches the browser.
 - **Locked account.** The demo account cannot change its password or be deleted (`DEMO_ACCOUNT_LOCKED`). Both endpoints are new and work normally for other accounts.
 - **Admin reset.** `POST /admin/demo/reset` is protected by `X-Admin-Token`, compared in constant time. With no `ADMIN_TOKEN` set the endpoint does not exist (404).
@@ -49,10 +50,10 @@ ADR-0006 admitted a correction into retraining only when at least 3 distinct use
 - **Rule.** A merchant qualifies once it has been corrected to the **same label at least K times** (`RETRAIN_MIN_CORRECTIONS`, default 3), whoever made the corrections.
 - **Conflicts.** If one merchant reaches K for two labels, the label with more corrections wins. A tie leaves the merchant out.
 - **Shared code.** The rule lives in `ml/models/categorizer/feedback_rule.py` (stdlib only), so the API (for display) and the trainer use the same code.
-- **Promotion is unchanged.** The validation gate still decides: macro-F1 gain above the paired-bootstrap 1-SE, and no class dropping more than 3 points.
+- **Promotion** (*superseded by [ADR-0016](ADR-0016-demo-seed-safety-and-feedback-gate.md) §2*)**.** The validation gate still decides: macro-F1 gain above the paired-bootstrap 1-SE, and no class dropping more than 3 points.
 
 ### Trade-off
-One determined user can now steer a merchant's label. The gate limits the damage: a candidate that hurts validation is never promoted. Undone corrections are excluded, as before.
+One determined user can now steer a merchant's label. The gate limits the damage: a candidate that hurts validation is never promoted. In this mode the user's own corrected merchants are already fixed by their overrides, so what a promotion adds is generalisation to similar merchants. Undone corrections are excluded, as before.
 
 ## 4. MLflow lifecycle and manifest loading
 
@@ -87,4 +88,4 @@ Details: [DEMO_WORKFLOW.md](../DEMO_WORKFLOW.md).
 - **Gate rejected** the candidate (version 2, run `1c17ce7c…`). Validation macro-F1 was identical: 0.995488 against 0.995488, with Δ 0 and noise 0. `production` and the manifest did not move.
 - **Online accuracy** on held-out merchants with v3.0: auto-apply 77.9%, review 69.7%, suggest-only 0.0%.
 
-**Known limitation.** The gate scores a fixed validation set that does not contain the demo's merchants. Corrections on new merchants therefore cannot show a measurable gain, and are not promoted. They do still help that user through the per-user merchant overrides (ADR-0006). Changing what the gate scores (for example, adding a held-out slice of corrected merchants) is a separate decision.
+**Known limitation.** The gate scores a fixed validation set that does not contain the demo's merchants. Corrections on new merchants therefore cannot show a measurable gain, and are not promoted. They do still help that user through the per-user merchant overrides (ADR-0006). Changing what the gate scores (for example, adding a held-out slice of corrected merchants) is a separate decision. *Resolved by [ADR-0016](ADR-0016-demo-seed-safety-and-feedback-gate.md) §2, which adds that slice and repeats the run.*

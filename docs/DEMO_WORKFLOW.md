@@ -1,6 +1,6 @@
 # Demo workflow: replay, review, retrain, gate
 
-This page shows how the single-tenant demo runs end to end: held-out dataset rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md).
+This page shows how the single-tenant demo runs end to end: held-out dataset rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md); seed safety and the current retrain gate are in [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md).
 
 ```mermaid
 flowchart LR
@@ -19,7 +19,7 @@ flowchart LR
     end
 
     subgraph Trainer["trainer service (Celery 'training' queue)"]
-        GATE{"Validation gate<br/>ΔF1 > bootstrap 1-SE<br/>and no class drop > 3 pts"}
+        GATE{"Two-check gate<br/>held-out corrections: exact test p < 0.05<br/>global validation: no drop beyond 1-SE,<br/>no class drop > 3 pts"}
     end
 
     MAN[["production.manifest.json<br/>version · artifact SHA-256 · metrics<br/>thresholds · data hashes"]]
@@ -40,7 +40,7 @@ flowchart LR
     POOL --> FEED
     FEED -- transactions --> CAT --> RS --> FB
     FEED -- "true labels (evaluation only)" --> LBL
-    FB -- "K-count rule: same merchant → same label ≥ K times<br/>snapshot sent with the task" --> GATE
+    FB -- "K-count rule: same merchant → same label ≥ K times<br/>snapshot split into train / held-out" --> GATE
     GATE -- "every candidate" --> REG
     GATE -- "passed: move production" --> MAN
     LBL --> MH
@@ -58,8 +58,8 @@ flowchart LR
 | True category of a replayed row | **Real dataset label.** It is stored in `replay_labels` and never shown to the app; it is only used to measure online accuracy. |
 | Corrections in the Review Stack | **Real interactions** with the app. In the measured run below, a script played the reviewer and used the hidden labels to pick the right category. |
 | Categoriser, confidence bands, retraining, validation gate, registry, manifest, hash check | **Real code**, the same paths a production deployment would run. |
-| Validation set used by the gate | **Real** (`val_rebalanced`), and fixed: it does not contain the demo's merchants (see the measured result). |
-| Demo account | One shared account, seeded by `python -m lumen_api.cli seed-demo`; registration is closed. |
+| Validation data used by the gate | **Real.** The fixed `val_rebalanced` set, which does not contain the demo's merchants, plus a held-out part of the corrections themselves. |
+| Demo account | One shared account flagged `is_demo`, seeded by `python -m lumen_api.cli seed-demo`; registration is closed. |
 
 ## Run it
 
@@ -76,6 +76,19 @@ docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap
 docker compose exec api python -m lumen_api.cli seed-demo
 ```
 
+`seed-demo` and `reset-demo` only touch an account flagged `is_demo`. If the demo email already belongs to an unflagged account, they refuse. If that account really is disposable, adopt it once (this deletes nothing):
+
+```bash
+docker compose exec api python -m lumen_api.cli mark-demo
+```
+
+When the demo account has data, both commands print the rows they will delete and ask you to type its email (or pass `--yes`). They then write a `pg_dump` to `backups/` before deleting. To restore one into an empty database:
+
+```bash
+docker compose exec -T postgres createdb -U lumen lumen_restored
+docker compose exec -T postgres pg_restore -U lumen -d lumen_restored < backups/<file>.dump
+```
+
 Then, signed in with **Enter demo**:
 
 1. Settings → *Replay held-out data* → **Replay 60 days**, or **Start live feed**.
@@ -88,7 +101,27 @@ Then, signed in with **Enter demo**:
    - MLflow UI at http://localhost:5000.
 5. Roll back if needed: `POST /api/v1/admin/ml/rollback` (defaults to the previous production version).
 
-## Measured run (2026-12-12, Docker Compose on the development machine)
+## Measured retrain with the current gate (2026-12-12)
+
+The demo account had 43 corrections; 21 of them belong to 6 merchants that reached K=3. 12 rows trained the candidate and 9 were held out (6 distinct texts). The whole run took 62.5 s (MLflow run `36a7ff4c8c614a208a7732cf64ac74dd`, registry version 3).
+
+| Check | Production | Candidate | Result |
+|---|---|---|---|
+| Held-out corrections, accuracy | 0.0 | 1.0 | Passed, p = 0.0156 |
+| Global validation macro-F1 | 0.995488 | 0.995350 | **Failed**: Δ −0.000139, allowance 0.000101 |
+| Largest class drop | | −0.0013 | Passed (limit −0.03) |
+
+**Rejected.** Production stays on version 1. The global drop comes from 2 of 12,026 validation rows. [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) discusses what both checks do and don't show, and measures how far the candidate generalises.
+
+To see the **promote path**, run the fixture. It uses made-up data in a temporary registry, and its numbers say nothing about the real model:
+
+```bash
+docker compose exec trainer python -m ml.registry.gate_fixture
+```
+
+## Earlier measured run, with the previous gate (2026-12-12, Docker Compose on the development machine)
+
+This run used the gate of ADR-0014, which scored only the global validation set.
 
 Starting point: `/health` reported `source=manifest`, `model_version=v3.0`, `registry_version=1`, MLflow run `62325dce066d4241bca9bbc026826ed6`. Version 1 was bootstrapped in 49.3 s.
 
@@ -114,7 +147,7 @@ Starting point: `/health` reported `source=manifest`, `model_version=v3.0`, `reg
 
 The reason recorded was "val macro-F1 gain not above bootstrap noise". `production` stayed on version 1, the manifest was not rewritten, and `/health` still reported `v3.0` / `1`.
 
-Why the gate rejected it: the corrected merchants (Licious, Saravana Bhavan) come from the held-out split, so they never appear in the validation set. The candidate's validation predictions were identical to production's. The gate can only promote a gain it can measure on validation, so this loop does not promote improvements on new merchants until the validation set covers them.
+Why the gate rejected it: the corrected merchants (Licious, Saravana Bhavan) come from the held-out split, so they never appear in the validation set. The candidate's validation predictions were identical to production's. That gate could only promote a gain it could measure on validation, so it could never promote improvements on new merchants. The current gate adds held-out corrections for this reason.
 
 **Online accuracy against the hidden labels** (first prediction per row, model v3.0):
 

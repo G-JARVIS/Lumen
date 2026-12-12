@@ -35,6 +35,7 @@ The project is a monorepo with a layered FastAPI backend, a React frontend and a
 | **9b · Hardening** | Direction-aware categorisation (credits can't become expenses), async batch imports with progress and crash-safe resume, auth rate limits, demo personas |
 | **9c · Demo & model lifecycle** | Single-tenant demo account with closed registration; held-out dataset replay with hidden labels and online accuracy; MLflow tracking and registry (`candidate` / `production` aliases); a trainer service that gates retrains; the API loads a hash-checked manifest and reports the served version ([workflow](docs/DEMO_WORKFLOW.md)) |
 | **9d · Precomputed forecasts** | Forecasts are fitted in the worker after imports and transaction changes (debounced per user), stored with an input hash and model version, and only read by the API; the dashboard labels a forecast that is still computing or updating |
+| **9e · Seed safety & feedback gate** | Demo seed and reset only touch a flagged account, after a confirmation and a verified backup; retrains are gated on held-out corrections (exact test) as well as global validation ([ADR-0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)) |
 
 ## Architecture
 
@@ -174,6 +175,8 @@ Set `DEMO_MODE_ENABLED=true`, `DEMO_USER_EMAIL` and `DEMO_USER_PASSWORD` in `.en
 docker compose exec api python -m lumen_api.cli seed-demo
 ```
 
+`seed-demo` and `reset-demo` only touch an account flagged as the demo account, and refuse any other account that has that email. Before deleting anything they show the row counts, ask for confirmation (`--yes` in scripts) and write a database backup to `backups/` ([ADR-0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)).
+
 The demo's data is **simulated or replayed from held-out data, not real money**. Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The transaction text comes from the held-out evaluation splits (`final_test`, `merchant_heldout`), and only from rows whose text and merchant appear in no training or validation file. Build that pool once with `python -m ml.data.replay build` (needs the processed datasets). The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy.
 
 ### ML artifacts
@@ -235,6 +238,7 @@ CI runs lint, type checks, tests and the production build on every push.
 | [0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md) | Direction-aware categorisation, async imports, auth limits, demo personas |
 | [0014](docs/adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) | Single-tenant demo, held-out replay, K-count retraining, MLflow lifecycle |
 | [0015](docs/adr/ADR-0015-precomputed-forecasts.md) | Precomputed forecasts: no model fitting in requests |
+| [0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) | Demo seed safety; a retrain gate that sees held-out feedback |
 
 Detailed verification notes for each phase are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
 
@@ -261,7 +265,7 @@ Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/
 - [ ] Improve `odd_hour` anomaly recall
 - [ ] Hosted demo deployment
 - [ ] Data export (account deletion and password change exist since Phase 9c)
-- [ ] Let the retrain gate see corrected merchants (the fixed validation set cannot measure gains on new merchants; see ADR-0014)
+- [ ] Decide the retrain gate's global allowance (one bootstrap standard error rejected a candidate over 2 of 12,026 rows; see ADR-0016)
 - [ ] Shared and family wallets
 
 ## License
