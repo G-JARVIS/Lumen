@@ -16,13 +16,13 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from lumen_api.core.config import Settings, get_settings
-from lumen_api.domain.entities import User
+from lumen_api.domain.entities import TransactionType, User
 from lumen_api.ingestion.replay_source import ReplaySource
 from lumen_api.repositories.models import ReplayLabelModel, TransactionModel
 from lumen_api.repositories.replay_repo import SqlAlchemyReplayRepository
 from lumen_api.repositories.user_repo import SqlAlchemyUserRepository
 from lumen_api.services.factories import build_demo_service, build_ingestion_service
-from lumen_api.services.replay_service import ReplayService
+from lumen_api.services.replay_service import ReplayService, ReplayTickResult
 
 DEMO_EMAIL = "demo@example.com"
 DEMO_PASSWORD = "demo-password-for-tests-only"
@@ -120,7 +120,11 @@ def test_replay_source_never_passes_the_true_label(pool_path: Path) -> None:
     assert raws, "replay produced no rows"
     assert all(r.category_hint is None for r in raws)
     assert all(r.tags == ("demo", "replay") for r in raws)
-    assert {r.external_id for r in raws} == set(source.labels)
+    # Every dataset row has a label; the household's own transfers are not dataset rows.
+    replayed = [r for r in raws if r.txn_type != TransactionType.TRANSFER]
+    assert {r.external_id for r in replayed} == set(source.labels)
+    assert len(replayed) < len(raws)
+    assert all(r.transfer_ref and r.direction for r in raws if r not in replayed)
     assert {lbl.split for lbl in source.labels.values()} <= {"final_test", "merchant_heldout"}
     # Deterministic for a seed.
     again = list(
@@ -145,7 +149,7 @@ async def test_replay_days_stores_rows_and_hidden_labels(
     assert res.status_code == 202, res.text
     body = res.json()
     assert body["imported_rows"] > 0
-    assert body["labels_stored"] == body["imported_rows"]
+    assert 0 < body["labels_stored"] < body["imported_rows"]
     assert "held-out" in body["provenance"]
 
     # Replaying the same window again imports nothing and stores no duplicate labels.
@@ -164,8 +168,15 @@ async def test_replay_days_stores_rows_and_hidden_labels(
         txns = (
             await session.execute(select(func.count()).select_from(TransactionModel))
         ).scalar_one()
-    assert labels == body["imported_rows"]
+        transfer_legs = (
+            await session.execute(
+                select(func.count())
+                .select_from(TransactionModel)
+                .where(TransactionModel.type == "transfer")
+            )
+        ).scalar_one()
     assert txns == body["imported_rows"]
+    assert labels == body["labels_stored"] == txns - transfer_legs
 
     # The label is not part of any product response.
     listing = await client.get("/api/v1/transactions?limit=100", headers=headers)
@@ -174,8 +185,8 @@ async def test_replay_days_stores_rows_and_hidden_labels(
     assert "synthetic_test" not in listing.text
 
     acc = (await client.get("/api/v1/demo/replay/accuracy", headers=headers)).json()
-    assert acc["labelled_rows"] == body["imported_rows"]
-    assert acc["scored_rows"] == body["imported_rows"]  # inline processing predicted every row
+    assert acc["labelled_rows"] == body["labels_stored"]
+    assert acc["scored_rows"] == body["labels_stored"]  # inline processing predicted every row
     for band in acc["bands"]:
         assert 0 <= band["correct"] <= band["rows"]
 
@@ -253,6 +264,13 @@ class _Clock:
         return self.now
 
 
+def _stream_rows(tick: ReplayTickResult) -> int:
+    """Stream positions a tick covered: a labelled row is one, a transfer's two legs are one."""
+    transfer_legs = tick.ingested - tick.labels_stored
+    assert transfer_legs % 2 == 0
+    return tick.labels_stored + transfer_legs // 2
+
+
 async def test_live_stream_ingests_rows_as_they_fall_due(
     test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
     client: AsyncClient,
@@ -276,16 +294,16 @@ async def test_live_stream_ingests_rows_as_they_fall_due(
         assert stream.cursor == 0 and stream.active and stream.total_rows > 60
 
         first = await svc.tick(user)  # row 0 is due at start
-        assert (first.ingested, first.labels_stored) == (1, 1)
+        assert _stream_rows(first) == 1
         assert (await svc.tick(user)).ingested == 0  # nothing new is due yet
 
         clock.now += timedelta(seconds=35)  # rows 1..3 fall due
         second = await svc.tick(user)
-        assert second.ingested == 3 and second.stream is not None and second.stream.cursor == 4
+        assert _stream_rows(second) == 3 and second.stream is not None and second.stream.cursor == 4
 
         clock.now += timedelta(hours=1)  # 360 rows due, capped at 50 per tick
         third = await svc.tick(user)
-        assert third.ingested == 50 and third.stream is not None and third.stream.cursor == 54
+        assert _stream_rows(third) == 50 and third.stream is not None and third.stream.cursor == 54
 
         rows = (
             (
@@ -296,7 +314,7 @@ async def test_live_stream_ingests_rows_as_they_fall_due(
             .scalars()
             .all()
         )
-        stamps = [r if r.tzinfo else r.replace(tzinfo=UTC) for r in rows]
+        stamps = sorted({r if r.tzinfo else r.replace(tzinfo=UTC) for r in rows})
         # Stamped with their due times: start + i * 10 s.
         assert stamps[0] == datetime(2026, 3, 1, 9, 0, tzinfo=UTC)
         assert stamps[3] == datetime(2026, 3, 1, 9, 0, 30, tzinfo=UTC)
@@ -322,6 +340,8 @@ async def test_live_stream_endpoints(
     assert started.json()["active"] is True
     tick = await client.post("/api/v1/demo/replay/live/tick", headers=headers)
     assert tick.status_code == 200
-    assert tick.json()["ingested"] == 1 and tick.json()["labels_stored"] == 1
+    assert tick.json()["stream"]["cursor"] == 1
+    # One dataset row with its label, or the two legs of one transfer.
+    assert (tick.json()["ingested"], tick.json()["labels_stored"]) in {(1, 1), (2, 0)}
     stopped = await client.post("/api/v1/demo/replay/live/stop", headers=headers)
     assert stopped.json()["active"] is False

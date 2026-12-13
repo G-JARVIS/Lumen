@@ -3,7 +3,8 @@
 Rows carry real held-out text (final_test / merchant_heldout, filtered against train and val) on
 a simulator timeline. The true label is NOT passed to ingestion: ``category_hint`` stays empty and
 the label is exposed separately through :attr:`ReplaySource.labels`, keyed by ``external_id``, for
-the caller to store in the evaluation table.
+the caller to store in the evaluation table. The household's own transfers (ml/data/household.py)
+run alongside the replayed rows; they are not dataset rows, so they carry no label.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from typing import Any
 from lumen_api.domain.entities import TransactionSource as TransactionSourceKind
 from lumen_api.domain.entities import TransactionType
 from lumen_api.ingestion.base import RawTransaction
+from lumen_api.ingestion.household import transfer_legs
 
 REPLAY_TAGS = ("demo", "replay")
 
@@ -36,6 +38,13 @@ def _replay_module() -> Any:
     import ml.data.replay as replay  # type: ignore[import-not-found]
 
     return replay
+
+
+def _household_module() -> Any:
+    _ensure_repo_root_on_path()
+    import ml.data.household as household  # type: ignore[import-not-found]
+
+    return household
 
 
 @lru_cache(maxsize=4)
@@ -71,7 +80,8 @@ class ReplaySource:
 
     ``window`` selects rows ``[start, stop)`` of the generated sequence. With ``retime_from`` set,
     row ``i`` is stamped ``retime_from + i * spacing`` (its due time in a live stream) instead of
-    its simulated timestamp.
+    its simulated timestamp. A transfer is one row of the sequence and yields both its legs, so a
+    window never splits a pair.
     """
 
     source_type = TransactionSourceKind.SIMULATOR
@@ -82,6 +92,7 @@ class ReplaySource:
         days: int,
         start_date: date | None = None,
         seed: int = 42,
+        persona: str = "balanced",
         pool_path: Path | None = None,
         window: tuple[int, int] | None = None,
         retime_from: datetime | None = None,
@@ -90,6 +101,7 @@ class ReplaySource:
         self._days = days
         self._start_date = start_date
         self._seed = seed
+        self._persona = persona
         self._pool_path = pool_path
         self._window = window
         self._retime_from = retime_from
@@ -102,12 +114,16 @@ class ReplaySource:
             days=self._days,
             start_date=self._start_date,
             seed=self._seed,
+            persona=self._persona,
         )
-        return list(txns)
+        transfers = _household_module().plan_transfers(txns, persona=self._persona, seed=self._seed)
+        # Stable sort: at the same minute the transfer goes first, as it funds the payment.
+        return sorted([*transfers, *txns], key=lambda t: t.occurred_at)
 
     def fetch(self) -> Iterable[RawTransaction]:
         txns = self.generate()
         start, stop = self._window or (0, len(txns))
+        transfer_type = _household_module().SimulatedTransfer
         out: list[RawTransaction] = []
         for idx in range(start, min(stop, len(txns))):
             item = txns[idx]
@@ -116,6 +132,9 @@ class ReplaySource:
                 if self._retime_from is not None
                 else item.occurred_at
             )
+            if isinstance(item, transfer_type):
+                out.extend(transfer_legs(item, tags=REPLAY_TAGS, occurred_at=occurred_at))
+                continue
             self.labels[item.external_id] = ReplayLabel(
                 row_key=item.row_key,
                 split=item.split,

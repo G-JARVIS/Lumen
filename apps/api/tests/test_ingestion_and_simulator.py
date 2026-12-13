@@ -272,7 +272,8 @@ async def test_demo_simulate_30_days_across_wallets_and_stream(
     assert reg.status_code == 201
     headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
 
-    # 30-day simulation provisions wallets and creates ~100-150 transactions across them
+    # 30-day simulation provisions wallets and creates ~100-150 transactions across them, plus the
+    # two legs of each transfer between them
     sim_resp = await client.post(
         "/api/v1/demo/simulate",
         headers=headers,
@@ -285,7 +286,10 @@ async def test_demo_simulate_30_days_across_wallets_and_stream(
     )
     assert sim_resp.status_code == 202, sim_resp.text
     sim_data = sim_resp.json()
-    assert 100 <= sim_data["imported_rows"] <= 150
+    listed = await client.get("/api/v1/transactions?type=transfer&limit=100", headers=headers)
+    transfer_legs = len(listed.json()["items"])
+    assert transfer_legs > 0 and transfer_legs % 2 == 0
+    assert 100 <= sim_data["imported_rows"] - transfer_legs <= 150
     assert sim_data["batch"]["source"] == "simulator"
 
     wallets = (await client.get("/api/v1/wallets", headers=headers)).json()

@@ -1,6 +1,6 @@
 import hashlib
 import logging
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -12,7 +12,6 @@ from lumen_api.domain.entities import (
     Transaction,
     TransactionType,
     Wallet,
-    WalletType,
 )
 from lumen_api.domain.entities import (
     TransactionSource as TransactionSourceKind,
@@ -25,6 +24,7 @@ from lumen_api.domain.repositories import (
     WalletRepository,
 )
 from lumen_api.ingestion.base import RawTransaction, TransactionSource
+from lumen_api.services.demo_wallets import DEFAULT_PERSONA, demo_wallets
 
 logger = logging.getLogger("lumen_api.imports")
 
@@ -205,26 +205,19 @@ class IngestionService:
         if self._inline is not None:
             await self._inline(user_id, batch_id)
 
-    async def _provision_demo_wallets(self, user_id: UUID) -> list[Wallet]:
-        specs: tuple[tuple[str, WalletType, int, int | None], ...] = (
-            ("HDFC Savings", WalletType.BANK, 5000000, None),
-            ("Google Pay UPI", WalletType.UPI, 1500000, None),
-            ("HDFC Credit Card", WalletType.CREDIT_CARD, 0, 10000000),
-            ("Cash", WalletType.CASH, 500000, None),
-        )
-        created: list[Wallet] = []
-        for name, w_type, opening, credit_limit in specs:
-            created.append(
-                await self._wallets.create_for_user(
-                    user_id=user_id,
-                    name=name,
-                    wallet_type=w_type,
-                    currency="INR",
-                    opening_balance_minor=opening,
-                    credit_limit_minor=credit_limit,
-                )
+    async def _provision_demo_wallets(self, user_id: UUID, persona: str) -> list[Wallet]:
+        return [
+            await self._wallets.create_for_user(
+                user_id=user_id,
+                name=spec.name,
+                wallet_type=spec.type,
+                currency="INR",
+                opening_balance_minor=spec.opening_balance_minor,
+                credit_limit_minor=spec.credit_limit_minor,
+                account_last4=spec.account_last4,
             )
-        return created
+            for spec in demo_wallets(persona)
+        ]
 
     async def _resolve_wallets(
         self,
@@ -232,6 +225,7 @@ class IngestionService:
         user_id: UUID,
         default_wallet_id: UUID | None,
         auto_provision_demo_wallets: bool,
+        demo_persona: str = DEFAULT_PERSONA,
     ) -> tuple[Wallet, dict[str, Wallet]]:
         wallets = await self._wallets.list_for_user(user_id)
         if default_wallet_id is not None:
@@ -245,7 +239,7 @@ class IngestionService:
 
         if not wallets:
             if auto_provision_demo_wallets:
-                wallets = await self._provision_demo_wallets(user_id)
+                wallets = await self._provision_demo_wallets(user_id, demo_persona)
             else:
                 raise NotFoundError(
                     code="WALLET_NOT_FOUND",
@@ -262,6 +256,30 @@ class IngestionService:
     async def _category_lookup(self, user_id: UUID) -> dict[str, UUID]:
         cats = await self._categories.list_for_user(user_id)
         return {c.name.strip().lower(): c.id for c in cats}
+
+    @staticmethod
+    def _wallet_for(
+        raw: RawTransaction,
+        *,
+        fallback_wallet: Wallet,
+        wallets_by_type: dict[str, Wallet],
+        force_single_wallet: bool,
+    ) -> Wallet:
+        if force_single_wallet or not raw.wallet_hint:
+            return fallback_wallet
+        return wallets_by_type.get(raw.wallet_hint.strip().lower(), fallback_wallet)
+
+    @staticmethod
+    def _without_internal_transfers(
+        raw_items: list[RawTransaction], wallet_for: Callable[[RawTransaction], Wallet]
+    ) -> list[RawTransaction]:
+        """Drop transfers whose two legs land in the same wallet (the user has no separate UPI or
+        cash wallet, or asked for a single one): nothing moves, so there is nothing to record."""
+        legs: defaultdict[str, set[UUID]] = defaultdict(set)
+        for raw in raw_items:
+            if raw.transfer_ref is not None:
+                legs[raw.transfer_ref].add(wallet_for(raw).id)
+        return [r for r in raw_items if r.transfer_ref is None or len(legs[r.transfer_ref]) == 2]
 
     def _prepare_rows(
         self,
@@ -289,10 +307,12 @@ class IngestionService:
             merchant_norm = _normalize_merchant_norm(raw.merchant_raw)
             description = _normalize_merchant_raw(raw.description)
 
-            if force_single_wallet or not raw.wallet_hint:
-                wallet = fallback_wallet
-            else:
-                wallet = wallets_by_type.get(raw.wallet_hint.strip().lower(), fallback_wallet)
+            wallet = self._wallet_for(
+                raw,
+                fallback_wallet=fallback_wallet,
+                wallets_by_type=wallets_by_type,
+                force_single_wallet=force_single_wallet,
+            )
 
             category_id = (
                 categories_by_name.get(raw.category_hint.strip().lower())
@@ -337,6 +357,7 @@ class IngestionService:
                 import_batch_id=UUID(int=0),
                 row_hash=row_hash,
                 tags=_normalize_tags(raw.tags),
+                direction=raw.direction,
             )
             prepared.append((item, row_hash))
 
@@ -395,13 +416,24 @@ class IngestionService:
         default_wallet_id: UUID | None = None,
         filename: str | None = None,
         auto_provision_demo_wallets: bool = False,
+        demo_persona: str = DEFAULT_PERSONA,
     ) -> IngestionResult:
         fallback_wallet, wallets_by_type = await self._resolve_wallets(
             user_id=user_id,
             default_wallet_id=default_wallet_id,
             auto_provision_demo_wallets=auto_provision_demo_wallets,
+            demo_persona=demo_persona,
         )
-        raw_items = list(source.fetch())
+        force_single_wallet = default_wallet_id is not None
+        raw_items = self._without_internal_transfers(
+            list(source.fetch()),
+            lambda raw: self._wallet_for(
+                raw,
+                fallback_wallet=fallback_wallet,
+                wallets_by_type=wallets_by_type,
+                force_single_wallet=force_single_wallet,
+            ),
+        )
         total_rows = len(raw_items)
         batch = await self._import_batches.create_for_user(
             user_id=user_id,
@@ -418,7 +450,7 @@ class IngestionService:
                 raw_items=raw_items,
                 fallback_wallet=fallback_wallet,
                 wallets_by_type=wallets_by_type,
-                force_single_wallet=default_wallet_id is not None,
+                force_single_wallet=force_single_wallet,
                 categories_by_name=cats,
             )
             candidate_hashes = [h for _, h in prepared]
@@ -426,12 +458,24 @@ class IngestionService:
                 user_id, candidate_hashes
             )
 
+            # A transfer is stored as a linked pair or not at all: if one leg is already there,
+            # the other must not be added on its own.
+            stored_refs = {
+                raw.transfer_ref
+                for (_, row_hash), raw in zip(prepared, raw_items, strict=True)
+                if raw.transfer_ref is not None and row_hash in existing_hashes
+            }
+            group_ids: defaultdict[str, UUID] = defaultdict(uuid4)
             seen_in_batch: set[str] = set()
             to_insert: list[IngestedTransactionInput] = []
             inserted_external_ids: list[str | None] = []
             for (item, row_hash), raw in zip(prepared, raw_items, strict=True):
                 if row_hash in existing_hashes or row_hash in seen_in_batch:
                     continue
+                if raw.transfer_ref is not None:
+                    if raw.transfer_ref in stored_refs:
+                        continue
+                    item.transfer_group_id = group_ids[raw.transfer_ref]
                 seen_in_batch.add(row_hash)
                 inserted_external_ids.append(raw.external_id)
                 item.source = source.source_type

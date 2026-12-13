@@ -25,17 +25,10 @@ from lumen_api.domain.errors import ConflictError, ValidationError
 from lumen_api.domain.repositories import CategoryRepository, UserDataRepository, UserRepository
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.database_backup import BackupFile, DatabaseBackup
+from lumen_api.services.demo_wallets import demo_wallets
 from lumen_api.services.goal_service import GoalService
 from lumen_api.services.security import hash_password, verify_password
 from lumen_api.services.wallet_service import WalletService
-
-#: (name, type, opening balance in paise, credit limit in paise)
-DEMO_WALLETS: tuple[tuple[str, WalletType, int, int | None], ...] = (
-    ("HDFC Salary Account", WalletType.BANK, 8_500_000, None),
-    ("Google Pay UPI", WalletType.UPI, 1_200_000, None),
-    ("Cash", WalletType.CASH, 300_000, None),
-    ("HDFC Credit Card", WalletType.CREDIT_CARD, 0, 15_000_000),
-)
 
 #: Monthly limits in paise, by system category name.
 DEMO_BUDGETS: tuple[tuple[str, int], ...] = (
@@ -208,15 +201,16 @@ class DemoService:
 
         local_today = today or datetime.now(ZoneInfo(user.timezone)).date()
         wallet_ids: dict[WalletType, UUID] = {}
-        for name, w_type, opening, limit in DEMO_WALLETS:
+        for spec in demo_wallets():
             wallet = await self._wallets.create_wallet(
                 user_id=user.id,
-                name=name,
-                wallet_type=w_type,
-                opening_balance_minor=opening,
-                credit_limit_minor=limit,
+                name=spec.name,
+                wallet_type=spec.type,
+                opening_balance_minor=spec.opening_balance_minor,
+                credit_limit_minor=spec.credit_limit_minor,
+                account_last4=spec.account_last4,
             )
-            wallet_ids[w_type] = wallet.id
+            wallet_ids[spec.type] = wallet.id
             result.wallets += 1
 
         categories = {c.name: c.id for c in await self._categories.list_for_user(user.id)}

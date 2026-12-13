@@ -9,6 +9,7 @@ from fastapi.responses import StreamingResponse
 
 from lumen_api.api.deps import get_current_user, get_ingestion_service, get_replay_service
 from lumen_api.api.schemas import (
+    PERSONA_PATTERN,
     DemoSimulateRequest,
     ErrorResponse,
     ImportBatchResponse,
@@ -55,6 +56,7 @@ async def simulate_demo_transactions(
         default_wallet_id=payload.wallet_id,
         filename=f"simulator-{payload.persona}-{payload.days}d-seed{payload.seed}",
         auto_provision_demo_wallets=payload.wallet_id is None,
+        demo_persona=payload.persona,
     )
     return IngestionResultResponse(
         batch=ImportBatchResponse.model_validate(result.batch),
@@ -73,7 +75,7 @@ async def simulate_demo_transactions(
 async def stream_demo_transactions(
     current_user: Annotated[User, Depends(get_current_user)],
     settings: Annotated[Settings, Depends(get_settings)],
-    persona: Annotated[str, Query(pattern="^(student|salaried|freelancer)$")] = "salaried",
+    persona: Annotated[str, Query(pattern=PERSONA_PATTERN)] = "balanced",
     days: Annotated[int, Query(ge=1, le=90)] = 7,
     seed: Annotated[int, Query(ge=0, le=2_147_483_647)] = 42,
     interval_seconds: Annotated[float, Query(ge=0.0, le=30.0)] = 2.0,
@@ -130,7 +132,11 @@ async def replay_heldout_days(
     replay_service: Annotated[ReplayService, Depends(get_replay_service)],
 ) -> ReplayRunResponse:
     run = await replay_service.replay_days(
-        current_user, days=payload.days, start_date=payload.start_date, seed=payload.seed
+        current_user,
+        days=payload.days,
+        start_date=payload.start_date,
+        seed=payload.seed,
+        persona=payload.persona,
     )
     result = run.ingestion
     return ReplayRunResponse(

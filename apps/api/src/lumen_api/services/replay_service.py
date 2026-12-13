@@ -23,6 +23,7 @@ from lumen_api.domain.entities import (
 from lumen_api.domain.errors import AuthorizationError, NotFoundError
 from lumen_api.domain.repositories import ReplayRepository
 from lumen_api.ingestion.replay_source import ReplaySource
+from lumen_api.services.demo_wallets import DEFAULT_PERSONA
 from lumen_api.services.ingestion_service import IngestionResult, IngestionService
 
 #: A live stream replays a 90-day simulated sequence, re-timed to its due times.
@@ -93,14 +94,22 @@ class ReplayService:
         return result, stored
 
     async def replay_days(
-        self, user: User, *, days: int, start_date: date | None = None, seed: int = 42
+        self,
+        user: User,
+        *,
+        days: int,
+        start_date: date | None = None,
+        seed: int = 42,
+        persona: str = DEFAULT_PERSONA,
     ) -> ReplayRunResult:
         """Replay ``days`` of held-out rows at once (stored now, categorised by the batch job)."""
         self._require_demo(user)
         start = start_date or (self._clock().date() - timedelta(days=days))
-        source = ReplaySource(days=days, start_date=start, seed=seed, pool_path=self._pool_path)
+        source = ReplaySource(
+            days=days, start_date=start, seed=seed, persona=persona, pool_path=self._pool_path
+        )
         result, stored = await self._ingest(
-            user, source, f"replay-heldout-{days}d-{start.isoformat()}-seed{seed}"
+            user, source, f"replay-heldout-{persona}-{days}d-{start.isoformat()}-seed{seed}"
         )
         return ReplayRunResult(ingestion=result, labels_stored=stored)
 
