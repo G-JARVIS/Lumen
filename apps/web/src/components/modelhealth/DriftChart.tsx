@@ -174,7 +174,7 @@ export function DriftChart(state: Loadable<ModelDrift>) {
     <Panel
       level={3}
       title="Drift from the training data"
-      description="How far the last 30 days differ from it."
+      description="How far the last 30 days differ from household spending at the merchants it learned from. An alert means the data is different, not that the model got worse."
       action={<ViewToggle label="Drift" value={view} onChange={setView} />}
     >
       <LoadState

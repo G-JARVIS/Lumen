@@ -39,6 +39,7 @@ from urllib.request import url2pathname
 import yaml
 
 from ml import tracking
+from ml.data.replay import ReplayRow, normalise_merchant, row_key_for
 
 REPO_ROOT = tracking.REPO_ROOT
 MODEL_NAME = "lumen-categorizer"
@@ -90,10 +91,25 @@ class Datasets:
     val_labels: list[str]
     test_texts: list[str] | None = None
     test_labels: list[str] | None = None
-    #: Amount of each training row (paise); None where the source has none. Reference only: the
-    #: model never sees it.
-    train_amounts_minor: list[int | None] | None = None
+    #: Training rows that look like real narrations, for the drift reference. Never trained on
+    #: separately: they are part of ``train_texts``.
+    reference_pool: list[ReplayRow] | None = None
     files: list[Path] = field(default_factory=list)
+
+
+def reference_rows(train: Any) -> list[ReplayRow]:
+    """Training rows with an amount: the others are bare merchant names, not bank narrations."""
+    return [
+        ReplayRow(
+            row_key=row_key_for("train", str(r.description)),
+            split="train",
+            source_dataset=str(r.source_dataset),
+            description=str(r.description),
+            merchant_norm=normalise_merchant(str(r.merchant_norm)),
+            true_label=str(r.category),
+        )
+        for r in train[train["amount_minor"].notna()].itertuples(index=False)
+    ]
 
 
 def load_datasets() -> Datasets:
@@ -103,10 +119,9 @@ def load_datasets() -> Datasets:
 
     mapping_cfg = yaml.safe_load(MAPPING_PATH.read_text(encoding="utf-8"))
 
-    def _load(path: Path) -> tuple[list[str], list[str], list[int | None]]:
+    def _load(path: Path) -> tuple[list[str], list[str], pd.DataFrame]:
         df = apply_mapping_conventions(pd.read_parquet(path), mapping_cfg)
-        amounts = [None if pd.isna(a) else int(a) for a in df["amount_minor"]]
-        return df["description"].astype(str).tolist(), df["category"].astype(str).tolist(), amounts
+        return df["description"].astype(str).tolist(), df["category"].astype(str).tolist(), df
 
     tr, va, te = _load(TRAIN_PATH), _load(VAL_PATH), _load(TEST_PATH)
     return Datasets(
@@ -116,7 +131,7 @@ def load_datasets() -> Datasets:
         val_labels=va[1],
         test_texts=te[0],
         test_labels=te[1],
-        train_amounts_minor=tr[2],
+        reference_pool=reference_rows(tr[2]),
         files=[TRAIN_PATH, VAL_PATH, TEST_PATH, MAPPING_PATH],
     )
 
@@ -311,8 +326,7 @@ class Registry:
         evaluation = build_evaluation(
             TfidfCategorizer.load(artifact),
             splits=splits,
-            train_texts=datasets.train_texts,
-            train_amounts_minor=datasets.train_amounts_minor,
+            reference_pool=datasets.reference_pool,
         )
         path = self.evaluations_dir / f"{version}.json"
         _atomic_write_json(

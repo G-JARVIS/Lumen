@@ -5,15 +5,40 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pandas as pd
 import pytest
 import yaml
 from ml import output_guard as og
+from ml.data.replay import ReplayRow
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
 from ml.registry import gate_fixture
 from ml.registry.component_manifest import build_component_manifest, text_sha256
 from ml.registry.evaluation_export import BANDS, build_evaluation, histogram, score_rows
+from ml.registry.lifecycle import reference_rows
 
 REPO = Path(__file__).resolve().parents[2]
+
+
+def _pool() -> list[ReplayRow]:
+    data = gate_fixture.datasets()
+    return [
+        ReplayRow(f"k{i}", "train", "fixture", text, text, label)
+        for i, (text, label) in enumerate(zip(data.train_texts, data.train_labels, strict=True))
+    ]
+
+
+def test_reference_rows_leave_out_texts_without_an_amount() -> None:
+    train = pd.DataFrame(
+        {
+            "description": ["UPI/1/Shop", "Shop"],
+            "merchant_norm": ["Shop ", "shop"],
+            "amount_minor": [100, None],
+            "category": ["Groceries", "Groceries"],
+            "source_dataset": ["lumen_simulator", "public"],
+        }
+    )
+    (row,) = reference_rows(train)
+    assert (row.description, row.merchant_norm, row.split) == ("UPI/1/Shop", "shop", "train")
 
 
 @pytest.fixture(scope="module")
@@ -29,8 +54,7 @@ def test_stored_predictions_decode_to_what_the_model_predicts(model: TfidfCatego
     out = build_evaluation(
         model,
         splits={"validation": (data.val_texts, data.val_labels)},
-        train_texts=data.train_texts,
-        train_amounts_minor=[None] * 4 + [100 * (i + 1) for i in range(len(data.train_texts) - 4)],
+        reference_pool=_pool(),
     )
     split, labels = out["splits"]["validation"], out["labels"]
     scored = score_rows(model, data.val_texts)
@@ -42,20 +66,18 @@ def test_stored_predictions_decode_to_what_the_model_predicts(model: TfidfCatego
     assert not any(text in json.dumps(out) for text in data.val_texts + data.train_texts)
 
 
-def test_reference_counts_only_rows_with_an_amount_and_bands_add_up(
+def test_reference_puts_training_texts_on_the_simulated_timeline(
     model: TfidfCategorizer,
 ) -> None:
     data = gate_fixture.datasets()
-    n = len(data.train_texts)
-    ref = build_evaluation(
-        model,
-        splits={"validation": (data.val_texts, data.val_labels)},
-        train_texts=data.train_texts,
-        train_amounts_minor=[None] * 4 + [100 * (i + 1) for i in range(n - 4)],
-    )["reference"]
-    assert (ref["rows"], ref["rows_without_amount_left_out"]) == (n - 4, 4)
+    pool = _pool()
+    evaluation = {"splits": {"validation": (data.val_texts, data.val_labels)}}
+    ref = build_evaluation(model, **evaluation, reference_pool=pool)["reference"]
+    assert ref == build_evaluation(model, **evaluation, reference_pool=pool)["reference"]
+    assert ref["training_rows_used"] == len(pool) and ref["rows"] > 500
+    n = ref["rows"]
     for feature, counts in ref["counts"]["all"].items():
-        assert sum(counts) == n - 4
+        assert sum(counts) == n
         assert [sum(c) for c in zip(*(ref["counts"][b][feature] for b in BANDS), strict=True)] == (
             counts
         )

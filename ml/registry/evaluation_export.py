@@ -7,8 +7,12 @@ needs neither MLflow nor the datasets.
 
 * ``splits.validation``: the rows the confidence calibration was fitted on, so its calibration
   error is optimistic. ``splits.final_test``: the sealed test set, never used for fitting.
-* ``reference``: histograms of the training rows that carry an amount. The other public rows are
-  bare merchant names without an amount, which no live transaction looks like.
+* ``reference``: histograms of what the model should see if every merchant were one it was trained
+  on. Training texts are placed on the simulator's household timeline, exactly as a replay places
+  held-out texts, so amounts, category mix, direction and recurrence are comparable. The training
+  rows' own amounts are not used: the dataset generator draws them evenly up to 5,000 rupees as a
+  placeholder, whatever the merchant. Public rows without an amount are bare merchant names, which
+  no live transaction looks like, so their texts are left out.
 
 No transaction text is written: only label indexes, confidences and histogram counts.
 """
@@ -17,10 +21,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, timedelta
 from typing import Any
 
 import numpy as np
 
+from ml.data.replay import ReplayRow, generate_replay
 from ml.models.categorizer.interface import (
     _BOILERPLATE_TOKENS,
     CategorizerThresholds,
@@ -38,6 +44,11 @@ BANDS: tuple[str, ...] = tuple(b.value for b in ConfidenceBand)
 #: Confidences pile up at 1.0, so the bins are fixed rather than quantiles of the reference.
 CONFIDENCE_EDGES: tuple[float, ...] = (0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 0.99)
 NUMERIC_BINS = 10
+#: Households in the reference: the app's default persona, 60 days each, spread over a year.
+REFERENCE_PERSONA = "balanced"
+REFERENCE_HOUSEHOLDS = 60
+REFERENCE_DAYS = 60
+REFERENCE_FIRST_DAY = date(2025, 1, 1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,10 +78,11 @@ def score_rows(
     model: TfidfCategorizer,
     texts: Sequence[str],
     *,
+    directions: Sequence[str] | None = None,
     thresholds: CategorizerThresholds | None = None,
 ) -> ScoredRows:
-    """Predict as the API does for a new user: no overrides, no seen merchants, no direction (the
-    datasets do not record it)."""
+    """Predict as the API does for a new user: no overrides and no seen merchants. The evaluation
+    datasets do not record a direction; the simulated timeline does."""
     cfg = thresholds or load_categorizer_thresholds()
     ambiguous = load_ambiguous_merchants()
     vocab = train_vocab(model)
@@ -78,7 +90,10 @@ def score_rows(
     labels: list[str] = []
     confidences: list[float] = []
     bands: list[str] = []
-    for text, p in zip(rows, model.predict_detailed(rows), strict=True):
+    predictions = model.predict_detailed(
+        rows, directions=list(directions) if directions is not None else None
+    )
+    for text, p in zip(rows, predictions, strict=True):
         feats = p.top_features
         rule_hit = bool(feats and feats[0].startswith("rule:") and feats[0] != "rule:unmatched")
         band = assign_confidence_band(
@@ -122,19 +137,33 @@ def histogram(values: Sequence[float], edges: Sequence[float]) -> list[int]:
 
 def build_reference(
     model: TfidfCategorizer,
-    texts: Sequence[str],
-    amounts_minor: Sequence[int | None],
+    pool: Sequence[ReplayRow],
     labels: list[str],
     *,
     thresholds: CategorizerThresholds | None = None,
 ) -> dict[str, Any] | None:
-    """Histograms of the training rows with an amount, overall and per band."""
-    kept = [(t.strip(), a) for t, a in zip(texts, amounts_minor, strict=True) if a is not None]
+    """Histograms of ``pool`` (training rows) on simulated households, overall and per band."""
+    kept = [
+        t
+        for i in range(REFERENCE_HOUSEHOLDS)
+        for t in generate_replay(
+            pool,
+            days=REFERENCE_DAYS,
+            start_date=REFERENCE_FIRST_DAY + timedelta(days=i * 365 // REFERENCE_HOUSEHOLDS),
+            seed=1_000 + i,
+            persona=REFERENCE_PERSONA,
+        )[0]
+    ]
     if not kept:
         return None
-    scored = score_rows(model, [t for t, _ in kept], thresholds=thresholds)
-    lengths = np.array([len(t) for t, _ in kept])
-    amounts = np.array([a for _, a in kept])
+    scored = score_rows(
+        model,
+        [t.description for t in kept],
+        directions=[t.txn_type for t in kept],
+        thresholds=thresholds,
+    )
+    lengths = np.array([len(t.description.strip()) for t in kept])
+    amounts = np.array([t.amount_minor for t in kept])
     conf = np.array(scored.confidences)
     category = np.array(scored.labels)
     band = np.array(scored.bands)
@@ -150,9 +179,11 @@ def build_reference(
 
     everything = np.ones(len(kept), dtype=bool)
     return {
-        "source": "training rows with an amount",
+        "source": "simulated household spending at merchants from the training data",
         "rows": len(kept),
-        "rows_without_amount_left_out": len(texts) - len(kept),
+        "households": REFERENCE_HOUSEHOLDS,
+        "persona": REFERENCE_PERSONA,
+        "training_rows_used": len(pool),
         "features": {
             "text_length": {"kind": "numeric", "edges": length_edges},
             "amount_minor": {"kind": "numeric", "edges": amount_edges},
@@ -167,8 +198,7 @@ def build_evaluation(
     model: TfidfCategorizer,
     *,
     splits: dict[str, tuple[Sequence[str], Sequence[str]]],
-    train_texts: Sequence[str],
-    train_amounts_minor: Sequence[int | None] | None,
+    reference_pool: Sequence[ReplayRow] | None,
     thresholds: CategorizerThresholds | None = None,
 ) -> dict[str, Any]:
     """Everything in the evaluation file that comes from the model and the data."""
@@ -187,8 +217,8 @@ def build_evaluation(
         "bands": list(BANDS),
         "splits": {name: _split(rows, truth, labels) for name, (rows, truth) in scored.items()},
         "reference": (
-            build_reference(model, train_texts, train_amounts_minor, labels, thresholds=thresholds)
-            if train_amounts_minor is not None
+            build_reference(model, reference_pool, labels, thresholds=thresholds)
+            if reference_pool
             else None
         ),
     }
