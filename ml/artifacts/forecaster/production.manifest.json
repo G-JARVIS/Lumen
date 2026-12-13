@@ -1,0 +1,25 @@
+{
+  "data_hashes": {},
+  "evaluated_at": "2026-12-13T13:26:40+00:00",
+  "git_commit": "3b1dbd389f2b352c71e31b9011623c4c90996021",
+  "metrics": {
+    "folds": 21.0,
+    "interval_coverage": 0.7952380952380952,
+    "interval_coverage_target": 0.8,
+    "latency_ms": 104.00129376163629,
+    "mase": 0.656525959625304,
+    "smape_pct": 62.3376304204798
+  },
+  "metrics_note": "Rolling-origin cross-validation on 3 simulated spending histories.",
+  "mlflow_run_id": "59fb50af66ec4fc0b73b3d4be2c84c34",
+  "model_name": "lumen-forecaster",
+  "model_version": "lightgbm_quantile-p1-f074bc1c9c",
+  "schema": 1,
+  "source_sha256": {
+    "ml/models/forecaster/baselines.py": "2f6e9ae64fe41729a0b2b629a3aca42e386357f37909cd720a0bf43c7c0275d6",
+    "ml/models/forecaster/features.py": "322456fa730e0059b399935f0acd0832600106046c8d3c14dadce16e0ae91b0d",
+    "ml/models/forecaster/lgbm_model.py": "b55f1f80318d1675abf1e3c92982e1df1e2ea977c3f6dfc997df460be990d8fd"
+  },
+  "thresholds": {},
+  "training": "fitted_per_user"
+}

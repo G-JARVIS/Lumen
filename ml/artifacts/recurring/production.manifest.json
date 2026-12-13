@@ -1,0 +1,44 @@
+{
+  "data_hashes": {},
+  "evaluated_at": "2026-12-13T13:26:17+00:00",
+  "git_commit": "3b1dbd389f2b352c71e31b9011623c4c90996021",
+  "metrics": {
+    "next_date_mae_days": 0.0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "test_users": 30.0
+  },
+  "metrics_note": "Simulated subscriptions and bills; no real labelled data.",
+  "mlflow_run_id": "fbd853dfb5934b98873526a37eac40ab",
+  "model_name": "lumen-recurring",
+  "model_version": "regularity-1.0",
+  "schema": 1,
+  "source_sha256": {
+    "ml/features/text.py": "a12703812d5b1921dfd84f975dc4b1c47a0e09f4184e65e4c77d2fd7751564c9",
+    "ml/models/recurring/detector.py": "872753b2ed6155160b750bd6429b80728b89d83b28149a53246de1aa3dc49a45",
+    "ml/models/recurring/interface.py": "5771391cae4d6a689f51ea791817f1e02cb50dbff9f8c22f382c485bccb3c265"
+  },
+  "thresholds": {
+    "path": "ml/config/recurring_thresholds.yaml",
+    "sha256": "1241f01a39c0d9e5291cea6649086d1cf6da790140d990c448eb7577011d24d0",
+    "values": {
+      "fixed_cv_max": 0.05,
+      "min_confidence": 0.65,
+      "min_median_gap_days": 4.0,
+      "min_occurrences_default": 3,
+      "min_occurrences_yearly": 2,
+      "monthly_days": 30,
+      "monthly_tolerance_days": 5,
+      "quarterly_days": 91,
+      "quarterly_tolerance_days": 10,
+      "recurring_amount_deviation_pct": 0.25,
+      "variable_cv_max": 0.35,
+      "version": "1.0",
+      "weekly_days": 7,
+      "weekly_tolerance_days": 2,
+      "yearly_days": 365,
+      "yearly_tolerance_days": 15
+    }
+  },
+  "training": "rules"
+}

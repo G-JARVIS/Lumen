@@ -1,0 +1,51 @@
+{
+  "data_hashes": {},
+  "evaluated_at": "2026-12-13T13:32:49+00:00",
+  "git_commit": "3b1dbd389f2b352c71e31b9011623c4c90996021",
+  "metrics": {
+    "anomaly_prevalence": 0.021907624169566594,
+    "event_recall": 0.569620253164557,
+    "event_recall_by_type.amount_spike": 1.0,
+    "event_recall_by_type.burst_small": 1.0,
+    "event_recall_by_type.duplicate_charge": 0.5,
+    "event_recall_by_type.new_merchant_large": 0.2916666666666667,
+    "event_recall_by_type.odd_hour": 0.0,
+    "event_recall_ci_high": 0.6442676046081752,
+    "event_recall_ci_low": 0.49166789770569164,
+    "false_alerts_per_user_month": 0.4,
+    "flag_rate": 0.013128756722556154,
+    "test_users": 90.0
+  },
+  "metrics_note": "Simulated users with injected anomalies; no real labelled data.",
+  "mlflow_run_id": "afc7f061f99f44d6bf20ab8d4dde0c9c",
+  "model_name": "lumen-anomaly",
+  "model_version": "frugal-union-1.0",
+  "schema": 1,
+  "source_sha256": {
+    "ml/models/anomaly/combined.py": "c4a696a9554a18a95c8c2371c6f52d8d2801444867bfa092b666d4866c403826",
+    "ml/models/anomaly/interface.py": "5db4700882b1515a67705872a99d7a4a208535038a7630d524f276fe93b44079",
+    "ml/models/anomaly/rules.py": "bc465953199c9662a9947cfbd1aa1dcc073e74437e508e7a6b35648fcef8e5b7",
+    "ml/models/anomaly/velocity.py": "6d652b71e6c762e654a7ec4bffbd6cc0b4b6aa6804a19bc6ede632156dc0569c",
+    "ml/models/anomaly/zscore.py": "932ae30bee692af5fe3b897ad56bd654943579d5d023af2cd75f06f75288a7ad"
+  },
+  "thresholds": {
+    "path": "ml/config/anomaly_thresholds.yaml",
+    "sha256": "58dcb967680bf56277aed1abeaafd2e4cf9c50a90fb572fa36e2f1a8275c9b92",
+    "values": {
+      "alert_budget_pct": 0.02,
+      "cold_start_min_category_txns": 20,
+      "combined_threshold": 0.5,
+      "daily_alert_cap_per_user": 2,
+      "duplicate_min_amount_minor": 50000,
+      "duplicate_window_minutes": 120,
+      "isolation_forest_threshold": 0.6055,
+      "min_merchant_txns": 5,
+      "target_fp_per_user_month": 3.0,
+      "tuned_on": "validation_users_only",
+      "velocity_threshold": 3.0,
+      "version": "1.0",
+      "zscore_threshold": 11.23
+    }
+  },
+  "training": "rules"
+}
