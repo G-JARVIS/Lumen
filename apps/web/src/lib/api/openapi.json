@@ -3,11 +3,22 @@
     "schemas": {
       "AnalyticsSummaryResponse": {
         "properties": {
+          "assets_minor": {
+            "description": "Balances above zero, over wallets that are not archived",
+            "title": "Assets Minor",
+            "type": "integer"
+          },
+          "liabilities_minor": {
+            "description": "Money owed: credit cards and overdrawn wallets that are not archived",
+            "title": "Liabilities Minor",
+            "type": "integer"
+          },
           "net_savings_minor": {
             "title": "Net Savings Minor",
             "type": "integer"
           },
           "net_worth_minor": {
+            "description": "assets_minor - liabilities_minor",
             "title": "Net Worth Minor",
             "type": "integer"
           },
@@ -29,7 +40,9 @@
           "total_expense_minor",
           "net_savings_minor",
           "savings_rate_percent",
-          "net_worth_minor"
+          "net_worth_minor",
+          "assets_minor",
+          "liabilities_minor"
         ],
         "title": "AnalyticsSummaryResponse",
         "type": "object"
@@ -78,6 +91,25 @@
           "user"
         ],
         "title": "AuthResponse",
+        "type": "object"
+      },
+      "BalancePointResponse": {
+        "properties": {
+          "balance_minor": {
+            "title": "Balance Minor",
+            "type": "integer"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "balance_minor"
+        ],
+        "title": "BalancePointResponse",
         "type": "object"
       },
       "BudgetCreateRequest": {
@@ -1108,8 +1140,8 @@
             "type": "integer"
           },
           "persona": {
-            "default": "salaried",
-            "pattern": "^(student|salaried|freelancer)$",
+            "default": "balanced",
+            "pattern": "^(balanced|stretched|student|salaried|freelancer)$",
             "title": "Persona",
             "type": "string"
           },
@@ -3257,6 +3289,12 @@
             "title": "Days",
             "type": "integer"
           },
+          "persona": {
+            "default": "balanced",
+            "pattern": "^(balanced|stretched|student|salaried|freelancer)$",
+            "title": "Persona",
+            "type": "string"
+          },
           "seed": {
             "default": 42,
             "maximum": 2147483647.0,
@@ -4155,6 +4193,11 @@
             "title": "Amount Minor",
             "type": "integer"
           },
+          "blocked": {
+            "description": "The source wallet is set to no-overdraft, so the transfer would be refused",
+            "title": "Blocked",
+            "type": "boolean"
+          },
           "currency": {
             "title": "Currency",
             "type": "string"
@@ -4171,6 +4214,11 @@
             "format": "uuid",
             "title": "From Wallet Id",
             "type": "string"
+          },
+          "shortfall_minor": {
+            "description": "How much of the amount the source wallet does not have (0: covered)",
+            "title": "Shortfall Minor",
+            "type": "integer"
           },
           "to_balance_after_minor": {
             "title": "To Balance After Minor",
@@ -4194,7 +4242,9 @@
           "from_balance_before_minor",
           "from_balance_after_minor",
           "to_balance_before_minor",
-          "to_balance_after_minor"
+          "to_balance_after_minor",
+          "shortfall_minor",
+          "blocked"
         ],
         "title": "TransferPreviewResponse",
         "type": "object"
@@ -4252,6 +4302,14 @@
           "inflow_transaction": {
             "$ref": "#/components/schemas/TransactionResponse"
           },
+          "net_worth_after_minor": {
+            "title": "Net Worth After Minor",
+            "type": "integer"
+          },
+          "net_worth_before_minor": {
+            "title": "Net Worth Before Minor",
+            "type": "integer"
+          },
           "outflow_transaction": {
             "$ref": "#/components/schemas/TransactionResponse"
           },
@@ -4270,7 +4328,9 @@
           "outflow_transaction",
           "inflow_transaction",
           "from_balance_after_minor",
-          "to_balance_after_minor"
+          "to_balance_after_minor",
+          "net_worth_before_minor",
+          "net_worth_after_minor"
         ],
         "title": "TransferResponse",
         "type": "object"
@@ -4362,8 +4422,49 @@
         "title": "ValidationError",
         "type": "object"
       },
+      "WalletBalanceHistoryResponse": {
+        "properties": {
+          "points": {
+            "description": "End-of-day balances, oldest first, one per day in the user's timezone",
+            "items": {
+              "$ref": "#/components/schemas/BalancePointResponse"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "wallet_id": {
+            "format": "uuid",
+            "title": "Wallet Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "wallet_id",
+          "points"
+        ],
+        "title": "WalletBalanceHistoryResponse",
+        "type": "object"
+      },
       "WalletCreateRequest": {
         "properties": {
+          "account_last4": {
+            "anyOf": [
+              {
+                "pattern": "^([0-9]{4})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Last four digits, for display only",
+            "title": "Account Last4"
+          },
+          "allow_overdraft": {
+            "default": true,
+            "title": "Allow Overdraft",
+            "type": "boolean"
+          },
           "credit_limit_minor": {
             "anyOf": [
               {
@@ -4407,6 +4508,21 @@
       },
       "WalletResponse": {
         "properties": {
+          "account_last4": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Last4"
+          },
+          "allow_overdraft": {
+            "title": "Allow Overdraft",
+            "type": "boolean"
+          },
           "available_credit_minor": {
             "anyOf": [
               {
@@ -4417,6 +4533,18 @@
               }
             ],
             "title": "Available Credit Minor"
+          },
+          "available_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What can still be spent; null for a credit card without a limit",
+            "title": "Available Minor"
           },
           "balance_minor": {
             "title": "Balance Minor",
@@ -4462,12 +4590,37 @@
             "title": "Is Archived",
             "type": "boolean"
           },
+          "is_overdrawn": {
+            "description": "A bank, savings, UPI or cash wallet below zero",
+            "title": "Is Overdrawn",
+            "type": "boolean"
+          },
+          "month_in_minor": {
+            "description": "Money in this month (user's timezone)",
+            "title": "Month In Minor",
+            "type": "integer"
+          },
+          "month_out_minor": {
+            "description": "Money out this month (user's timezone)",
+            "title": "Month Out Minor",
+            "type": "integer"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
           "opening_balance_minor": {
             "title": "Opening Balance Minor",
+            "type": "integer"
+          },
+          "outstanding_minor": {
+            "description": "Credit cards: the amount owed, else 0",
+            "title": "Outstanding Minor",
+            "type": "integer"
+          },
+          "over_limit_minor": {
+            "description": "Credit cards: amount owed above the limit",
+            "title": "Over Limit Minor",
             "type": "integer"
           },
           "type": {
@@ -4494,6 +4647,14 @@
           "credit_limit_minor",
           "is_archived",
           "balance_minor",
+          "allow_overdraft",
+          "account_last4",
+          "available_minor",
+          "outstanding_minor",
+          "over_limit_minor",
+          "is_overdrawn",
+          "month_in_minor",
+          "month_out_minor",
           "created_at",
           "updated_at"
         ],
@@ -4513,6 +4674,30 @@
       },
       "WalletUpdateRequest": {
         "properties": {
+          "account_last4": {
+            "anyOf": [
+              {
+                "pattern": "^([0-9]{4})?$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Empty string clears it",
+            "title": "Account Last4"
+          },
+          "allow_overdraft": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allow Overdraft"
+          },
           "clear_credit_limit": {
             "default": false,
             "title": "Clear Credit Limit",
@@ -6659,8 +6844,8 @@
             "name": "persona",
             "required": false,
             "schema": {
-              "default": "salaried",
-              "pattern": "^(student|salaried|freelancer)$",
+              "default": "balanced",
+              "pattern": "^(balanced|stretched|student|salaried|freelancer)$",
               "title": "Persona",
               "type": "string"
             }
@@ -9138,6 +9323,70 @@
         ]
       }
     },
+    "/api/v1/wallets/balance-history": {
+      "get": {
+        "operationId": "list_balance_history_api_v1_wallets_balance_history_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 30,
+              "maximum": 366,
+              "minimum": 2,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/WalletBalanceHistoryResponse"
+                  },
+                  "title": "Response List Balance History Api V1 Wallets Balance History Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "End-of-day balances of every wallet",
+        "tags": [
+          "wallets"
+        ]
+      }
+    },
     "/api/v1/wallets/{wallet_id}": {
       "delete": {
         "operationId": "delete_wallet_api_v1_wallets__wallet_id__delete",
@@ -9336,6 +9585,86 @@
           }
         ],
         "summary": "Update wallet attributes",
+        "tags": [
+          "wallets"
+        ]
+      }
+    },
+    "/api/v1/wallets/{wallet_id}/balance-history": {
+      "get": {
+        "operationId": "get_balance_history_api_v1_wallets__wallet_id__balance_history_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "wallet_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Wallet Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "days",
+            "required": false,
+            "schema": {
+              "default": 90,
+              "maximum": 366,
+              "minimum": 2,
+              "title": "Days",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletBalanceHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "End-of-day balances of one wallet",
         "tags": [
           "wallets"
         ]

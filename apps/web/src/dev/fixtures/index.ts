@@ -73,14 +73,32 @@ const wallet = (
   balance_minor: balance,
   created_at: STAMP,
   updated_at: STAMP,
+  account_last4: null,
+  allow_overdraft: true,
+  available_minor: Math.max(balance, 0),
+  outstanding_minor: 0,
+  over_limit_minor: 0,
+  is_overdrawn: type !== 'credit_card' && balance < 0,
+  month_in_minor: 0,
+  month_out_minor: 0,
   ...extra,
 });
 
 export const wallets: S['WalletResponse'][] = [
-  wallet(1, 'HDFC Savings', 'bank', 1_42_318_50),
-  wallet(2, 'PhonePe UPI', 'upi', 3_204_00),
+  wallet(1, 'HDFC Savings', 'bank', 1_42_318_50, {
+    account_last4: '4821',
+    month_in_minor: 1_12_000_00,
+    month_out_minor: 68_400_00,
+  }),
+  wallet(2, 'PhonePe UPI', 'upi', 3_204_00, {
+    month_in_minor: 12_000_00,
+    month_out_minor: 9_860_00,
+  }),
   wallet(3, 'ICICI Credit Card', 'credit_card', -18_642_75, {
     credit_limit_minor: 1_50_000_00,
+    account_last4: '7730',
+    outstanding_minor: 18_642_75,
+    available_minor: 1_31_357_25,
     available_credit_minor: 1_31_357_25,
     credit_utilization_percent: 12.43,
   }),
@@ -615,4 +633,6 @@ export const summary: S['AnalyticsSummaryResponse'] = {
   net_savings_minor: 82_130_00,
   savings_rate_percent: 73.3,
   net_worth_minor: wallets.reduce((s, w) => s + w.balance_minor, 0),
+  assets_minor: wallets.reduce((s, w) => s + Math.max(w.balance_minor, 0), 0),
+  liabilities_minor: wallets.reduce((s, w) => s + Math.max(-w.balance_minor, 0), 0),
 };

@@ -957,6 +957,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/wallets/balance-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** End-of-day balances of every wallet */
+        get: operations["list_balance_history_api_v1_wallets_balance_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/wallets/{wallet_id}": {
         parameters: {
             query?: never;
@@ -974,6 +991,23 @@ export interface paths {
         head?: never;
         /** Update wallet attributes */
         patch: operations["update_wallet_api_v1_wallets__wallet_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/wallets/{wallet_id}/balance-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** End-of-day balances of one wallet */
+        get: operations["get_balance_history_api_v1_wallets__wallet_id__balance_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/wallets/{wallet_id}/transfer": {
@@ -1036,9 +1070,22 @@ export interface components {
     schemas: {
         /** AnalyticsSummaryResponse */
         AnalyticsSummaryResponse: {
+            /**
+             * Assets Minor
+             * @description Balances above zero, over wallets that are not archived
+             */
+            assets_minor: number;
+            /**
+             * Liabilities Minor
+             * @description Money owed: credit cards and overdrawn wallets that are not archived
+             */
+            liabilities_minor: number;
             /** Net Savings Minor */
             net_savings_minor: number;
-            /** Net Worth Minor */
+            /**
+             * Net Worth Minor
+             * @description assets_minor - liabilities_minor
+             */
             net_worth_minor: number;
             /** Savings Rate Percent */
             savings_rate_percent: number;
@@ -1069,6 +1116,16 @@ export interface components {
              */
             token_type: string;
             user: components["schemas"]["UserResponse"];
+        };
+        /** BalancePointResponse */
+        BalancePointResponse: {
+            /** Balance Minor */
+            balance_minor: number;
+            /**
+             * Day
+             * Format: date
+             */
+            day: string;
         };
         /** BudgetCreateRequest */
         BudgetCreateRequest: {
@@ -1433,7 +1490,7 @@ export interface components {
             days: number;
             /**
              * Persona
-             * @default salaried
+             * @default balanced
              */
             persona: string;
             /**
@@ -2287,6 +2344,11 @@ export interface components {
              */
             days: number;
             /**
+             * Persona
+             * @default balanced
+             */
+            persona: string;
+            /**
              * Seed
              * @default 42
              */
@@ -2597,6 +2659,11 @@ export interface components {
         TransferPreviewResponse: {
             /** Amount Minor */
             amount_minor: number;
+            /**
+             * Blocked
+             * @description The source wallet is set to no-overdraft, so the transfer would be refused
+             */
+            blocked: boolean;
             /** Currency */
             currency: string;
             /** From Balance After Minor */
@@ -2608,6 +2675,11 @@ export interface components {
              * Format: uuid
              */
             from_wallet_id: string;
+            /**
+             * Shortfall Minor
+             * @description How much of the amount the source wallet does not have (0: covered)
+             */
+            shortfall_minor: number;
             /** To Balance After Minor */
             to_balance_after_minor: number;
             /** To Balance Before Minor */
@@ -2637,6 +2709,10 @@ export interface components {
             /** From Balance After Minor */
             from_balance_after_minor: number;
             inflow_transaction: components["schemas"]["TransactionResponse"];
+            /** Net Worth After Minor */
+            net_worth_after_minor: number;
+            /** Net Worth Before Minor */
+            net_worth_before_minor: number;
             outflow_transaction: components["schemas"]["TransactionResponse"];
             /** To Balance After Minor */
             to_balance_after_minor: number;
@@ -2683,8 +2759,31 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /** WalletBalanceHistoryResponse */
+        WalletBalanceHistoryResponse: {
+            /**
+             * Points
+             * @description End-of-day balances, oldest first, one per day in the user's timezone
+             */
+            points: components["schemas"]["BalancePointResponse"][];
+            /**
+             * Wallet Id
+             * Format: uuid
+             */
+            wallet_id: string;
+        };
         /** WalletCreateRequest */
         WalletCreateRequest: {
+            /**
+             * Account Last4
+             * @description Last four digits, for display only
+             */
+            account_last4?: string | null;
+            /**
+             * Allow Overdraft
+             * @default true
+             */
+            allow_overdraft: boolean;
             /** Credit Limit Minor */
             credit_limit_minor?: number | null;
             /**
@@ -2703,8 +2802,17 @@ export interface components {
         };
         /** WalletResponse */
         WalletResponse: {
+            /** Account Last4 */
+            account_last4: string | null;
+            /** Allow Overdraft */
+            allow_overdraft: boolean;
             /** Available Credit Minor */
             available_credit_minor?: number | null;
+            /**
+             * Available Minor
+             * @description What can still be spent; null for a credit card without a limit
+             */
+            available_minor: number | null;
             /** Balance Minor */
             balance_minor: number;
             /**
@@ -2725,10 +2833,35 @@ export interface components {
             id: string;
             /** Is Archived */
             is_archived: boolean;
+            /**
+             * Is Overdrawn
+             * @description A bank, savings, UPI or cash wallet below zero
+             */
+            is_overdrawn: boolean;
+            /**
+             * Month In Minor
+             * @description Money in this month (user's timezone)
+             */
+            month_in_minor: number;
+            /**
+             * Month Out Minor
+             * @description Money out this month (user's timezone)
+             */
+            month_out_minor: number;
             /** Name */
             name: string;
             /** Opening Balance Minor */
             opening_balance_minor: number;
+            /**
+             * Outstanding Minor
+             * @description Credit cards: the amount owed, else 0
+             */
+            outstanding_minor: number;
+            /**
+             * Over Limit Minor
+             * @description Credit cards: amount owed above the limit
+             */
+            over_limit_minor: number;
             type: components["schemas"]["WalletType"];
             /**
              * Updated At
@@ -2748,6 +2881,13 @@ export interface components {
         WalletType: "cash" | "bank" | "upi" | "credit_card" | "savings";
         /** WalletUpdateRequest */
         WalletUpdateRequest: {
+            /**
+             * Account Last4
+             * @description Empty string clears it
+             */
+            account_last4?: string | null;
+            /** Allow Overdraft */
+            allow_overdraft?: boolean | null;
             /**
              * Clear Credit Limit
              * @default false
@@ -5829,6 +5969,46 @@ export interface operations {
             };
         };
     };
+    list_balance_history_api_v1_wallets_balance_history_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletBalanceHistoryResponse"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_wallet_api_v1_wallets__wallet_id__get: {
         parameters: {
             query?: never;
@@ -5974,6 +6154,57 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    get_balance_history_api_v1_wallets__wallet_id__balance_history_get: {
+        parameters: {
+            query?: {
+                days?: number;
+            };
+            header?: never;
+            path: {
+                wallet_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WalletBalanceHistoryResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

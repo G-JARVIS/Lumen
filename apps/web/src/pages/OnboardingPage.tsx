@@ -14,6 +14,7 @@ import type { components } from '../lib/api/schema';
 import { cn } from '../lib/cn';
 import { parseMoney } from '../lib/money';
 import { useCreateWallet, useWallets } from '../lib/queries';
+import { openingBalanceMinor } from '../lib/wallets';
 
 type WalletType = components['schemas']['WalletType'];
 
@@ -61,10 +62,9 @@ export default function OnboardingPage() {
         name: v.name.trim(),
         type: v.type,
         currency: 'INR',
-        // The ledger treats a card's negative balance as credit used (used = −balance), so an
-        // amount owed is stored as a negative opening balance.
-        opening_balance_minor: v.type === 'credit_card' ? -Math.abs(opening) : opening,
+        opening_balance_minor: openingBalanceMinor(v.type, opening),
         credit_limit_minor: v.type === 'credit_card' ? parseMoney(v.creditLimit) : null,
+        allow_overdraft: true,
       });
       navigate('/', { replace: true });
     } catch (e) {

@@ -76,15 +76,41 @@ function ImportProgress({ batchId }: { batchId: string }) {
   );
 }
 
+type Persona = 'balanced' | 'stretched';
+
+/** Which simulated household to generate. Its opening balances apply only to wallets it creates. */
+function PersonaPicker({ value, onChange }: { value: Persona; onChange: (p: Persona) => void }) {
+  return (
+    <div className="mt-4">
+      <SegmentedControl<Persona>
+        aria-label="Household"
+        value={value}
+        onValueChange={onChange}
+        options={[
+          { value: 'balanced', label: 'Balanced' },
+          { value: 'stretched', label: 'Stretched budget' },
+        ]}
+      />
+      <p className="mt-1.5 max-w-prose text-caption text-ink-muted" aria-live="polite">
+        {value === 'balanced'
+          ? 'Saves part of every salary and keeps its wallets topped up.'
+          : 'Spends more than it earns, so some wallets end up overdrawn.'}{' '}
+        Opening balances are set only when the wallets are first created.
+      </p>
+    </div>
+  );
+}
+
 function DemoData() {
   const simulate = useSimulateDemo();
+  const [persona, setPersona] = useState<Persona>('balanced');
   const [batchId, setBatchId] = useState<string | null>(null);
   const running = useActiveImports().length > 0;
   const run = (days: number) =>
     simulate.mutate(
       // Ends yesterday: the simulator fills whole days, so a run ending today would write rows
       // later than now.
-      { days, persona: 'salaried', seed: 42, start_date: dayParam(subDays(new Date(), days)) },
+      { days, persona, seed: 42, start_date: dayParam(subDays(new Date(), days)) },
       {
         onSuccess: (r) => {
           if (r.imported_rows > 0) setBatchId(r.batch.id);
@@ -105,6 +131,7 @@ function DemoData() {
         Development builds only. Generates realistic transactions up to yesterday with the simulator
         source; the categoriser, forecasts and insights then run on them like any other data.
       </p>
+      <PersonaPicker value={persona} onChange={setPersona} />
       <div className="mt-4 flex flex-wrap gap-2">
         {[30, 90].map((days) => (
           <Button
@@ -236,6 +263,7 @@ function useLiveReplayPolling(active: boolean) {
  */
 function ReplayData() {
   const replay = useReplayDays();
+  const [persona, setPersona] = useState<Persona>('balanced');
   const stream = useReplayStream(true);
   const start = useStartReplayStream();
   const stop = useStopReplayStream();
@@ -247,7 +275,7 @@ function ReplayData() {
 
   const run = (days: number) =>
     replay.mutate(
-      { days, seed: 42 },
+      { days, persona, seed: 42 },
       {
         onSuccess: (r) => {
           if (r.batch && r.imported_rows > 0) setBatchId(r.batch.id);
@@ -270,6 +298,7 @@ function ReplayData() {
         text comes from held-out public dataset rows the categoriser was never trained on. Their
         true categories stay hidden from the app and are used only to measure accuracy below.
       </p>
+      <PersonaPicker value={persona} onChange={setPersona} />
       <div className="mt-4 flex flex-wrap gap-2">
         {[30, 60].map((days) => (
           <Button

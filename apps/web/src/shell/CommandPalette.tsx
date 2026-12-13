@@ -150,7 +150,7 @@ export function CommandPalette({
                 toast.promise(
                   simulate.mutateAsync({
                     days: 7,
-                    persona: 'salaried',
+                    persona: 'balanced',
                     // A fresh seed per run, so repeated runs add new data instead of duplicates.
                     seed: Math.floor(Date.now() / 1000) % 1_000_000,
                   }),
