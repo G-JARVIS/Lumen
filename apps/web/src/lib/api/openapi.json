@@ -1,6 +1,138 @@
 {
   "components": {
     "schemas": {
+      "AccuracyCount": {
+        "properties": {
+          "accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy"
+          },
+          "band": {
+            "title": "Band",
+            "type": "string"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "95% Wilson interval",
+            "title": "Ci Low"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "band",
+          "rows",
+          "correct",
+          "accuracy",
+          "ci_low",
+          "ci_high"
+        ],
+        "title": "AccuracyCount",
+        "type": "object"
+      },
+      "AccuracyPeriod": {
+        "properties": {
+          "accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Accuracy"
+          },
+          "band": {
+            "title": "Band",
+            "type": "string"
+          },
+          "ci_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ci High"
+          },
+          "ci_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "95% Wilson interval",
+            "title": "Ci Low"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "integer"
+          },
+          "period_end": {
+            "format": "date",
+            "title": "Period End",
+            "type": "string"
+          },
+          "period_start": {
+            "format": "date",
+            "title": "Period Start",
+            "type": "string"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "band",
+          "rows",
+          "correct",
+          "accuracy",
+          "ci_low",
+          "ci_high",
+          "period_start",
+          "period_end"
+        ],
+        "title": "AccuracyPeriod",
+        "type": "object"
+      },
       "AnalyticsSummaryResponse": {
         "properties": {
           "assets_minor": {
@@ -382,6 +514,71 @@
         "title": "BudgetUpdateRequest",
         "type": "object"
       },
+      "CalibrationResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "registry_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Version"
+          },
+          "splits": {
+            "items": {
+              "$ref": "#/components/schemas/SplitCalibrationResponse"
+            },
+            "title": "Splits",
+            "type": "array"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "registry_version",
+          "model_version",
+          "versions",
+          "splits"
+        ],
+        "title": "CalibrationResponse",
+        "type": "object"
+      },
       "CategoryBreakdownItemResponse": {
         "properties": {
           "category_id": {
@@ -620,6 +817,149 @@
           "new_password"
         ],
         "title": "ChangePasswordRequest",
+        "type": "object"
+      },
+      "ClassMetricsResponse": {
+        "properties": {
+          "f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F1"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "precision": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Precision"
+          },
+          "predicted": {
+            "title": "Predicted",
+            "type": "integer"
+          },
+          "recall": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recall"
+          },
+          "support": {
+            "title": "Support",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "label",
+          "support",
+          "predicted",
+          "precision",
+          "recall",
+          "f1"
+        ],
+        "title": "ClassMetricsResponse",
+        "type": "object"
+      },
+      "ConfidenceCountResponse": {
+        "properties": {
+          "band": {
+            "title": "Band",
+            "type": "string"
+          },
+          "bucket": {
+            "title": "Bucket",
+            "type": "integer"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "band",
+          "bucket",
+          "rows"
+        ],
+        "title": "ConfidenceCountResponse",
+        "type": "object"
+      },
+      "ConfidenceHistogramResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "buckets": {
+            "description": "Equal-width confidence buckets from 0 to 1",
+            "title": "Buckets",
+            "type": "integer"
+          },
+          "counts": {
+            "items": {
+              "$ref": "#/components/schemas/ConfidenceCountResponse"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "model_version",
+          "buckets",
+          "window_days",
+          "rows",
+          "counts"
+        ],
+        "title": "ConfidenceHistogramResponse",
         "type": "object"
       },
       "CsvColumnMappingSchema": {
@@ -1180,6 +1520,103 @@
         "title": "DemoSimulateRequest",
         "type": "object"
       },
+      "DriftFeatureResponse": {
+        "description": "How the reference bins one feature: inner edges for a number, labels for a category.",
+        "properties": {
+          "edges": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Edges",
+            "type": "array"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          }
+        },
+        "required": [
+          "edges",
+          "labels"
+        ],
+        "title": "DriftFeatureResponse",
+        "type": "object"
+      },
+      "DriftLevel": {
+        "enum": [
+          "stable",
+          "watch",
+          "drift",
+          "insufficient_data"
+        ],
+        "title": "DriftLevel",
+        "type": "string"
+      },
+      "DriftPointResponse": {
+        "properties": {
+          "band": {
+            "title": "Band",
+            "type": "string"
+          },
+          "counts": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "array"
+          },
+          "feature": {
+            "title": "Feature",
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/DriftLevel"
+          },
+          "live_rows": {
+            "title": "Live Rows",
+            "type": "integer"
+          },
+          "noise_limit": {
+            "title": "Noise Limit",
+            "type": "number"
+          },
+          "psi": {
+            "title": "Psi",
+            "type": "number"
+          },
+          "reference_rows": {
+            "title": "Reference Rows",
+            "type": "integer"
+          },
+          "window_end": {
+            "format": "date",
+            "title": "Window End",
+            "type": "string"
+          },
+          "window_start": {
+            "format": "date",
+            "title": "Window Start",
+            "type": "string"
+          }
+        },
+        "required": [
+          "feature",
+          "band",
+          "window_start",
+          "window_end",
+          "live_rows",
+          "reference_rows",
+          "psi",
+          "noise_limit",
+          "level",
+          "counts"
+        ],
+        "title": "DriftPointResponse",
+        "type": "object"
+      },
       "EligibleMerchantResponse": {
         "properties": {
           "corrections": {
@@ -1354,6 +1791,182 @@
           "p90_minor"
         ],
         "title": "ForecastDayResponse",
+        "type": "object"
+      },
+      "GateResultResponse": {
+        "properties": {
+          "candidate_feedback_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Feedback Accuracy"
+          },
+          "candidate_val_macro_f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidate Val Macro F1"
+          },
+          "corrected_merchants": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrected Merchants"
+          },
+          "corrections": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Corrections"
+          },
+          "delta_macro_f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Macro F1"
+          },
+          "delta_macro_f1_allowance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Delta Macro F1 Allowance"
+          },
+          "feedback_alpha": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Alpha"
+          },
+          "feedback_examples": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Examples"
+          },
+          "feedback_p_value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback P Value"
+          },
+          "feedback_passed": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Feedback Passed"
+          },
+          "min_class_delta": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Min Class Delta"
+          },
+          "production_feedback_accuracy": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Feedback Accuracy"
+          },
+          "production_val_macro_f1": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Production Val Macro F1"
+          },
+          "rule": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rule"
+          }
+        },
+        "required": [
+          "rule",
+          "feedback_p_value",
+          "feedback_alpha",
+          "feedback_passed",
+          "feedback_examples",
+          "production_feedback_accuracy",
+          "candidate_feedback_accuracy",
+          "production_val_macro_f1",
+          "candidate_val_macro_f1",
+          "delta_macro_f1",
+          "delta_macro_f1_allowance",
+          "min_class_delta",
+          "corrections",
+          "corrected_merchants"
+        ],
+        "title": "GateResultResponse",
         "type": "object"
       },
       "GoalContributionCreateRequest": {
@@ -2871,6 +3484,288 @@
         "title": "MlReviewQueueResponse",
         "type": "object"
       },
+      "ModelCardResponse": {
+        "properties": {
+          "data_sources": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Data Sources",
+            "type": "array"
+          },
+          "intended_use": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Intended Use",
+            "type": "array"
+          },
+          "limitations": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Limitations",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "simulated": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Simulated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "path",
+          "intended_use",
+          "limitations",
+          "data_sources",
+          "simulated"
+        ],
+        "title": "ModelCardResponse",
+        "type": "object"
+      },
+      "ModelDetailResponse": {
+        "properties": {
+          "card": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelCardResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ModelSummaryResponse"
+          }
+        },
+        "required": [
+          "summary",
+          "card"
+        ],
+        "title": "ModelDetailResponse",
+        "type": "object"
+      },
+      "ModelDriftResponse": {
+        "properties": {
+          "computed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Computed At"
+          },
+          "drift_threshold": {
+            "title": "Drift Threshold",
+            "type": "number"
+          },
+          "features": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/DriftFeatureResponse"
+            },
+            "title": "Features",
+            "type": "object"
+          },
+          "min_rows": {
+            "title": "Min Rows",
+            "type": "integer"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "monitored": {
+            "title": "Monitored",
+            "type": "boolean"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/DriftPointResponse"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "reference_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Rows"
+          },
+          "reference_source": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference Source"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ModelStatus"
+          },
+          "watch_threshold": {
+            "title": "Watch Threshold",
+            "type": "number"
+          },
+          "window_days": {
+            "title": "Window Days",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "monitored",
+          "reason",
+          "model_version",
+          "status",
+          "computed_at",
+          "watch_threshold",
+          "drift_threshold",
+          "min_rows",
+          "window_days",
+          "reference_source",
+          "reference_rows",
+          "features",
+          "points"
+        ],
+        "title": "ModelDriftResponse",
+        "type": "object"
+      },
+      "ModelEvaluationResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "classes": {
+            "items": {
+              "$ref": "#/components/schemas/ClassMetricsResponse"
+            },
+            "title": "Classes",
+            "type": "array"
+          },
+          "confusion": {
+            "description": "Rows: true label. Columns: predicted label.",
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Confusion",
+            "type": "array"
+          },
+          "correct": {
+            "title": "Correct",
+            "type": "integer"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "registry_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Version"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "split": {
+            "title": "Split",
+            "type": "string"
+          },
+          "versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "registry_version",
+          "model_version",
+          "versions",
+          "split",
+          "rows",
+          "correct",
+          "labels",
+          "classes",
+          "confusion"
+        ],
+        "title": "ModelEvaluationResponse",
+        "type": "object"
+      },
       "ModelHealthResponse": {
         "properties": {
           "correction_rate": {
@@ -2946,6 +3841,404 @@
           "retrain_history"
         ],
         "title": "ModelHealthResponse",
+        "type": "object"
+      },
+      "ModelHistoryEntryResponse": {
+        "properties": {
+          "at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "decision": {
+            "title": "Decision",
+            "type": "string"
+          },
+          "event": {
+            "title": "Event",
+            "type": "string"
+          },
+          "gate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GateResultResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "git_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit"
+          },
+          "mlflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Id"
+          },
+          "model_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model Version"
+          },
+          "reasons": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Reasons",
+            "type": "array"
+          },
+          "registry_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Version"
+          }
+        },
+        "required": [
+          "at",
+          "event",
+          "decision",
+          "registry_version",
+          "model_version",
+          "mlflow_run_id",
+          "git_commit",
+          "reasons",
+          "gate"
+        ],
+        "title": "ModelHistoryEntryResponse",
+        "type": "object"
+      },
+      "ModelHistoryResponse": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ModelHistoryEntryResponse"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "entries"
+        ],
+        "title": "ModelHistoryResponse",
+        "type": "object"
+      },
+      "ModelListResponse": {
+        "properties": {
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/ModelSummaryResponse"
+            },
+            "title": "Models",
+            "type": "array"
+          },
+          "scope": {
+            "enum": [
+              "account",
+              "all_accounts"
+            ],
+            "title": "Scope",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scope",
+          "models"
+        ],
+        "title": "ModelListResponse",
+        "type": "object"
+      },
+      "ModelManifestResponse": {
+        "properties": {
+          "artifact_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Artifact Sha256"
+          },
+          "data_hashes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Data Hashes",
+            "type": "object"
+          },
+          "exported_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Exported At"
+          },
+          "git_commit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Git Commit"
+          },
+          "manifest_sha256": {
+            "title": "Manifest Sha256",
+            "type": "string"
+          },
+          "metrics": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Metrics",
+            "type": "object"
+          },
+          "metrics_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metrics Note"
+          },
+          "mlflow_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Id"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "string"
+          },
+          "registry_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registry Version"
+          },
+          "thresholds": {
+            "additionalProperties": true,
+            "title": "Thresholds",
+            "type": "object"
+          },
+          "thresholds_sha256": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thresholds Sha256"
+          },
+          "thresholds_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Thresholds Version"
+          },
+          "training": {
+            "description": "trained, fitted_per_user or rules",
+            "title": "Training",
+            "type": "string"
+          }
+        },
+        "required": [
+          "manifest_sha256",
+          "model_version",
+          "training",
+          "exported_at",
+          "registry_version",
+          "artifact_sha256",
+          "mlflow_run_id",
+          "git_commit",
+          "metrics",
+          "metrics_note",
+          "thresholds_version",
+          "thresholds_sha256",
+          "thresholds",
+          "data_hashes"
+        ],
+        "title": "ModelManifestResponse",
+        "type": "object"
+      },
+      "ModelStatus": {
+        "description": "Headline state of one model on the Model Health page.",
+        "enum": [
+          "healthy",
+          "drifting",
+          "limited_data",
+          "not_monitored",
+          "unavailable"
+        ],
+        "title": "ModelStatus",
+        "type": "string"
+      },
+      "ModelSummaryResponse": {
+        "properties": {
+          "manifest": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ModelManifestResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "purpose": {
+            "title": "Purpose",
+            "type": "string"
+          },
+          "registered": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RegisteredVersion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "served_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served Version"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ModelStatus"
+          },
+          "status_reason": {
+            "title": "Status Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "trained_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trained At"
+          },
+          "trained_at_basis": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Trained At Basis"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "title",
+          "purpose",
+          "status",
+          "status_reason",
+          "served_version",
+          "manifest",
+          "registered",
+          "trained_at",
+          "trained_at_basis",
+          "warnings"
+        ],
+        "title": "ModelSummaryResponse",
         "type": "object"
       },
       "MoneyFlowsResponse": {
@@ -3093,6 +4386,78 @@
         "title": "NotificationResponse",
         "type": "object"
       },
+      "OnlineAccuracyResponse": {
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "bands": {
+            "items": {
+              "$ref": "#/components/schemas/AccuracyCount"
+            },
+            "title": "Bands",
+            "type": "array"
+          },
+          "basis": {
+            "const": "replayed demo data",
+            "default": "replayed demo data",
+            "title": "Basis",
+            "type": "string"
+          },
+          "model_versions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Model Versions",
+            "type": "array"
+          },
+          "period_days": {
+            "title": "Period Days",
+            "type": "integer"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/AccuracyPeriod"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "review_band_error_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Band Error Rate"
+          }
+        },
+        "required": [
+          "available",
+          "reason",
+          "period_days",
+          "model_versions",
+          "bands",
+          "review_band_error_rate",
+          "points"
+        ],
+        "title": "OnlineAccuracyResponse",
+        "type": "object"
+      },
       "RecurringCandidateResponse": {
         "properties": {
           "amount_minor": {
@@ -3212,6 +4577,64 @@
           "password"
         ],
         "title": "RegisterRequest",
+        "type": "object"
+      },
+      "RegisteredVersion": {
+        "description": "The active ``model_versions`` row.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "created_at"
+        ],
+        "title": "RegisteredVersion",
+        "type": "object"
+      },
+      "ReliabilityBinResponse": {
+        "properties": {
+          "accuracy": {
+            "title": "Accuracy",
+            "type": "number"
+          },
+          "lower": {
+            "title": "Lower",
+            "type": "number"
+          },
+          "mean_confidence": {
+            "title": "Mean Confidence",
+            "type": "number"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "upper": {
+            "title": "Upper",
+            "type": "number"
+          }
+        },
+        "required": [
+          "lower",
+          "upper",
+          "rows",
+          "mean_confidence",
+          "accuracy"
+        ],
+        "title": "ReliabilityBinResponse",
         "type": "object"
       },
       "ReplayAccuracyBand": {
@@ -3536,6 +4959,42 @@
           "text"
         ],
         "title": "SmsIngestRequest",
+        "type": "object"
+      },
+      "SplitCalibrationResponse": {
+        "properties": {
+          "bins": {
+            "items": {
+              "$ref": "#/components/schemas/ReliabilityBinResponse"
+            },
+            "title": "Bins",
+            "type": "array"
+          },
+          "ece": {
+            "title": "Ece",
+            "type": "number"
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "split": {
+            "title": "Split",
+            "type": "string"
+          },
+          "used_for_calibration": {
+            "title": "Used For Calibration",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "split",
+          "used_for_calibration",
+          "rows",
+          "ece",
+          "bins"
+        ],
+        "title": "SplitCalibrationResponse",
         "type": "object"
       },
       "TrainingTaskResponse": {
@@ -5089,6 +6548,826 @@
         "summary": "State and result of a queued training task",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/models": {
+      "get": {
+        "operationId": "list_models_api_v1_admin_models_get",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Every model: live version and status",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}": {
+      "get": {
+        "operationId": "get_model_api_v1_admin_models__name__get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "One model and its model card",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}/calibration": {
+      "get": {
+        "operationId": "get_calibration_api_v1_admin_models__name__calibration_get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Registry version (default: live)",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{1,9}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Registry version (default: live)",
+              "title": "Version"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalibrationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reliability curve and calibration error from stored predictions",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}/confidence": {
+      "get": {
+        "operationId": "get_confidence_api_v1_admin_models__name__confidence_get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConfidenceHistogramResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Recent prediction confidences per band",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}/drift": {
+      "get": {
+        "operationId": "get_drift_api_v1_admin_models__name__drift_get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelDriftResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Population stability index against the training reference, over time",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}/evaluation": {
+      "get": {
+        "operationId": "get_evaluation_api_v1_admin_models__name__evaluation_get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Registry version (default: live)",
+            "in": "query",
+            "name": "version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9]{1,9}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Registry version (default: live)",
+              "title": "Version"
+            }
+          },
+          {
+            "in": "query",
+            "name": "split",
+            "required": false,
+            "schema": {
+              "default": "final_test",
+              "enum": [
+                "validation",
+                "final_test"
+              ],
+              "title": "Split",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelEvaluationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Per-class precision and recall, and the confusion matrix, from stored predictions",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}/history": {
+      "get": {
+        "operationId": "get_history_api_v1_admin_models__name__history_get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelHistoryResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Versions, promote/reject decisions and gate metrics, newest first",
+        "tags": [
+          "model-health"
+        ]
+      }
+    },
+    "/api/v1/admin/models/{name}/online-accuracy": {
+      "get": {
+        "operationId": "get_online_accuracy_api_v1_admin_models__name__online_accuracy_get",
+        "parameters": [
+          {
+            "description": "categorizer, forecaster, …",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "categorizer, forecaster, …",
+              "maxLength": 40,
+              "title": "Name",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "x-admin-token",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Admin-Token"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnlineAccuracyResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Accuracy per confidence band over time, on replayed demo data",
+        "tags": [
+          "model-health"
         ]
       }
     },

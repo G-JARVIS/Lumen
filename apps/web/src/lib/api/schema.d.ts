@@ -72,6 +72,142 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/admin/models": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every model: live version and status */
+        get: operations["list_models_api_v1_admin_models_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One model and its model card */
+        get: operations["get_model_api_v1_admin_models__name__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}/calibration": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reliability curve and calibration error from stored predictions */
+        get: operations["get_calibration_api_v1_admin_models__name__calibration_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}/confidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Recent prediction confidences per band */
+        get: operations["get_confidence_api_v1_admin_models__name__confidence_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}/drift": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Population stability index against the training reference, over time */
+        get: operations["get_drift_api_v1_admin_models__name__drift_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}/evaluation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Per-class precision and recall, and the confusion matrix, from stored predictions */
+        get: operations["get_evaluation_api_v1_admin_models__name__evaluation_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Versions, promote/reject decisions and gate metrics, newest first */
+        get: operations["get_history_api_v1_admin_models__name__history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/models/{name}/online-accuracy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Accuracy per confidence band over time, on replayed demo data */
+        get: operations["get_online_accuracy_api_v1_admin_models__name__online_accuracy_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/category-breakdown": {
         parameters: {
             query?: never;
@@ -1068,6 +1204,52 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AccuracyCount */
+        AccuracyCount: {
+            /** Accuracy */
+            accuracy: number | null;
+            /** Band */
+            band: string;
+            /** Ci High */
+            ci_high: number | null;
+            /**
+             * Ci Low
+             * @description 95% Wilson interval
+             */
+            ci_low: number | null;
+            /** Correct */
+            correct: number;
+            /** Rows */
+            rows: number;
+        };
+        /** AccuracyPeriod */
+        AccuracyPeriod: {
+            /** Accuracy */
+            accuracy: number | null;
+            /** Band */
+            band: string;
+            /** Ci High */
+            ci_high: number | null;
+            /**
+             * Ci Low
+             * @description 95% Wilson interval
+             */
+            ci_low: number | null;
+            /** Correct */
+            correct: number;
+            /**
+             * Period End
+             * Format: date
+             */
+            period_end: string;
+            /**
+             * Period Start
+             * Format: date
+             */
+            period_start: string;
+            /** Rows */
+            rows: number;
+        };
         /** AnalyticsSummaryResponse */
         AnalyticsSummaryResponse: {
             /**
@@ -1250,6 +1432,21 @@ export interface components {
             /** Rollover Enabled */
             rollover_enabled?: boolean | null;
         };
+        /** CalibrationResponse */
+        CalibrationResponse: {
+            /** Available */
+            available: boolean;
+            /** Model Version */
+            model_version: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Registry Version */
+            registry_version: string | null;
+            /** Splits */
+            splits: components["schemas"]["SplitCalibrationResponse"][];
+            /** Versions */
+            versions: string[];
+        };
         /** CategoryBreakdownItemResponse */
         CategoryBreakdownItemResponse: {
             /** Category Id */
@@ -1320,6 +1517,50 @@ export interface components {
             current_password: string;
             /** New Password */
             new_password: string;
+        };
+        /** ClassMetricsResponse */
+        ClassMetricsResponse: {
+            /** F1 */
+            f1: number | null;
+            /** Label */
+            label: string;
+            /** Precision */
+            precision: number | null;
+            /** Predicted */
+            predicted: number;
+            /** Recall */
+            recall: number | null;
+            /** Support */
+            support: number;
+        };
+        /** ConfidenceCountResponse */
+        ConfidenceCountResponse: {
+            /** Band */
+            band: string;
+            /** Bucket */
+            bucket: number;
+            /** Rows */
+            rows: number;
+        };
+        /** ConfidenceHistogramResponse */
+        ConfidenceHistogramResponse: {
+            /** Available */
+            available: boolean;
+            /**
+             * Buckets
+             * @description Equal-width confidence buckets from 0 to 1
+             */
+            buckets: number;
+            /** Counts */
+            counts: components["schemas"]["ConfidenceCountResponse"][];
+            /** Model Version */
+            model_version: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Rows */
+            rows: number;
+            /** Window Days */
+            window_days: number;
         };
         /** CsvColumnMappingSchema */
         CsvColumnMappingSchema: {
@@ -1503,6 +1744,49 @@ export interface components {
             /** Wallet Id */
             wallet_id?: string | null;
         };
+        /**
+         * DriftFeatureResponse
+         * @description How the reference bins one feature: inner edges for a number, labels for a category.
+         */
+        DriftFeatureResponse: {
+            /** Edges */
+            edges: number[];
+            /** Labels */
+            labels: string[];
+        };
+        /**
+         * DriftLevel
+         * @enum {string}
+         */
+        DriftLevel: "stable" | "watch" | "drift" | "insufficient_data";
+        /** DriftPointResponse */
+        DriftPointResponse: {
+            /** Band */
+            band: string;
+            /** Counts */
+            counts: number[];
+            /** Feature */
+            feature: string;
+            level: components["schemas"]["DriftLevel"];
+            /** Live Rows */
+            live_rows: number;
+            /** Noise Limit */
+            noise_limit: number;
+            /** Psi */
+            psi: number;
+            /** Reference Rows */
+            reference_rows: number;
+            /**
+             * Window End
+             * Format: date
+             */
+            window_end: string;
+            /**
+             * Window Start
+             * Format: date
+             */
+            window_start: string;
+        };
         /** EligibleMerchantResponse */
         EligibleMerchantResponse: {
             /** Corrections */
@@ -1571,6 +1855,37 @@ export interface components {
             p90_minor: number;
             /** Point Minor */
             point_minor: number;
+        };
+        /** GateResultResponse */
+        GateResultResponse: {
+            /** Candidate Feedback Accuracy */
+            candidate_feedback_accuracy: number | null;
+            /** Candidate Val Macro F1 */
+            candidate_val_macro_f1: number | null;
+            /** Corrected Merchants */
+            corrected_merchants: number | null;
+            /** Corrections */
+            corrections: number | null;
+            /** Delta Macro F1 */
+            delta_macro_f1: number | null;
+            /** Delta Macro F1 Allowance */
+            delta_macro_f1_allowance: number | null;
+            /** Feedback Alpha */
+            feedback_alpha: number | null;
+            /** Feedback Examples */
+            feedback_examples: number | null;
+            /** Feedback P Value */
+            feedback_p_value: number | null;
+            /** Feedback Passed */
+            feedback_passed: boolean | null;
+            /** Min Class Delta */
+            min_class_delta: number | null;
+            /** Production Feedback Accuracy */
+            production_feedback_accuracy: number | null;
+            /** Production Val Macro F1 */
+            production_val_macro_f1: number | null;
+            /** Rule */
+            rule: string | null;
         };
         /** GoalContributionCreateRequest */
         GoalContributionCreateRequest: {
@@ -2166,6 +2481,82 @@ export interface components {
             /** Total */
             total: number;
         };
+        /** ModelCardResponse */
+        ModelCardResponse: {
+            /** Data Sources */
+            data_sources: string[];
+            /** Intended Use */
+            intended_use: string[];
+            /** Limitations */
+            limitations: string[];
+            /** Path */
+            path: string;
+            /** Simulated */
+            simulated: string[];
+        };
+        /** ModelDetailResponse */
+        ModelDetailResponse: {
+            card: components["schemas"]["ModelCardResponse"] | null;
+            summary: components["schemas"]["ModelSummaryResponse"];
+        };
+        /** ModelDriftResponse */
+        ModelDriftResponse: {
+            /** Computed At */
+            computed_at: string | null;
+            /** Drift Threshold */
+            drift_threshold: number;
+            /** Features */
+            features: {
+                [key: string]: components["schemas"]["DriftFeatureResponse"];
+            };
+            /** Min Rows */
+            min_rows: number;
+            /** Model Version */
+            model_version: string | null;
+            /** Monitored */
+            monitored: boolean;
+            /** Points */
+            points: components["schemas"]["DriftPointResponse"][];
+            /** Reason */
+            reason: string | null;
+            /** Reference Rows */
+            reference_rows: number | null;
+            /** Reference Source */
+            reference_source: string | null;
+            status: components["schemas"]["ModelStatus"];
+            /** Watch Threshold */
+            watch_threshold: number;
+            /** Window Days */
+            window_days: number;
+        };
+        /** ModelEvaluationResponse */
+        ModelEvaluationResponse: {
+            /** Available */
+            available: boolean;
+            /** Classes */
+            classes: components["schemas"]["ClassMetricsResponse"][];
+            /**
+             * Confusion
+             * @description Rows: true label. Columns: predicted label.
+             */
+            confusion: number[][];
+            /** Correct */
+            correct: number;
+            /** Labels */
+            labels: string[];
+            /** Model Version */
+            model_version: string | null;
+            /** Reason */
+            reason: string | null;
+            /** Registry Version */
+            registry_version: string | null;
+            /** Rows */
+            rows: number;
+            /** Split */
+            split: string;
+            /** Versions */
+            versions: string[];
+        };
         /** ModelHealthResponse */
         ModelHealthResponse: {
             /** Correction Rate */
@@ -2191,6 +2582,111 @@ export interface components {
             retrain_history: {
                 [key: string]: unknown;
             }[];
+        };
+        /** ModelHistoryEntryResponse */
+        ModelHistoryEntryResponse: {
+            /** At */
+            at: string | null;
+            /** Decision */
+            decision: string;
+            /** Event */
+            event: string;
+            gate: components["schemas"]["GateResultResponse"] | null;
+            /** Git Commit */
+            git_commit: string | null;
+            /** Mlflow Run Id */
+            mlflow_run_id: string | null;
+            /** Model Version */
+            model_version: string | null;
+            /** Reasons */
+            reasons: string[];
+            /** Registry Version */
+            registry_version: string | null;
+        };
+        /** ModelHistoryResponse */
+        ModelHistoryResponse: {
+            /** Entries */
+            entries: components["schemas"]["ModelHistoryEntryResponse"][];
+            /** Name */
+            name: string;
+        };
+        /** ModelListResponse */
+        ModelListResponse: {
+            /** Models */
+            models: components["schemas"]["ModelSummaryResponse"][];
+            /**
+             * Scope
+             * @enum {string}
+             */
+            scope: "account" | "all_accounts";
+        };
+        /** ModelManifestResponse */
+        ModelManifestResponse: {
+            /** Artifact Sha256 */
+            artifact_sha256: string | null;
+            /** Data Hashes */
+            data_hashes: {
+                [key: string]: string;
+            };
+            /** Exported At */
+            exported_at: string | null;
+            /** Git Commit */
+            git_commit: string | null;
+            /** Manifest Sha256 */
+            manifest_sha256: string;
+            /** Metrics */
+            metrics: {
+                [key: string]: number;
+            };
+            /** Metrics Note */
+            metrics_note: string | null;
+            /** Mlflow Run Id */
+            mlflow_run_id: string | null;
+            /** Model Version */
+            model_version: string;
+            /** Registry Version */
+            registry_version: string | null;
+            /** Thresholds */
+            thresholds: {
+                [key: string]: unknown;
+            };
+            /** Thresholds Sha256 */
+            thresholds_sha256: string | null;
+            /** Thresholds Version */
+            thresholds_version: string | null;
+            /**
+             * Training
+             * @description trained, fitted_per_user or rules
+             */
+            training: string;
+        };
+        /**
+         * ModelStatus
+         * @description Headline state of one model on the Model Health page.
+         * @enum {string}
+         */
+        ModelStatus: "healthy" | "drifting" | "limited_data" | "not_monitored" | "unavailable";
+        /** ModelSummaryResponse */
+        ModelSummaryResponse: {
+            manifest: components["schemas"]["ModelManifestResponse"] | null;
+            /** Name */
+            name: string;
+            /** Purpose */
+            purpose: string;
+            registered: components["schemas"]["RegisteredVersion"] | null;
+            /** Served Version */
+            served_version: string | null;
+            status: components["schemas"]["ModelStatus"];
+            /** Status Reason */
+            status_reason: string;
+            /** Title */
+            title: string;
+            /** Trained At */
+            trained_at: string | null;
+            /** Trained At Basis */
+            trained_at_basis: string | null;
+            /** Warnings */
+            warnings: string[];
         };
         /** MoneyFlowsResponse */
         MoneyFlowsResponse: {
@@ -2254,6 +2750,29 @@ export interface components {
              */
             user_id: string;
         };
+        /** OnlineAccuracyResponse */
+        OnlineAccuracyResponse: {
+            /** Available */
+            available: boolean;
+            /** Bands */
+            bands: components["schemas"]["AccuracyCount"][];
+            /**
+             * Basis
+             * @default replayed demo data
+             * @constant
+             */
+            basis: "replayed demo data";
+            /** Model Versions */
+            model_versions: string[];
+            /** Period Days */
+            period_days: number;
+            /** Points */
+            points: components["schemas"]["AccuracyPeriod"][];
+            /** Reason */
+            reason: string | null;
+            /** Review Band Error Rate */
+            review_band_error_rate: number | null;
+        };
         /** RecurringCandidateResponse */
         RecurringCandidateResponse: {
             /** Amount Minor */
@@ -2313,6 +2832,34 @@ export interface components {
             full_name?: string | null;
             /** Password */
             password: string;
+        };
+        /**
+         * RegisteredVersion
+         * @description The active ``model_versions`` row.
+         */
+        RegisteredVersion: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Status */
+            status: string;
+            /** Version */
+            version: string;
+        };
+        /** ReliabilityBinResponse */
+        ReliabilityBinResponse: {
+            /** Accuracy */
+            accuracy: number;
+            /** Lower */
+            lower: number;
+            /** Mean Confidence */
+            mean_confidence: number;
+            /** Rows */
+            rows: number;
+            /** Upper */
+            upper: number;
         };
         /** ReplayAccuracyBand */
         ReplayAccuracyBand: {
@@ -2441,6 +2988,19 @@ export interface components {
              * Format: uuid
              */
             wallet_id: string;
+        };
+        /** SplitCalibrationResponse */
+        SplitCalibrationResponse: {
+            /** Bins */
+            bins: components["schemas"]["ReliabilityBinResponse"][];
+            /** Ece */
+            ece: number;
+            /** Rows */
+            rows: number;
+            /** Split */
+            split: string;
+            /** Used For Calibration */
+            used_for_calibration: boolean;
         };
         /** TrainingTaskResponse */
         TrainingTaskResponse: {
@@ -3111,6 +3671,500 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TrainingTaskResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_models_api_v1_admin_models_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelListResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_model_api_v1_admin_models__name__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDetailResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_calibration_api_v1_admin_models__name__calibration_get: {
+        parameters: {
+            query?: {
+                /** @description Registry version (default: live) */
+                version?: string | null;
+            };
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalibrationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_confidence_api_v1_admin_models__name__confidence_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfidenceHistogramResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_drift_api_v1_admin_models__name__drift_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelDriftResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_evaluation_api_v1_admin_models__name__evaluation_get: {
+        parameters: {
+            query?: {
+                /** @description Registry version (default: live) */
+                version?: string | null;
+                split?: "validation" | "final_test";
+            };
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelEvaluationResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_history_api_v1_admin_models__name__history_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelHistoryResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_online_accuracy_api_v1_admin_models__name__online_accuracy_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path: {
+                /** @description categorizer, forecaster, … */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OnlineAccuracyResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Forbidden */

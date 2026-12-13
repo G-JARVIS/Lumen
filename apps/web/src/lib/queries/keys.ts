@@ -54,6 +54,12 @@ export const qk = {
     forecast: (horizon: number) => ['ml', 'forecast', horizon] as const,
     reviewQueue: (limit: number) => ['ml', 'review-queue', limit] as const,
   },
+  modelHealth: {
+    all: ['model-health'] as const,
+    models: ['model-health', 'models'] as const,
+    report: (name: string, report: string, version?: string) =>
+      ['model-health', name, report, version ?? null] as const,
+  },
   insights: {
     all: ['insights'] as const,
     list: (filters: InsightFilters) => ['insights', 'list', filters] as const,

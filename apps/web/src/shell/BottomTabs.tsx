@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { NavLink, useLocation } from 'react-router';
 
 import { SlideOver } from '../components/ui/sheet';
+import { useSession } from '../lib/api/session';
 import { cn } from '../lib/cn';
-import { MOBILE_TABS, NAV_ITEMS } from './nav';
+import { MOBILE_TABS, NAV_ITEMS, navItemsFor } from './nav';
 import { useShell } from './ShellContext';
 
 const tabClass = (active: boolean) =>
@@ -16,10 +17,13 @@ const tabClass = (active: boolean) =>
 /** Phone navigation (< 640px): Home, Transactions, Add, Insights, More. */
 export function BottomTabs() {
   const { openAddTransaction } = useShell();
+  const { user } = useSession();
   const [moreOpen, setMoreOpen] = useState(false);
   const { pathname } = useLocation();
   const tabs = MOBILE_TABS.map((to) => NAV_ITEMS.find((n) => n.to === to)!);
-  const more = NAV_ITEMS.filter((n) => !MOBILE_TABS.includes(n.to as (typeof MOBILE_TABS)[number]));
+  const more = navItemsFor(user).filter(
+    (n) => !MOBILE_TABS.includes(n.to as (typeof MOBILE_TABS)[number]),
+  );
   const moreActive = more.some((n) => pathname.startsWith(n.to));
 
   const tab = (item: (typeof tabs)[number]) => (

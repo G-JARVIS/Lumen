@@ -31,6 +31,8 @@ interface PanelProps {
   action?: ReactNode;
   /** Model-generated content: marks the panel with data-ai and the aurora hairline. */
   ai?: boolean;
+  /** Heading level of the title: 3 when the panel sits under a section heading. */
+  level?: 2 | 3;
   className?: string;
   bodyClassName?: string;
   children: ReactNode;
@@ -42,11 +44,13 @@ export function Panel({
   description,
   action,
   ai,
+  level = 2,
   className,
   bodyClassName,
   children,
 }: PanelProps) {
   const id = useId();
+  const Heading = `h${level}` as const;
   return (
     <section
       aria-labelledby={title ? id : undefined}
@@ -66,9 +70,9 @@ export function Panel({
         <header className="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             {title ? (
-              <h2 id={id} className="text-h3 font-semibold text-ink">
+              <Heading id={id} className="text-h3 font-semibold text-ink">
                 {title}
-              </h2>
+              </Heading>
             ) : null}
             {description ? (
               <p className="mt-0.5 text-body-sm text-ink-muted">{description}</p>

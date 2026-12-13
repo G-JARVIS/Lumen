@@ -7,9 +7,10 @@ import { toast } from 'sonner';
 import { errorMessage } from '../components/layout/states';
 import { toggleTheme, useTheme } from '../design/useTheme';
 import { logout } from '../lib/api/client';
+import { useSession } from '../lib/api/session';
 import { formatMoney } from '../lib/money';
 import { useSimulateDemo, useTransactions } from '../lib/queries';
-import { NAV_ITEMS } from './nav';
+import { navItemsFor } from './nav';
 import { useShell } from './ShellContext';
 
 const TXN_PREFIX = 'txn:';
@@ -68,6 +69,7 @@ export function CommandPalette({
 }) {
   const navigate = useNavigate();
   const { openAddTransaction } = useShell();
+  const { user } = useSession();
   const theme = useTheme();
   const simulate = useSimulateDemo();
   const [search, setSearch] = useState('');
@@ -111,7 +113,7 @@ export function CommandPalette({
         </Command.Empty>
 
         <Command.Group heading="Go to" className={group}>
-          {NAV_ITEMS.map((item) => (
+          {navItemsFor(user).map((item) => (
             <Item
               key={item.to}
               value={item.label}

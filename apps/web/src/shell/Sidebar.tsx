@@ -4,9 +4,10 @@ import { NavLink } from 'react-router';
 
 import { Wordmark } from '../components/layout/Wordmark';
 import { Hint } from '../components/ui/overlays';
+import { useSession } from '../lib/api/session';
 import { cn } from '../lib/cn';
 import { useIsDesktop } from '../lib/useMediaQuery';
-import { NAV_ITEMS } from './nav';
+import { navItemsFor } from './nav';
 
 const STORAGE_KEY = 'lumen.sidebar';
 
@@ -24,6 +25,7 @@ function readCollapsed(): boolean {
  */
 export function Sidebar() {
   const isDesktop = useIsDesktop();
+  const { user } = useSession();
   const [userCollapsed, setUserCollapsed] = useState(readCollapsed);
   const collapsed = !isDesktop || userCollapsed;
 
@@ -53,7 +55,7 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-3 py-2">
         <ul className="flex flex-col gap-0.5">
-          {NAV_ITEMS.map((item) => {
+          {navItemsFor(user).map((item) => {
             const link = (
               <NavLink
                 to={item.to}

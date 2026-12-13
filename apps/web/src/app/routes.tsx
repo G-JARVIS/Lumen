@@ -77,6 +77,10 @@ export const routes: RouteObject[] = [
                     lazy: page(() => import('../pages/InsightsPage'), 'default'),
                   },
                   {
+                    path: '/model-health',
+                    lazy: page(() => import('../pages/ModelHealthPage'), 'default'),
+                  },
+                  {
                     path: '/settings',
                     lazy: page(() => import('../pages/SettingsPage'), 'default'),
                   },

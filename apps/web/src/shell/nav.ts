@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowLeftRight,
   ChartColumnBig,
   LayoutDashboard,
@@ -17,6 +18,8 @@ export interface NavItem {
   icon: LucideIcon;
   /** Extra words the command palette matches on. */
   keywords?: string[];
+  /** Only the demo account may open it (the API refuses everyone else). */
+  demoOnly?: boolean;
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -38,8 +41,19 @@ export const NAV_ITEMS: NavItem[] = [
     keywords: ['charts', 'flows', 'trends'],
   },
   { to: '/insights', label: 'Insights', icon: Sparkles, keywords: ['anomalies', 'alerts', 'ai'] },
+  {
+    to: '/model-health',
+    label: 'Model health',
+    icon: Activity,
+    keywords: ['drift', 'calibration', 'accuracy', 'ml', 'versions'],
+    demoOnly: true,
+  },
   { to: '/settings', label: 'Settings', icon: Settings, keywords: ['theme', 'account', 'profile'] },
 ];
+
+/** The pages this account can open. */
+export const navItemsFor = (user: { is_demo: boolean } | null): NavItem[] =>
+  NAV_ITEMS.filter((item) => !item.demoOnly || user?.is_demo);
 
 /** Bottom tab bar (below 640px): Home, Transactions, Add, Insights, More. */
 export const MOBILE_TABS = ['/', '/transactions', '/insights'] as const;
