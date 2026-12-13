@@ -3,6 +3,7 @@ from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
 
+from lumen_api.domain.audit import AuditEntry
 from lumen_api.domain.entities import (
     Budget,
     BudgetPeriod,
@@ -348,6 +349,26 @@ class GoalRepository(Protocol):
     async def delete_contribution(
         self, user_id: UUID, goal_id: UUID, contribution_id: UUID
     ) -> bool: ...
+
+
+class AuditRepository(Protocol):
+    """Append-only: entries can be added and read, never changed or removed."""
+
+    async def add(self, entry: AuditEntry) -> bool:
+        """Store the entry; False when one with this id exists already."""
+        ...
+
+    async def list_entries(
+        self,
+        *,
+        user_id: UUID | None,
+        actions: Sequence[str],
+        before: UUID | None,
+        limit: int,
+    ) -> list[AuditEntry]:
+        """Newest first. ``user_id`` limits it to that account's entries and the models';
+        ``before`` is the id of the last entry already read."""
+        ...
 
 
 class NotificationRepository(Protocol):

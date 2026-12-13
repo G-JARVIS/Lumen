@@ -12,6 +12,7 @@ import pytest
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from lumen_api.core.config import get_settings
@@ -127,6 +128,25 @@ def test_every_migration_applies_to_an_empty_database_and_then_does_nothing(
     second = upgrade_database(_config(), enabled=True, say=said.append)
     assert (second.before, second.after, second.applied) == (_head(), _head(), ())
     assert _sql("SELECT email FROM users") == ["a@b.c"]
+
+
+@pytest.mark.postgres
+def test_the_migrated_audit_log_is_append_only(empty_database: None) -> None:
+    upgrade_database(_config(), enabled=True, say=lambda _line: None)
+    _sql(
+        USER,
+        "INSERT INTO audit_log (id, user_id, action, entity_type, metadata_json, created_at) "
+        "SELECT gen_random_uuid(), id, 'demo.seeded', 'account', '{}', now() FROM users",
+    )
+    for statement in (
+        "UPDATE audit_log SET action = 'nothing.happened'",
+        "UPDATE audit_log SET user_id = NULL, action = 'nothing.happened'",
+        "DELETE FROM audit_log",
+    ):
+        with pytest.raises(DBAPIError, match="append-only"):
+            _sql(statement)
+    _sql("DELETE FROM users")  # the account goes, its entry stays
+    assert _sql("SELECT action FROM audit_log WHERE user_id IS NULL") == ["demo.seeded"]
 
 
 @pytest.mark.postgres

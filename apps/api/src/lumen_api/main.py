@@ -12,6 +12,7 @@ from lumen_api.api.errors import register_exception_handlers
 from lumen_api.api.router import api_router
 from lumen_api.core.config import get_settings
 from lumen_api.core.database import create_session_factory
+from lumen_api.core.request_context import HEADER, RequestIdMiddleware
 from lumen_api.services.factories import warmup_categorizer_from_registry
 from lumen_api.services.ml_service import load_categorizer_bundle
 
@@ -55,7 +56,9 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=[HEADER],
     )
+    app.add_middleware(RequestIdMiddleware)
 
     register_exception_handlers(app)
     app.include_router(api_router)

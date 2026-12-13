@@ -57,6 +57,7 @@ export const qk = {
   modelHealth: {
     all: ['model-health'] as const,
     models: ['model-health', 'models'] as const,
+    audit: ['model-health', 'audit'] as const,
     report: (name: string, report: string, version?: string) =>
       ['model-health', name, report, version ?? null] as const,
   },

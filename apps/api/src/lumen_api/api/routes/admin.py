@@ -79,7 +79,7 @@ async def request_rollback(
     payload: RollbackRequest,
     lifecycle: Annotated[ModelLifecycleService, Depends(get_model_lifecycle_service)],
 ) -> TrainingTaskResponse:
-    task_id = lifecycle.request_rollback(to_version=payload.to_version)
+    task_id = await lifecycle.request_rollback(to_version=payload.to_version)
     return TrainingTaskResponse(task_id=task_id, state="PENDING")
 
 

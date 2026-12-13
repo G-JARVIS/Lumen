@@ -16,9 +16,11 @@ from pathlib import Path
 from typing import Any
 
 from lumen_api.core.config import Settings
+from lumen_api.domain.audit import AuditAction, AuditActor
 from lumen_api.domain.entities import LoadedModelStatus, ReplayAccuracyRow, User
 from lumen_api.domain.errors import ConflictError
 from lumen_api.domain.repositories import MlRepository, ReplayRepository
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.ml_service import repo_root
 
 repo_root()  # puts the repository root on sys.path for the stdlib-only rule module below
@@ -106,7 +108,9 @@ class ModelLifecycleService:
         status_reader: TaskStatusReader,
         model_status: Callable[[], LoadedModelStatus],
         history_path: Path,
+        audit: AuditTrail | None = None,
     ) -> None:
+        self._audit = audit
         self._settings = settings
         self._ml = ml_repo
         self._replay = replay_repo
@@ -159,6 +163,10 @@ class ModelLifecycleService:
             "requested_by": requested_by,
         }
         task_id = self._dispatch_or_conflict(RETRAIN_TASK, payload)
+        await self._record(
+            AuditAction.MODEL_RETRAIN_REQUESTED,
+            {"task_id": task_id, "feedback_rows": len(records), "reason": requested_by},
+        )
         return RetrainRequest(
             task_id=task_id,
             min_corrections=k,
@@ -167,8 +175,20 @@ class ModelLifecycleService:
             eligible=_eligible(records, k),
         )
 
-    def request_rollback(self, *, to_version: str | None) -> str:
-        return self._dispatch_or_conflict(ROLLBACK_TASK, {"to_version": to_version})
+    async def request_rollback(self, *, to_version: str | None) -> str:
+        task_id = self._dispatch_or_conflict(ROLLBACK_TASK, {"to_version": to_version})
+        await self._record(
+            AuditAction.MODEL_ROLLBACK_REQUESTED,
+            {"task_id": task_id, "registry_version": to_version or "previous"},
+        )
+        return task_id
+
+    async def _record(self, action: AuditAction, metadata: dict[str, str | int | None]) -> None:
+        """The request only; the trainer's decision is recorded when it is known."""
+        if self._audit is not None:
+            await self._audit.record(
+                action, actor=AuditActor.OPERATOR, target_type="model", metadata=metadata
+            )
 
     def task_state(self, task_id: str) -> TrainingTaskState:
         return self._status(task_id)

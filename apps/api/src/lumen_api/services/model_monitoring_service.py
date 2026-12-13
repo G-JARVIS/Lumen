@@ -11,7 +11,9 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
+from uuid import UUID, uuid5
 
+from lumen_api.domain.audit import AuditAction, AuditActor
 from lumen_api.domain.entities import LoadedModelStatus, ModelVersion
 from lumen_api.domain.errors import NotFoundError
 from lumen_api.domain.model_monitoring import (
@@ -37,6 +39,7 @@ from lumen_api.domain.model_monitoring import (
     measure_drift,
 )
 from lumen_api.domain.repositories import MlRepository, MonitoringRepository
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.model_catalog import (
     CATEGORIZER,
     MODELS,
@@ -60,6 +63,14 @@ NO_DRIFT_POINTS = (
     "No drift result for the live version yet. The check runs every few minutes and needs "
     "transactions categorised by this version."
 )
+#: One audit entry per trainer decision: the id is derived from it, so reading again adds nothing.
+_HISTORY_NAMESPACE = UUID("5d0c7c1e-5a1f-4c53-9d51-0f4a0f1b7c42")
+_DECISION_ACTIONS = {
+    "registered": AuditAction.MODEL_REGISTERED,
+    "promoted": AuditAction.MODEL_PROMOTED,
+    "rejected": AuditAction.MODEL_REJECTED,
+    "restored": AuditAction.MODEL_RESTORED,
+}
 NOT_CATEGORIZER = "Only the categoriser stores a prediction for every transaction."
 
 
@@ -186,9 +197,11 @@ class ModelMonitoringService:
         served_versions: Mapping[str, Callable[[], str]],
         registry_names: Mapping[str, str],
         clock: Callable[[], datetime] = _utc_now,
+        audit: AuditTrail | None = None,
     ) -> None:
         """``served_versions`` gives the version this process runs for each model without a
         registry; ``registry_names`` maps a model to its ``model_versions.name``."""
+        self._audit = audit
         self._catalog = catalog
         self._ml = ml_repo
         self._repo = monitoring_repo
@@ -350,6 +363,7 @@ class ModelMonitoringService:
         """Record the live versions in ``model_versions`` and recompute recent drift, for all
         accounts together and for each demo account."""
         changed = await self._sync_model_versions()
+        await self._audit_model_decisions()
         evaluation = self._active_evaluation()
         if evaluation is None or evaluation.reference is None:
             return MonitoringRun(model_versions_changed=changed, scopes=0, points=0)
@@ -382,6 +396,29 @@ class ModelMonitoringService:
             )
             written += len(points)
         return MonitoringRun(model_versions_changed=changed, scopes=len(scopes), points=written)
+
+    async def _audit_model_decisions(self) -> None:
+        """Copy the trainer's decisions into the audit log; the trainer has no database access."""
+        if self._audit is None:
+            return
+        for entry in reversed(self._catalog.history(self._spec(CATEGORIZER))):
+            action = _DECISION_ACTIONS.get(entry.decision)
+            if action is None or entry.at is None:
+                continue
+            key = f"{entry.at.isoformat()}|{entry.event}|{entry.registry_version}"
+            await self._audit.record(
+                action,
+                actor=AuditActor.TRAINER,
+                target_type="model",
+                metadata={
+                    "registry_version": entry.registry_version,
+                    "model_version": entry.model_version,
+                    "mlflow_run_id": entry.mlflow_run_id,
+                    "reason": "; ".join(entry.reasons) or None,
+                },
+                entry_id=uuid5(_HISTORY_NAMESPACE, key),
+                at=entry.at,
+            )
 
     async def _sync_model_versions(self) -> list[str]:
         changed: list[str] = []

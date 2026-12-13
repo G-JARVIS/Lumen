@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from lumen_api.core.database import Base
+from lumen_api.repositories.append_only import install_sqlite_append_only
 from lumen_api.repositories.expense_version import install_sqlite_triggers
 
 JSONBType = JSON().with_variant(JSONB(), "postgresql")
@@ -446,8 +447,9 @@ class AuditLogModel(Base):
     entity_id: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True), nullable=True)
     metadata_json: Mapped[dict[str, Any] | None] = mapped_column(JSONBType, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=_utcnow, nullable=False
+        DateTime(timezone=True), default=_utcnow, index=True, nullable=False
     )
 
 
@@ -843,3 +845,4 @@ class MlDriftSnapshotModel(Base):
 install_sqlite_triggers(
     Base.metadata.tables["transactions"], Base.metadata.tables["transaction_splits"]
 )
+install_sqlite_append_only(Base.metadata.tables["audit_log"], may_become_null="user_id")

@@ -4,6 +4,7 @@ import { Link } from 'react-router';
 
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
+import { AuditLogPanel } from '../components/modelhealth/AuditLogPanel';
 import { ConfidenceBands } from '../components/modelhealth/ConfidenceBands';
 import { DriftChart } from '../components/modelhealth/DriftChart';
 import { ClassTable, ConfusionMatrix } from '../components/modelhealth/Evaluation';
@@ -16,6 +17,7 @@ import { fromQuery } from '../components/ui/panel';
 import { SegmentedControl } from '../components/ui/segmented';
 import { useSession } from '../lib/api/session';
 import {
+  useAuditLog,
   useConfidenceHistogram,
   useModelCalibration,
   useModelDrift,
@@ -107,6 +109,7 @@ function Health() {
   const drift = useModelDrift(CATEGORIZER);
   const confidence = useConfidenceHistogram(CATEGORIZER);
   const accuracy = useOnlineAccuracy(CATEGORIZER);
+  const audit = useAuditLog();
   const [card, setCard] = useState<ModelSummary | null>(null);
   const [open, setOpen] = useState(false);
   const categorizer = models.data?.models.find((m) => m.name === CATEGORIZER);
@@ -141,6 +144,9 @@ function Health() {
         </div>
       </div>
       <TestResults liveRegistryVersion={categorizer?.manifest?.registry_version ?? null} />
+      <div className="mt-12">
+        <AuditLogPanel {...fromQuery(audit)} />
+      </div>
       <ModelCardDrawer model={card} open={open} onOpenChange={setOpen} />
     </>
   );

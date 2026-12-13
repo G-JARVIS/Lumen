@@ -15,6 +15,7 @@ from lumen_api.domain.events import (
     TransactionUpdated,
 )
 from lumen_api.repositories.analytics_repo import SqlAlchemyAnalyticsRepository
+from lumen_api.repositories.audit_repo import SqlAlchemyAuditRepository
 from lumen_api.repositories.budget_repo import SqlAlchemyBudgetRepository
 from lumen_api.repositories.category_repo import SqlAlchemyCategoryRepository
 from lumen_api.repositories.forecast_snapshot_repo import SqlAlchemyForecastSnapshotRepository
@@ -36,6 +37,7 @@ from lumen_api.repositories.user_repo import (
 )
 from lumen_api.repositories.wallet_repo import SqlAlchemyWalletRepository
 from lumen_api.services.analytics_service import AnalyticsService
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.auth_service import AuthService
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.category_service import CategoryService
@@ -327,7 +329,13 @@ def build_ml_service(
         mapping_path=cfg.ml_mapping_path,
         async_dispatcher=dispatcher,
         event_bus=event_bus,
+        audit=build_audit_trail(session),
     )
+
+
+def build_audit_trail(session: AsyncSession) -> AuditTrail:
+    """Construct AuditTrail with SQLAlchemy repository."""
+    return AuditTrail(audit_repo=SqlAlchemyAuditRepository(session))
 
 
 def build_auth_service(session: AsyncSession, settings: Settings) -> AuthService:
@@ -336,6 +344,7 @@ def build_auth_service(session: AsyncSession, settings: Settings) -> AuthService
         user_repo=SqlAlchemyUserRepository(session),
         refresh_token_repo=SqlAlchemyRefreshTokenRepository(session),
         settings=settings,
+        audit=build_audit_trail(session),
     )
 
 
@@ -351,18 +360,21 @@ def build_demo_service(session: AsyncSession, settings: Settings) -> DemoService
         user_repo=SqlAlchemyUserRepository(session),
         user_data_repo=SqlAlchemyUserDataRepository(session),
         category_repo=SqlAlchemyCategoryRepository(session),
-        wallet_service=build_wallet_service(session),
+        # One entry for the seed itself, not one for every wallet it creates.
+        wallet_service=build_wallet_service(session, audited=False),
         budget_service=build_budget_command_service(session, settings),
         goal_service=build_goal_service(session),
         backup=build_database_backup(settings),
+        audit=build_audit_trail(session),
     )
 
 
-def build_wallet_service(session: AsyncSession) -> WalletService:
+def build_wallet_service(session: AsyncSession, *, audited: bool = True) -> WalletService:
     """Construct WalletService with SQLAlchemy repositories."""
     return WalletService(
         wallet_repo=SqlAlchemyWalletRepository(session),
         transaction_repo=SqlAlchemyTransactionRepository(session),
+        audit=build_audit_trail(session) if audited else None,
     )
 
 
@@ -599,6 +611,7 @@ def build_model_monitoring_service(
             "anomaly": "anomaly_detector",
             "recurring": "recurring_detector",
         },
+        audit=build_audit_trail(session),
     )
 
 
@@ -619,4 +632,5 @@ def build_model_lifecycle_service(
         status_reader=status_reader or _celery_task_status,
         model_status=lambda: loaded_model_status(cfg),
         history_path=resolve_repo_path(cfg.retrain_history_path),
+        audit=build_audit_trail(session),
     )

@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from lumen_api.core.config import Settings
+from lumen_api.domain.audit import AuditAction, AuditActor
 from lumen_api.domain.entities import RefreshToken, User
 from lumen_api.domain.errors import (
     AuthenticationError,
@@ -11,6 +12,7 @@ from lumen_api.domain.errors import (
     NotFoundError,
 )
 from lumen_api.domain.repositories import RefreshTokenRepository, UserRepository
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.security import (
     create_access_token,
     decode_access_token,
@@ -44,7 +46,9 @@ class AuthService:
         user_repo: UserRepository,
         refresh_token_repo: RefreshTokenRepository,
         settings: Settings,
+        audit: AuditTrail | None = None,
     ) -> None:
+        self._audit = audit
         self._users = user_repo
         self._refresh_tokens = refresh_token_repo
         self._settings = settings
@@ -83,16 +87,30 @@ class AuthService:
         normalized_email = email.strip().lower()
         user = await self._users.get_by_email(normalized_email)
         if user is None or not verify_password(user.password_hash, password):
+            await self._login_failed(user, "wrong password" if user else "unknown account")
             raise AuthenticationError(
                 code="AUTH_INVALID_CREDENTIALS",
                 message="Invalid email or password.",
             )
         if not user.is_active:
+            await self._login_failed(user, "inactive account")
             raise AuthenticationError(
                 code="AUTH_INACTIVE_USER",
                 message="User account is inactive.",
             )
         return await self._issue_tokens(user=user, family_id=uuid4())
+
+    async def _login_failed(self, user: User | None, reason: str) -> None:
+        """Audited without the typed email: people type passwords into that field."""
+        if self._audit is not None:
+            await self._audit.record(
+                AuditAction.LOGIN_FAILED,
+                actor=AuditActor.ANONYMOUS,
+                target_type="account",
+                target_id=user.id if user is not None else None,
+                user_id=user.id if user is not None else None,
+                metadata={"reason": reason},
+            )
 
     async def login_demo(self) -> AuthResult:
         """Sign in as the configured demo user; the client never sees its password."""

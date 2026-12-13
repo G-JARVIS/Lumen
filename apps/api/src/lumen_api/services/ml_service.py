@@ -10,6 +10,7 @@ from uuid import UUID
 
 import joblib  # type: ignore[import-untyped]
 
+from lumen_api.domain.audit import AuditAction, AuditActor
 from lumen_api.domain.entities import (
     FeedbackUndoResult,
     FeedbackUndoStatus,
@@ -32,6 +33,7 @@ from lumen_api.domain.repositories import (
     MlRepository,
     TransactionRepository,
 )
+from lumen_api.services.audit_service import AuditTrail
 
 
 def _ensure_repo_root_on_path() -> Path:
@@ -245,11 +247,13 @@ class MlService:
         mapping_path: str | None = None,
         async_dispatcher: Callable[..., None] | None = None,
         event_bus: EventBus | None = None,
+        audit: AuditTrail | None = None,
     ) -> None:
         """``async_dispatcher(user_id, txn_id)`` must enqueue categorisation *followed by*
         insight analysis (a Celery chain); ``event_bus`` receives TransactionCategorized after
         inline categorisation so the inline path keeps the same order."""
         self._event_bus = event_bus
+        self._audit = audit
         self._ml = ml_repo
         self._transactions = transaction_repo
         self._categories = category_repo
@@ -723,6 +727,19 @@ class MlService:
         if recorded is None:
             raise NotFoundError(code="TRANSACTION_NOT_FOUND", message="Transaction not found.")
         feedback, created = recorded
+        if created and self._audit is not None:
+            await self._audit.record(
+                AuditAction.FEEDBACK_SUBMITTED,
+                actor=AuditActor.USER,
+                target_type="feedback",
+                target_id=feedback.id,
+                user_id=user_id,
+                metadata={
+                    "transaction_id": str(transaction_id),
+                    "label": resolved_cat.name,
+                    "suggested_label": pred.predicted_label,
+                },
+            )
 
         return FeedbackSubmissionResult(
             feedback=feedback,
@@ -751,6 +768,14 @@ class MlService:
             raise ConflictError(
                 code="FEEDBACK_NOT_UNDOABLE",
                 message="This answer was recorded before undo was available.",
+            )
+        if result.status == FeedbackUndoStatus.UNDONE and self._audit is not None:
+            await self._audit.record(
+                AuditAction.FEEDBACK_UNDONE,
+                actor=AuditActor.USER,
+                target_type="feedback",
+                target_id=feedback_id,
+                user_id=user_id,
             )
         return result
 

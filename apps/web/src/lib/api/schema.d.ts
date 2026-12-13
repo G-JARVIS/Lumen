@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/api/v1/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Audit entries, newest first (all accounts with X-Admin-Token, else the demo's own) */
+        get: operations["list_audit_entries_api_v1_admin_audit_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/demo/reset": {
         parameters: {
             query?: never;
@@ -1275,6 +1292,47 @@ export interface components {
             total_expense_minor: number;
             /** Total Income Minor */
             total_income_minor: number;
+        };
+        /**
+         * AuditAction
+         * @enum {string}
+         */
+        AuditAction: "feedback.submitted" | "feedback.undone" | "model.retrain_requested" | "model.rollback_requested" | "model.registered" | "model.promoted" | "model.rejected" | "model.restored" | "demo.seeded" | "demo.reset" | "wallet.created" | "wallet.archived" | "wallet.restored" | "wallet.transferred" | "auth.login_failed";
+        /** AuditEntryResponse */
+        AuditEntryResponse: {
+            /** Action */
+            action: string;
+            /** Actor */
+            actor: string;
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Metadata */
+            metadata: {
+                [key: string]: string | number;
+            };
+            /** Request Id */
+            request_id: string | null;
+            /** Target Id */
+            target_id: string | null;
+            /** Target Type */
+            target_type: string;
+            /** User Id */
+            user_id: string | null;
+        };
+        /** AuditLogResponse */
+        AuditLogResponse: {
+            /** Entries */
+            entries: components["schemas"]["AuditEntryResponse"][];
+            /** Next Before */
+            next_before: string | null;
         };
         /**
          * AuthConfigResponse
@@ -3469,6 +3527,60 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_audit_entries_api_v1_admin_audit_get: {
+        parameters: {
+            query?: {
+                action?: components["schemas"]["AuditAction"][] | null;
+                /** @description Only entries older than this one */
+                before?: string | null;
+                limit?: number;
+            };
+            header?: {
+                "x-admin-token"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditLogResponse"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     reset_demo_api_v1_admin_demo_reset_post: {
         parameters: {
             query?: never;

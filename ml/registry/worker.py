@@ -6,12 +6,15 @@ of the eligible feedback, and picks up the result by reloading the exported mani
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import Any
 
 from celery import Celery  # type: ignore[import-not-found,import-untyped,unused-ignore]
 
 from ml.registry import lifecycle
+
+logger = logging.getLogger("lumen.trainer")
 
 _REDIS_URL = os.environ.get("REDIS_URL", "redis://localhost:6379/0")
 
@@ -41,6 +44,15 @@ def _datasets() -> lifecycle.Datasets:
     return _DATASETS[key]
 
 
+def _tell_the_api() -> None:
+    """Have the API record the decision now (audit log, live version) instead of at its next
+    scheduled run. Losing this message only delays it."""
+    try:
+        app.send_task("lumen.ml.monitor_models", queue="celery", retry=False)
+    except Exception:
+        logger.warning("Could not notify the API", exc_info=True)
+
+
 @app.task(name="lumen.training.retrain_categorizer")  # type: ignore[misc,untyped-decorator,unused-ignore]
 def retrain_categorizer(
     feedback: list[dict[str, str]],
@@ -55,6 +67,7 @@ def retrain_categorizer(
         datasets=_datasets(),
         requested_by=requested_by,
     )
+    _tell_the_api()
     result.pop("manifest", None)  # the API reads it from disk
     return result
 
@@ -62,6 +75,7 @@ def retrain_categorizer(
 @app.task(name="lumen.training.rollback")  # type: ignore[misc,untyped-decorator,unused-ignore]
 def rollback(to_version: str | None = None) -> dict[str, Any]:
     manifest = lifecycle.rollback(to_version=to_version)
+    _tell_the_api()
     return {
         "event": "rollback",
         "registry_version": manifest["registry_version"],

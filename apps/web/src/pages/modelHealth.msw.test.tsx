@@ -24,6 +24,7 @@ setupMswServer();
 
 const BASE = `${API}/admin/models`;
 const CAT = `${BASE}/categorizer`;
+const AUDIT_URL = `${API}/admin/audit`;
 
 const manifest: S['ModelManifestResponse'] = {
   manifest_sha256: 'a'.repeat(64),
@@ -246,6 +247,35 @@ const CARD: S['ModelCardResponse'] = {
   simulated: ['Part of the training rows.'],
 };
 
+const auditEntry = (over: Partial<S['AuditEntryResponse']>): S['AuditEntryResponse'] => ({
+  id: 'e1',
+  at: '2026-12-13T08:00:00Z',
+  action: 'wallet.created',
+  actor: 'user',
+  user_id: 'u1',
+  target_type: 'wallet',
+  target_id: 'w1',
+  request_id: 'req-abc',
+  metadata: {},
+  ...over,
+});
+const AUDIT: S['AuditLogResponse'] = {
+  entries: [
+    auditEntry({
+      action: 'feedback.submitted',
+      metadata: { suggested_label: 'Others', label: 'Groceries', transaction_id: 'txn-id' },
+    }),
+    auditEntry({
+      id: 'e2',
+      action: 'model.rejected',
+      actor: 'trainer',
+      request_id: null,
+      metadata: { registry_version: '3', reason: 'macro-F1 fell' },
+    }),
+  ],
+  next_before: null,
+};
+
 /** Every endpoint of the page; `over` replaces single reports. */
 function api(over: Record<string, object> = {}) {
   const body: Record<string, object> = {
@@ -255,6 +285,7 @@ function api(over: Record<string, object> = {}) {
     [`${CAT}/drift`]: DRIFT,
     [`${CAT}/confidence`]: CONFIDENCE,
     [`${CAT}/online-accuracy`]: ACCURACY,
+    [AUDIT_URL]: AUDIT,
     ...over,
   };
   server.use(
@@ -334,6 +365,19 @@ describe('model health page', () => {
     await user.click(within(drift).getByRole('radio', { name: 'Table' }));
     const table = within(drift).getByRole('table', { name: /stability index/ });
     expect(within(table).getAllByRole('row')).toHaveLength(3);
+  });
+
+  it('lists audit entries with who did it, the request and what changed', async () => {
+    open();
+    const list = await screen.findByRole('list', { name: 'Audit entries, newest first' });
+    const [corrected, rejected] = within(list).getAllByRole('listitem');
+    expect(corrected).toHaveTextContent('Category corrected · Others to Groceries');
+    expect(corrected).toHaveTextContent('Request req-abc');
+    expect(corrected).toHaveTextContent('You');
+    expect(corrected).not.toHaveTextContent('txn-id');
+    expect(rejected).toHaveTextContent('Model rejected · version 3, macro-F1 fell');
+    expect(rejected).toHaveTextContent('none (background job)');
+    expect(rejected).toHaveTextContent('Trainer');
   });
 
   it('labels live accuracy as replayed demo data and gives the review-band error rate', async () => {
@@ -429,6 +473,7 @@ describe('model health states', () => {
       [`${CAT}/history`]: { name: 'categorizer', entries: [] },
       [`${CAT}/drift`]: { ...DRIFT, points: [] },
       [`${CAT}/confidence`]: { ...CONFIDENCE, rows: 0, counts: [] },
+      [AUDIT_URL]: { entries: [], next_before: null },
       [`${CAT}/online-accuracy`]: {
         ...ACCURACY,
         available: false,
@@ -452,6 +497,7 @@ describe('model health states', () => {
       'No drift result yet',
       'No predictions yet',
       'No replayed transactions yet.',
+      'Nothing recorded yet',
     ])
       expect(await screen.findByText(text)).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByText('No stored predictions')).toHaveLength(3));

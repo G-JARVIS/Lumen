@@ -11,6 +11,7 @@ from lumen_api.domain.entities import User
 from lumen_api.domain.errors import AuthenticationError, AuthorizationError, NotFoundError
 from lumen_api.domain.model_monitoring import MonitoringScope
 from lumen_api.services.analytics_service import AnalyticsService
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.auth_rate_limits import AuthRateLimits
 from lumen_api.services.auth_service import AuthService
 from lumen_api.services.budget_service import BudgetService
@@ -18,6 +19,7 @@ from lumen_api.services.category_service import CategoryService
 from lumen_api.services.demo_service import DemoService
 from lumen_api.services.factories import (
     build_analytics_service,
+    build_audit_trail,
     build_auth_service,
     build_budget_command_service,
     build_category_service,
@@ -99,6 +101,12 @@ def get_auth_service(
     settings: Annotated[Settings, Depends(get_settings)],
 ) -> AuthService:
     return build_auth_service(session, settings)
+
+
+def get_audit_trail(
+    session: Annotated[Any, Depends(get_db_session)],
+) -> AuditTrail:
+    return build_audit_trail(session)
 
 
 def get_wallet_service(

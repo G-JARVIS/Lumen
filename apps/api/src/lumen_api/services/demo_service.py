@@ -20,9 +20,11 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from lumen_api.core.config import Settings
+from lumen_api.domain.audit import AuditAction, AuditActor
 from lumen_api.domain.entities import User, WalletType
 from lumen_api.domain.errors import ConflictError, ValidationError
 from lumen_api.domain.repositories import CategoryRepository, UserDataRepository, UserRepository
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.database_backup import BackupFile, DatabaseBackup
 from lumen_api.services.demo_wallets import demo_wallets
@@ -93,7 +95,9 @@ class DemoService:
         budget_service: BudgetService,
         goal_service: GoalService,
         backup: DatabaseBackup,
+        audit: AuditTrail | None = None,
     ) -> None:
+        self._audit = audit
         self._settings = settings
         self._users = user_repo
         self._user_data = user_data_repo
@@ -251,4 +255,13 @@ class DemoService:
                     note="Seeded with the demo account",
                 )
             result.goals += 1
+        if self._audit is not None:
+            await self._audit.record(
+                AuditAction.DEMO_RESET if plan.rows else AuditAction.DEMO_SEEDED,
+                actor=AuditActor.OPERATOR,
+                target_type="account",
+                target_id=user.id,
+                user_id=user.id,
+                metadata={"deleted_rows": sum(result.purged_rows.values())},
+            )
         return result

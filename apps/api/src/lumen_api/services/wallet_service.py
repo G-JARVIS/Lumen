@@ -2,6 +2,7 @@ from collections import defaultdict
 from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
+from lumen_api.domain.audit import AuditAction, AuditActor
 from lumen_api.domain.entities import (
     BalancePoint,
     TransferPreview,
@@ -14,6 +15,7 @@ from lumen_api.domain.entities import (
 from lumen_api.domain.errors import NotFoundError, ValidationError
 from lumen_api.domain.repositories import TransactionRepository, WalletRepository
 from lumen_api.domain.wallet_rules import overdraft_blocked, shortfall_minor, wallet_position
+from lumen_api.services.audit_service import AuditTrail
 from lumen_api.services.timezones import local_date, local_days_window_utc, resolve_timezone
 
 
@@ -82,7 +84,9 @@ class WalletService:
         *,
         wallet_repo: WalletRepository,
         transaction_repo: TransactionRepository | None = None,
+        audit: AuditTrail | None = None,
     ) -> None:
+        self._audit = audit
         self._wallets = wallet_repo
         self._transactions = transaction_repo
 
@@ -198,6 +202,15 @@ class WalletService:
             allow_overdraft=allow_overdraft,
             account_last4=account_last4 or None,
         )
+        if self._audit is not None:
+            await self._audit.record(
+                AuditAction.WALLET_CREATED,
+                actor=AuditActor.USER,
+                target_type="wallet",
+                target_id=wallet.id,
+                user_id=user_id,
+                metadata={"wallet_type": wallet.type.value},
+            )
         return compute_wallet_with_balance(wallet, 0)
 
     async def update_wallet(
@@ -225,6 +238,7 @@ class WalletService:
                 code="WALLET_INVALID_NAME",
                 message="Wallet name cannot be empty.",
             )
+        before = await self._wallets.get_for_user(user_id, wallet_id)
         wallet = await self._wallets.update_for_user(
             user_id=user_id,
             wallet_id=wallet_id,
@@ -239,6 +253,18 @@ class WalletService:
             raise NotFoundError(
                 code="WALLET_NOT_FOUND",
                 message="Wallet not found.",
+            )
+        if (
+            self._audit is not None
+            and before is not None
+            and before.is_archived != wallet.is_archived
+        ):
+            await self._audit.record(
+                AuditAction.WALLET_ARCHIVED if wallet.is_archived else AuditAction.WALLET_RESTORED,
+                actor=AuditActor.USER,
+                target_type="wallet",
+                target_id=wallet_id,
+                user_id=user_id,
             )
         return await self.get_wallet(user_id=user_id, wallet_id=wallet_id, timezone=timezone)
 
@@ -347,6 +373,18 @@ class WalletService:
             occurred_at=effective_at,
             description=description,
         )
+        if self._audit is not None:
+            await self._audit.record(
+                AuditAction.WALLET_TRANSFERRED,
+                actor=AuditActor.USER,
+                target_type="transfer",
+                target_id=group_id,
+                user_id=user_id,
+                metadata={
+                    "from_wallet_id": str(from_wallet_id),
+                    "to_wallet_id": str(to_wallet_id),
+                },
+            )
         return TransferResult(
             transfer_group_id=group_id,
             outflow_transaction=outflow,

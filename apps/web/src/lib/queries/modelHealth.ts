@@ -19,6 +19,8 @@ export type OnlineAccuracy = S['OnlineAccuracyResponse'];
 export type ConfidenceHistogram = S['ConfidenceHistogramResponse'];
 export type ModelCalibration = S['CalibrationResponse'];
 export type ModelEvaluation = S['ModelEvaluationResponse'];
+export type AuditLog = S['AuditLogResponse'];
+export type AuditEntry = S['AuditEntryResponse'];
 export type EvaluationSplit = 'validation' | 'final_test';
 
 const LIVE = { staleTime: 5_000, refetchInterval: 30_000 } as const;
@@ -28,6 +30,15 @@ export function useModels() {
   return useQuery({
     queryKey: qk.modelHealth.models,
     queryFn: ({ signal }) => unwrap(api.GET('/api/v1/admin/models', { signal })),
+    ...LIVE,
+  });
+}
+
+export function useAuditLog() {
+  return useQuery({
+    queryKey: qk.modelHealth.audit,
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/api/v1/admin/audit', { params: { query: { limit: 50 } }, signal })),
     ...LIVE,
   });
 }
