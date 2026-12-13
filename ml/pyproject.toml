@@ -27,6 +27,12 @@ train = [
     # The kombu that celery 5.5+ pulls in needs redis-py >= 6.1 for its Redis transport.
     "redis>=6.1.0,<7.0.0",
 ]
+# Offline evaluation only: the SARIMA comparison model and the report figures. The trainer image
+# does not need them.
+evaluate = [
+    "statsmodels>=0.14.0,<1.0.0",
+    "matplotlib>=3.9.0",
+]
 download = [
     "datasets>=3.0.0",
     "huggingface-hub>=0.25.0",
@@ -41,6 +47,7 @@ notebooks = [
 ]
 dev = [
     "pytest>=8.3.0",
+    "hypothesis>=6.115.0",
     "ruff>=0.8.0",
     "black>=24.10.0",
     "mypy>=1.13.0",
