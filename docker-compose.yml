@@ -171,6 +171,8 @@ services:
       REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
       MLFLOW_TRACKING_URI: sqlite:////app/ml/mlflow/mlflow.db
       MLFLOW_ARTIFACT_ROOT: /app/ml/mlflow/artifacts
+      # Optional, for the one training dataset that needs an accepted licence (ml/data/DATA_CARD.md).
+      HF_TOKEN: ${HF_TOKEN:-}
     volumes:
       - ./ml:/app/ml
       - ./.git:/app/.git:ro

@@ -23,7 +23,11 @@ from lumen_api.core.database import create_isolated_session_factory
 from lumen_api.domain.errors import ConflictError, DomainError
 from lumen_api.services.database_backup import BackupFile
 from lumen_api.services.demo_service import DemoPlan
-from lumen_api.services.factories import build_demo_service, build_model_lifecycle_service
+from lumen_api.services.factories import (
+    build_demo_service,
+    build_model_lifecycle_service,
+    build_replay_service,
+)
 
 
 def _say(message: str) -> None:
@@ -55,7 +59,7 @@ def _backup_done(backup: BackupFile) -> None:
     _say(f"Backup written to {backup.path} ({backup.bytes} bytes). Deleting and rebuilding...")
 
 
-async def _seed_demo(*, assume_yes: bool) -> dict[str, object]:
+async def _seed_demo(*, assume_yes: bool, replay_days: int = 0) -> dict[str, object]:
     settings = get_settings()
     engine, session_factory = create_isolated_session_factory()
     try:
@@ -67,6 +71,14 @@ async def _seed_demo(*, assume_yes: bool) -> dict[str, object]:
                 _print_rows(plan)
                 _confirm(plan.email, assume_yes=assume_yes)
             result = await service.seed(confirmed=True, on_backup=_backup_done)
+            replayed = 0
+            if replay_days:
+                user = (await service.plan()).user
+                assert user is not None
+                run = await build_replay_service(session, settings).replay_days(
+                    user, days=replay_days
+                )
+                replayed = run.labels_stored
     finally:
         await engine.dispose()
     return {
@@ -77,6 +89,7 @@ async def _seed_demo(*, assume_yes: bool) -> dict[str, object]:
         "wallets": result.wallets,
         "budgets": result.budgets,
         "goals": result.goals,
+        "replayed_rows": replayed,
     }
 
 
@@ -142,6 +155,15 @@ def main(argv: Sequence[str] | None = None) -> None:
     ):
         command = sub.add_parser(name, help=text)
         command.add_argument("--yes", action="store_true", help="Confirm without a prompt")
+        if name != "mark-demo":
+            command.add_argument(
+                "--replay-days",
+                type=int,
+                choices=range(0, 366),
+                default=0,
+                metavar="N",
+                help="Then import N days of held-out transactions (needs ml.registry.setup)",
+            )
     retrain = sub.add_parser("retrain", help="Queue a categoriser retrain on the trainer service")
     retrain.add_argument("--wait", type=float, default=0.0, help="Seconds to wait for the result")
     args = parser.parse_args(argv)
@@ -150,7 +172,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         if args.command in ("seed-demo", "reset-demo"):
             # Seeding is idempotent: reset and seed both purge, then rebuild the same state.
-            summary = asyncio.run(_seed_demo(assume_yes=args.yes))
+            summary = asyncio.run(_seed_demo(assume_yes=args.yes, replay_days=args.replay_days))
         elif args.command == "mark-demo":
             summary = asyncio.run(_mark_demo(assume_yes=args.yes))
         elif args.command == "retrain":

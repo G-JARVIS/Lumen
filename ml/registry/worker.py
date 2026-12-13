@@ -44,7 +44,7 @@ def _datasets() -> lifecycle.Datasets:
     return _DATASETS[key]
 
 
-def _tell_the_api() -> None:
+def tell_the_api() -> None:
     """Have the API record the decision now (audit log, live version) instead of at its next
     scheduled run. Losing this message only delays it."""
     try:
@@ -67,7 +67,7 @@ def retrain_categorizer(
         datasets=_datasets(),
         requested_by=requested_by,
     )
-    _tell_the_api()
+    tell_the_api()
     result.pop("manifest", None)  # the API reads it from disk
     return result
 
@@ -75,7 +75,7 @@ def retrain_categorizer(
 @app.task(name="lumen.training.rollback")  # type: ignore[misc,untyped-decorator,unused-ignore]
 def rollback(to_version: str | None = None) -> dict[str, Any]:
     manifest = lifecycle.rollback(to_version=to_version)
-    _tell_the_api()
+    tell_the_api()
     return {
         "event": "rollback",
         "registry_version": manifest["registry_version"],
