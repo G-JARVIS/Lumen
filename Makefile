@@ -1,5 +1,9 @@
 .PHONY: up down logs test lint migrate data train-categorizer
 
+# The ML virtual environment's Python (README, "ML artifacts"), or else the one on the PATH.
+ML_PY := $(firstword $(wildcard ml/.venv/Scripts/python.exe ml/.venv/bin/python .venv/Scripts/python.exe .venv/bin/python) python)
+SERVED_MODEL := ml/artifacts/categorizer/model_a_v3.joblib
+
 up:
 	docker compose up --build -d
 
@@ -11,7 +15,7 @@ logs:
 
 test:
 	docker compose run --rm --no-deps api pytest
-	cd apps/web && npm run typecheck && npm run build
+	cd apps/web && npm run typecheck && npm test && npm run build
 
 lint:
 	docker compose run --rm --no-deps api ruff check src tests
@@ -23,19 +27,14 @@ lint:
 migrate:
 	docker compose run --rm migrate alembic upgrade head
 
+# Needs the downloaded datasets: $(ML_PY) -m ml.data.download --dataset <name>
 data:
-	@if [ -x ml/.venv/Scripts/python.exe ]; then PY=ml/.venv/Scripts/python.exe; \
-	elif [ -x ml/.venv/bin/python ]; then PY=ml/.venv/bin/python; \
-	elif [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe; \
-	elif [ -x .venv/bin/python ]; then PY=.venv/bin/python; \
-	else PY=python; fi; \
-	$$PY -m ml.data.build_dataset
+	$(ML_PY) -m ml.data.build_dataset
+	$(ML_PY) -m ml.models.categorizer.prepare_data
 
+# Trains the model the API serves, into ml/artifacts/_scratch/. Installs it only if there is none.
 train-categorizer:
-	@if [ -x ml/.venv/Scripts/python.exe ]; then PY=ml/.venv/Scripts/python.exe; \
-	elif [ -x ml/.venv/bin/python ]; then PY=ml/.venv/bin/python; \
-	elif [ -x .venv/Scripts/python.exe ]; then PY=.venv/Scripts/python.exe; \
-	elif [ -x .venv/bin/python ]; then PY=.venv/bin/python; \
-	else PY=python; fi; \
-	$$PY -m ml.models.categorizer.finalize_model_a
-
+	$(ML_PY) -m ml.models.categorizer.finalize_v3
+	@new=ml/artifacts/_scratch/categorizer_finalize_v3/$(SERVED_MODEL); \
+	if [ -e $(SERVED_MODEL) ]; then echo "Kept the existing $(SERVED_MODEL). The new model is $$new"; \
+	else cp $$new $(SERVED_MODEL) && echo "Installed $(SERVED_MODEL)"; fi

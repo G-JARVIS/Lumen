@@ -10,7 +10,7 @@ Raw downloaded files are stored under `ml/data/raw/` and are **gitignored** (nev
 
 | Dataset | Source / Identifier | Access Method | Licence | Notes |
 | --- | --- | --- | --- | --- |
-| **Lumen Labelled Simulator** | `ml/data/simulator.py` (`generate_labelled_dataset`) | Local deterministic generator (`seed=42`) | Project MIT / Internal | 55,000+ Indian UPI/POS/NEFT/IMPS/ACH transactions with typos, ~3% label noise, and ground-truth `is_anomaly` flags. |
+| **Lumen Labelled Simulator** | `ml/data/simulator.py` (`generate_labelled_dataset`) | Local deterministic generator (`seed=42`) | This repository's [LICENSE](../../LICENSE) (all rights reserved) | 55,000+ Indian UPI/POS/NEFT/IMPS/ACH transactions with typos, ~3% label noise, and ground-truth `is_anomaly` flags. |
 | **Transaction Categorization** | Hugging Face: `mitulshah/transaction-categorization` | `ml/data/download.py --dataset mitulshah` (100k seeded sample) | Check Hugging Face model/dataset card (Apache-2.0 / CC-BY-4.0; verify before commercial redistribution) | Large multi-category English transaction corpus; sampled deterministically to 100k rows. |
 | **Expense Tracker Dataset** | Hugging Face: `Expense-Tracker-002/Dataset` | `ml/data/download.py --dataset expense_tracker` | Check Hugging Face dataset card (open research/educational) | Personal expense descriptions and category labels. |
 | **Transaction Dataset** | Hugging Face: `ARUNAGIRINATHAN/Transaction_Dataset` | `ml/data/download.py --dataset arunagirinathan` | Check Hugging Face dataset card (open research/educational) | Indian/general banking transaction narrations and categories. |

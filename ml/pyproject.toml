@@ -33,6 +33,10 @@ evaluate = [
     "statsmodels>=0.14.0,<1.0.0",
     "matplotlib>=3.9.0",
 ]
+# Embedding model B, which finalize_v3 and eval_v3 compare with the served model. Pulls in PyTorch.
+embeddings = [
+    "sentence-transformers>=6.3,<7",
+]
 download = [
     "datasets>=3.0.0",
     "huggingface-hub>=0.25.0",
