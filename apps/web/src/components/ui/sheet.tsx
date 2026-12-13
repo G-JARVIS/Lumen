@@ -1,6 +1,6 @@
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, type ReactNode } from 'react';
 
 import { cn } from '../../lib/cn';
 import { Button } from './button';
@@ -23,6 +23,28 @@ const scrim =
   'fixed inset-0 z-40 bg-scrim data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 /**
+ * Gives the focus back to whatever had it when the overlay opened. Radix does this only for a
+ * Dialog.Trigger, and these overlays are opened by state. If that element is gone (a closed menu,
+ * a removed row) Radix's default applies.
+ */
+function useReturnFocus(onOpenAutoFocus?: (event: Event) => void) {
+  const opener = useRef<Element | null>(null);
+  return {
+    onOpenAutoFocus: (event: Event) => {
+      opener.current = document.activeElement;
+      onOpenAutoFocus?.(event);
+    },
+    onCloseAutoFocus: (event: Event) => {
+      const element = opener.current;
+      if (!(element instanceof HTMLElement) || !element.isConnected) return;
+      if (element === document.body) return;
+      event.preventDefault();
+      element.focus();
+    },
+  };
+}
+
+/**
  * Slide-over panel: from the right on desktop, a bottom sheet below 640px. Focus is trapped,
  * Esc and the scrim close it, and focus returns to the trigger.
  */
@@ -35,11 +57,13 @@ export function SlideOver({
   footer,
   className,
 }: OverlayProps) {
+  const returnFocus = useReturnFocus();
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className={scrim} />
         <Dialog.Content
+          {...returnFocus}
           className={cn(
             'fixed z-50 flex flex-col bg-surface shadow-overlay outline-none',
             'inset-x-0 bottom-0 max-h-[92dvh] rounded-t-lg data-[state=open]:animate-sheet-up',
@@ -85,13 +109,14 @@ export function Modal({
   role = 'dialog',
   onOpenAutoFocus,
 }: OverlayProps) {
+  const returnFocus = useReturnFocus(onOpenAutoFocus);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className={scrim} />
         <Dialog.Content
           role={role}
-          onOpenAutoFocus={onOpenAutoFocus}
+          {...returnFocus}
           className={cn(
             'fixed top-1/2 left-1/2 z-50 w-[min(92vw,480px)] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-surface p-6 shadow-overlay outline-none',
             'data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out',
