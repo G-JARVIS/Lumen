@@ -15,6 +15,7 @@ from lumen_api.domain.entities import (
 )
 from lumen_api.domain.errors import ValidationError
 from lumen_api.domain.repositories import AnalyticsRepository, UserRepository
+from lumen_api.domain.wallet_rules import assets_and_liabilities
 from lumen_api.services.timezones import local_date, local_days_window_utc, resolve_timezone
 from lumen_api.services.wallet_service import WalletService
 
@@ -194,13 +195,18 @@ class AnalyticsService:
             else 0.0
         )
         wallets = await self._wallets.list_wallets(user_id=user_id)
-        net_worth_minor = sum(w.balance_minor for w in wallets)
+        # The wallets the user sees: an archived wallet leaves net worth along with the list.
+        assets_minor, liabilities_minor = assets_and_liabilities(
+            w.balance_minor for w in wallets if not w.is_archived
+        )
         return AnalyticsSummary(
             total_income_minor=total_income_minor,
             total_expense_minor=total_expense_minor,
             net_savings_minor=net_savings_minor,
             savings_rate_percent=savings_rate_percent,
-            net_worth_minor=net_worth_minor,
+            net_worth_minor=assets_minor - liabilities_minor,
+            assets_minor=assets_minor,
+            liabilities_minor=liabilities_minor,
         )
 
     async def get_category_breakdown(

@@ -19,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     Uuid,
     false,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -97,6 +98,10 @@ class WalletModel(Base):
     currency: Mapped[str] = mapped_column(String(3), default="INR", nullable=False)
     opening_balance_minor: Mapped[int] = mapped_column(BigInteger, default=0, nullable=False)
     credit_limit_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    allow_overdraft: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False
+    )
+    account_last4: Mapped[str | None] = mapped_column(String(4), nullable=True)
     is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=_utcnow, nullable=False

@@ -114,6 +114,8 @@ class WalletRepository(Protocol):
         currency: str,
         opening_balance_minor: int,
         credit_limit_minor: int | None,
+        allow_overdraft: bool = True,
+        account_last4: str | None = None,
     ) -> Wallet: ...
 
     async def update_for_user(
@@ -125,6 +127,8 @@ class WalletRepository(Protocol):
         credit_limit_minor: int | None = None,
         clear_credit_limit: bool = False,
         is_archived: bool | None = None,
+        allow_overdraft: bool | None = None,
+        account_last4: str | None = None,
     ) -> Wallet | None: ...
 
     async def delete_for_user(self, user_id: UUID, wallet_id: UUID) -> bool: ...
@@ -132,6 +136,14 @@ class WalletRepository(Protocol):
     async def get_signed_ledger_sums(self, user_id: UUID) -> dict[UUID, int]: ...
 
     async def get_signed_ledger_sum(self, user_id: UUID, wallet_id: UUID) -> int: ...
+
+    async def get_flows(
+        self, user_id: UUID, *, start_utc: datetime, end_utc: datetime
+    ) -> dict[UUID, tuple[int, int]]: ...
+
+    async def list_signed_entries(
+        self, user_id: UUID, *, start_utc: datetime, wallet_id: UUID | None = None
+    ) -> list[tuple[UUID, datetime, int]]: ...
 
 
 class CategoryRepository(Protocol):

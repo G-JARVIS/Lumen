@@ -104,6 +104,8 @@ class Wallet:
     is_archived: bool
     created_at: datetime
     updated_at: datetime
+    allow_overdraft: bool = True
+    account_last4: str | None = None
 
 
 @dataclass(slots=True)
@@ -121,6 +123,30 @@ class WalletWithBalance:
     credit_utilization_percent: float | None
     created_at: datetime
     updated_at: datetime
+    allow_overdraft: bool = True
+    account_last4: str | None = None
+    #: What can still be spent (None: a credit card without a limit).
+    available_minor: int | None = 0
+    outstanding_minor: int = 0
+    over_limit_minor: int = 0
+    is_overdrawn: bool = False
+    #: Money in and out this month (the user's local month), transfers included.
+    month_in_minor: int = 0
+    month_out_minor: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class BalancePoint:
+    day: date
+    balance_minor: int
+
+
+@dataclass(frozen=True, slots=True)
+class WalletBalanceHistory:
+    """End-of-day balances, oldest first, one per local calendar day."""
+
+    wallet_id: UUID
+    points: list[BalancePoint]
 
 
 @dataclass(slots=True)
@@ -219,6 +245,10 @@ class TransferPreview:
     from_balance_after_minor: int
     to_balance_before_minor: int
     to_balance_after_minor: int
+    #: How much of the amount the source wallet does not have (0: fully covered).
+    shortfall_minor: int = 0
+    #: The source wallet is set to no-overdraft and this transfer would be refused.
+    blocked: bool = False
 
 
 @dataclass(slots=True)
@@ -228,6 +258,8 @@ class TransferResult:
     inflow_transaction: Transaction
     from_balance_after_minor: int
     to_balance_after_minor: int
+    net_worth_before_minor: int
+    net_worth_after_minor: int
 
 
 @dataclass(slots=True)
@@ -326,6 +358,8 @@ class AnalyticsSummary:
     net_savings_minor: int
     savings_rate_percent: float
     net_worth_minor: int
+    assets_minor: int
+    liabilities_minor: int
 
 
 @dataclass(slots=True)
@@ -456,6 +490,9 @@ class IngestedTransactionInput:
     import_batch_id: UUID
     row_hash: str
     tags: list[str] = field(default_factory=list)
+    #: Set on both legs of a transfer, and only there.
+    direction: TransferDirection | None = None
+    transfer_group_id: UUID | None = None
 
 
 @dataclass(slots=True)

@@ -1,31 +1,29 @@
-from datetime import UTC, datetime
+from collections import defaultdict
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 from lumen_api.domain.entities import (
+    BalancePoint,
     TransferPreview,
     TransferResult,
     Wallet,
+    WalletBalanceHistory,
     WalletType,
     WalletWithBalance,
 )
 from lumen_api.domain.errors import NotFoundError, ValidationError
 from lumen_api.domain.repositories import TransactionRepository, WalletRepository
+from lumen_api.domain.wallet_rules import overdraft_blocked, shortfall_minor, wallet_position
+from lumen_api.services.timezones import local_date, local_days_window_utc, resolve_timezone
 
 
-def compute_wallet_with_balance(wallet: Wallet, ledger_sum_minor: int) -> WalletWithBalance:
-    """Compute current balance and credit-card utilisation from opening balance + signed ledger."""
+def compute_wallet_with_balance(
+    wallet: Wallet, ledger_sum_minor: int, month_flows: tuple[int, int] = (0, 0)
+) -> WalletWithBalance:
+    """Current balance and what it means (see ``domain/wallet_rules.py``)."""
     balance_minor = wallet.opening_balance_minor + ledger_sum_minor
-    available_credit_minor: int | None = None
-    credit_utilization_percent: float | None = None
-
-    if (
-        wallet.type == WalletType.CREDIT_CARD
-        and wallet.credit_limit_minor is not None
-        and wallet.credit_limit_minor > 0
-    ):
-        used_minor = max(0, -balance_minor)
-        available_credit_minor = wallet.credit_limit_minor - used_minor
-        credit_utilization_percent = round((used_minor / wallet.credit_limit_minor) * 100.0, 2)
+    position = wallet_position(wallet.type, balance_minor, wallet.credit_limit_minor)
+    is_card = wallet.type == WalletType.CREDIT_CARD
 
     return WalletWithBalance(
         id=wallet.id,
@@ -37,10 +35,42 @@ def compute_wallet_with_balance(wallet: Wallet, ledger_sum_minor: int) -> Wallet
         credit_limit_minor=wallet.credit_limit_minor,
         is_archived=wallet.is_archived,
         balance_minor=balance_minor,
-        available_credit_minor=available_credit_minor,
-        credit_utilization_percent=credit_utilization_percent,
+        available_credit_minor=position.available_minor if is_card else None,
+        credit_utilization_percent=position.utilization_percent,
         created_at=wallet.created_at,
         updated_at=wallet.updated_at,
+        allow_overdraft=wallet.allow_overdraft,
+        account_last4=wallet.account_last4,
+        available_minor=position.available_minor,
+        outstanding_minor=position.outstanding_minor,
+        over_limit_minor=position.over_limit_minor,
+        is_overdrawn=position.is_overdrawn,
+        month_in_minor=month_flows[0],
+        month_out_minor=month_flows[1],
+    )
+
+
+def is_blocked(wallet: WalletWithBalance, balance_after_minor: int) -> bool:
+    return overdraft_blocked(
+        allow_overdraft=wallet.allow_overdraft,
+        wallet_type=wallet.type,
+        credit_limit_minor=wallet.credit_limit_minor,
+        balance_before_minor=wallet.balance_minor,
+        balance_after_minor=balance_after_minor,
+    )
+
+
+def ensure_not_blocked(wallet: WalletWithBalance, balance_after_minor: int) -> None:
+    """Refuse a change that would overdraw a wallet set to no-overdraft."""
+    if not is_blocked(wallet, balance_after_minor):
+        return
+    limit = "over its limit" if wallet.type == WalletType.CREDIT_CARD else "below zero"
+    raise ValidationError(
+        code="WALLET_OVERDRAFT_BLOCKED",
+        message=(
+            f"{wallet.name} is set to never go {limit}, and this would do that. "
+            "Use a smaller amount, or allow it in the wallet's settings."
+        ),
     )
 
 
@@ -56,12 +86,76 @@ class WalletService:
         self._wallets = wallet_repo
         self._transactions = transaction_repo
 
-    async def list_wallets(self, *, user_id: UUID) -> list[WalletWithBalance]:
+    async def _month_flows(
+        self, user_id: UUID, timezone: str | None
+    ) -> dict[UUID, tuple[int, int]]:
+        """This month's money in and out per wallet; empty when no timezone is given."""
+        if timezone is None:
+            return {}
+        tz = resolve_timezone(timezone)
+        today = datetime.now(tz).date()
+        start_utc, end_utc = local_days_window_utc(today.replace(day=1), today, tz)
+        return await self._wallets.get_flows(user_id, start_utc=start_utc, end_utc=end_utc)
+
+    async def list_wallets(
+        self, *, user_id: UUID, timezone: str | None = None
+    ) -> list[WalletWithBalance]:
+        """Every wallet with its balance. Pass the user's ``timezone`` to fill in this month's
+        money in and out."""
         wallets = await self._wallets.list_for_user(user_id)
         ledger_sums = await self._wallets.get_signed_ledger_sums(user_id)
-        return [compute_wallet_with_balance(w, ledger_sums.get(w.id, 0)) for w in wallets]
+        flows = await self._month_flows(user_id, timezone)
+        return [
+            compute_wallet_with_balance(w, ledger_sums.get(w.id, 0), flows.get(w.id, (0, 0)))
+            for w in wallets
+        ]
 
-    async def get_wallet(self, *, user_id: UUID, wallet_id: UUID) -> WalletWithBalance:
+    async def net_worth(self, *, user_id: UUID) -> int:
+        return sum(
+            w.balance_minor for w in await self.list_wallets(user_id=user_id) if not w.is_archived
+        )
+
+    async def balance_history(
+        self,
+        *,
+        user_id: UUID,
+        timezone: str | None,
+        days: int,
+        wallet_id: UUID | None = None,
+    ) -> list[WalletBalanceHistory]:
+        """End-of-day balances for the last ``days`` local days, for one wallet or all of them.
+
+        Worked back from the current balance, so the last point is the balance the wallet shows
+        (unless it has rows dated in the future).
+        """
+        wallets = (
+            [await self.get_wallet(user_id=user_id, wallet_id=wallet_id)]
+            if wallet_id is not None
+            else await self.list_wallets(user_id=user_id)
+        )
+        tz = resolve_timezone(timezone)
+        today = datetime.now(tz).date()
+        first_day = today - timedelta(days=days - 1)
+        start_utc, _ = local_days_window_utc(first_day, today, tz)
+        net: defaultdict[UUID, defaultdict[date, int]] = defaultdict(lambda: defaultdict(int))
+        for wid, occurred_at, signed in await self._wallets.list_signed_entries(
+            user_id, start_utc=start_utc, wallet_id=wallet_id
+        ):
+            net[wid][local_date(occurred_at, tz)] += signed
+        out: list[WalletBalanceHistory] = []
+        for w in wallets:
+            balance = w.balance_minor - sum(net[w.id].values())
+            points: list[BalancePoint] = []
+            for offset in range(days):
+                day = first_day + timedelta(days=offset)
+                balance += net[w.id].get(day, 0)
+                points.append(BalancePoint(day=day, balance_minor=balance))
+            out.append(WalletBalanceHistory(wallet_id=w.id, points=points))
+        return out
+
+    async def get_wallet(
+        self, *, user_id: UUID, wallet_id: UUID, timezone: str | None = None
+    ) -> WalletWithBalance:
         wallet = await self._wallets.get_for_user(user_id, wallet_id)
         if wallet is None:
             raise NotFoundError(
@@ -69,7 +163,8 @@ class WalletService:
                 message="Wallet not found.",
             )
         ledger_sum = await self._wallets.get_signed_ledger_sum(user_id, wallet_id)
-        return compute_wallet_with_balance(wallet, ledger_sum)
+        flows = await self._month_flows(user_id, timezone)
+        return compute_wallet_with_balance(wallet, ledger_sum, flows.get(wallet_id, (0, 0)))
 
     async def create_wallet(
         self,
@@ -80,11 +175,18 @@ class WalletService:
         currency: str = "INR",
         opening_balance_minor: int = 0,
         credit_limit_minor: int | None = None,
+        allow_overdraft: bool = True,
+        account_last4: str | None = None,
     ) -> WalletWithBalance:
         if credit_limit_minor is not None and credit_limit_minor < 0:
             raise ValidationError(
                 code="WALLET_INVALID_CREDIT_LIMIT",
                 message="Credit limit must be non-negative.",
+            )
+        if not name.strip():
+            raise ValidationError(
+                code="WALLET_INVALID_NAME",
+                message="Wallet name cannot be empty.",
             )
         wallet = await self._wallets.create_for_user(
             user_id=user_id,
@@ -93,6 +195,8 @@ class WalletService:
             currency=currency.upper(),
             opening_balance_minor=opening_balance_minor,
             credit_limit_minor=credit_limit_minor,
+            allow_overdraft=allow_overdraft,
+            account_last4=account_last4 or None,
         )
         return compute_wallet_with_balance(wallet, 0)
 
@@ -105,7 +209,11 @@ class WalletService:
         credit_limit_minor: int | None = None,
         clear_credit_limit: bool = False,
         is_archived: bool | None = None,
+        allow_overdraft: bool | None = None,
+        account_last4: str | None = None,
+        timezone: str | None = None,
     ) -> WalletWithBalance:
+        """Update the given fields; an empty ``account_last4`` clears it."""
         if credit_limit_minor is not None and credit_limit_minor < 0:
             raise ValidationError(
                 code="WALLET_INVALID_CREDIT_LIMIT",
@@ -124,14 +232,15 @@ class WalletService:
             credit_limit_minor=credit_limit_minor,
             clear_credit_limit=clear_credit_limit,
             is_archived=is_archived,
+            allow_overdraft=allow_overdraft,
+            account_last4=account_last4,
         )
         if wallet is None:
             raise NotFoundError(
                 code="WALLET_NOT_FOUND",
                 message="Wallet not found.",
             )
-        ledger_sum = await self._wallets.get_signed_ledger_sum(user_id, wallet_id)
-        return compute_wallet_with_balance(wallet, ledger_sum)
+        return await self.get_wallet(user_id=user_id, wallet_id=wallet_id, timezone=timezone)
 
     async def delete_wallet(self, *, user_id: UUID, wallet_id: UUID) -> None:
         deleted = await self._wallets.delete_for_user(user_id, wallet_id)
@@ -166,6 +275,12 @@ class WalletService:
                 code="TRANSFER_CURRENCY_MISMATCH",
                 message="Transfers between wallets with different currencies are not supported.",
             )
+        archived = next((w for w in (from_wallet, to_wallet) if w.is_archived), None)
+        if archived is not None:
+            raise ValidationError(
+                code="TRANSFER_WALLET_ARCHIVED",
+                message=f"{archived.name} is archived. Restore it to move money in or out of it.",
+            )
         return from_wallet, to_wallet
 
     async def preview_transfer(
@@ -182,15 +297,18 @@ class WalletService:
             to_wallet_id=to_wallet_id,
             amount_minor=amount_minor,
         )
+        after = from_wallet.balance_minor - amount_minor
         return TransferPreview(
             from_wallet_id=from_wallet.id,
             to_wallet_id=to_wallet.id,
             amount_minor=amount_minor,
             currency=from_wallet.currency,
             from_balance_before_minor=from_wallet.balance_minor,
-            from_balance_after_minor=from_wallet.balance_minor - amount_minor,
+            from_balance_after_minor=after,
             to_balance_before_minor=to_wallet.balance_minor,
             to_balance_after_minor=to_wallet.balance_minor + amount_minor,
+            shortfall_minor=shortfall_minor(from_wallet.available_minor, amount_minor),
+            blocked=is_blocked(from_wallet, after),
         )
 
     async def execute_transfer(
@@ -212,6 +330,8 @@ class WalletService:
             to_wallet_id=to_wallet_id,
             amount_minor=amount_minor,
         )
+        ensure_not_blocked(from_wallet, from_wallet.balance_minor - amount_minor)
+        net_worth_before = await self.net_worth(user_id=user_id)
         effective_at = occurred_at or datetime.now(UTC)
         group_id, outflow, inflow = await self._transactions.create_transfer(
             user_id=user_id,
@@ -227,4 +347,7 @@ class WalletService:
             inflow_transaction=inflow,
             from_balance_after_minor=from_wallet.balance_minor - amount_minor,
             to_balance_after_minor=to_wallet.balance_minor + amount_minor,
+            net_worth_before_minor=net_worth_before,
+            # Read back from the ledger rather than assumed equal.
+            net_worth_after_minor=await self.net_worth(user_id=user_id),
         )

@@ -106,6 +106,10 @@ class WalletCreateRequest(BaseModel):
     currency: str = Field(default="INR", min_length=3, max_length=3)
     opening_balance_minor: int = 0
     credit_limit_minor: int | None = Field(default=None, ge=0)
+    allow_overdraft: bool = True
+    account_last4: str | None = Field(
+        default=None, pattern=r"^([0-9]{4})?$", description="Last four digits, for display only"
+    )
 
 
 class WalletUpdateRequest(BaseModel):
@@ -113,6 +117,10 @@ class WalletUpdateRequest(BaseModel):
     credit_limit_minor: int | None = Field(default=None, ge=0)
     clear_credit_limit: bool = False
     is_archived: bool | None = None
+    allow_overdraft: bool | None = None
+    account_last4: str | None = Field(
+        default=None, pattern=r"^([0-9]{4})?$", description="Empty string clears it"
+    )
 
 
 class WalletResponse(BaseModel):
@@ -129,8 +137,34 @@ class WalletResponse(BaseModel):
     balance_minor: int
     available_credit_minor: int | None = None
     credit_utilization_percent: float | None = None
+    allow_overdraft: bool
+    account_last4: str | None
+    available_minor: int | None = Field(
+        description="What can still be spent; null for a credit card without a limit"
+    )
+    outstanding_minor: int = Field(description="Credit cards: the amount owed, else 0")
+    over_limit_minor: int = Field(description="Credit cards: amount owed above the limit")
+    is_overdrawn: bool = Field(description="A bank, savings, UPI or cash wallet below zero")
+    month_in_minor: int = Field(description="Money in this month (user's timezone)")
+    month_out_minor: int = Field(description="Money out this month (user's timezone)")
     created_at: datetime
     updated_at: datetime
+
+
+class BalancePointResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    day: date
+    balance_minor: int
+
+
+class WalletBalanceHistoryResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    wallet_id: UUID
+    points: list[BalancePointResponse] = Field(
+        description="End-of-day balances, oldest first, one per day in the user's timezone"
+    )
 
 
 class TransferRequest(BaseModel):
@@ -151,6 +185,12 @@ class TransferPreviewResponse(BaseModel):
     from_balance_after_minor: int
     to_balance_before_minor: int
     to_balance_after_minor: int
+    shortfall_minor: int = Field(
+        description="How much of the amount the source wallet does not have (0: covered)"
+    )
+    blocked: bool = Field(
+        description="The source wallet is set to no-overdraft, so the transfer would be refused"
+    )
 
 
 # --- Categories ---
@@ -289,6 +329,8 @@ class TransferResponse(BaseModel):
     inflow_transaction: TransactionResponse
     from_balance_after_minor: int
     to_balance_after_minor: int
+    net_worth_before_minor: int
+    net_worth_after_minor: int
 
 
 # --- Budgets ---
@@ -393,7 +435,11 @@ class AnalyticsSummaryResponse(BaseModel):
     total_expense_minor: int
     net_savings_minor: int
     savings_rate_percent: float
-    net_worth_minor: int
+    net_worth_minor: int = Field(description="assets_minor - liabilities_minor")
+    assets_minor: int = Field(description="Balances above zero, over wallets that are not archived")
+    liabilities_minor: int = Field(
+        description="Money owed: credit cards and overdrawn wallets that are not archived"
+    )
 
 
 class CategoryBreakdownItemResponse(BaseModel):
@@ -579,9 +625,14 @@ class SmsIngestRequest(BaseModel):
     text: str = Field(min_length=5, max_length=1000)
 
 
+#: ``balanced`` saves about 10-25% of its income; ``stretched`` overspends (overdrawn wallets).
+#: The other three are the personas the ML evaluations use.
+PERSONA_PATTERN = "^(balanced|stretched|student|salaried|freelancer)$"
+
+
 class DemoSimulateRequest(BaseModel):
     days: int = Field(default=7, ge=1, le=365)
-    persona: str = Field(default="salaried", pattern="^(student|salaried|freelancer)$")
+    persona: str = Field(default="balanced", pattern=PERSONA_PATTERN)
     seed: int = Field(default=42, ge=0, le=2_147_483_647)
     start_date: date | None = None
     wallet_id: UUID | None = None
@@ -589,6 +640,7 @@ class DemoSimulateRequest(BaseModel):
 
 class ReplayRequest(BaseModel):
     days: int = Field(default=60, ge=1, le=365)
+    persona: str = Field(default="balanced", pattern=PERSONA_PATTERN)
     start_date: date | None = None
     seed: int = Field(default=42, ge=0, le=2_147_483_647)
 

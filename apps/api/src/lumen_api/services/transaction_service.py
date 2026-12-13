@@ -1,4 +1,5 @@
 import base64
+from collections import defaultdict
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -23,6 +24,7 @@ from lumen_api.domain.repositories import (
     TransactionRepository,
     WalletRepository,
 )
+from lumen_api.services.wallet_service import compute_wallet_with_balance, ensure_not_blocked
 
 
 def _encode_cursor(occurred_at: datetime, txn_id: UUID) -> str:
@@ -43,6 +45,10 @@ def _decode_cursor(cursor: str) -> tuple[datetime, UUID]:
             code="INVALID_CURSOR",
             message="Invalid pagination cursor.",
         ) from exc
+
+
+def _signed(txn_type: TransactionType, amount_minor: int) -> int:
+    return amount_minor if txn_type == TransactionType.INCOME else -amount_minor
 
 
 def _normalize_tags(tags: list[str]) -> list[str]:
@@ -83,6 +89,16 @@ class TransactionService:
         )
         for txn in txns:
             txn.prediction = latest.get(txn.id)
+
+    async def _ensure_not_overdrawn(self, user_id: UUID, changes: dict[UUID, int]) -> None:
+        """Refuse balance changes (wallet -> signed paise) that a no-overdraft wallet forbids."""
+        for wallet_id, change in changes.items():
+            wallet = await self._wallets.get_for_user(user_id, wallet_id)
+            if wallet is None or wallet.allow_overdraft or change >= 0:
+                continue
+            ledger_sum = await self._wallets.get_signed_ledger_sum(user_id, wallet_id)
+            current = compute_wallet_with_balance(wallet, ledger_sum)
+            ensure_not_blocked(current, current.balance_minor + change)
 
     async def _validate_category(self, user_id: UUID, category_id: UUID | None) -> None:
         if category_id is None:
@@ -195,6 +211,8 @@ class TransactionService:
             splits=split_inputs,
         )
 
+        await self._ensure_not_overdrawn(user_id, {wallet_id: _signed(txn_type, amount_minor)})
+
         cleaned_merchant = merchant_raw.strip() if merchant_raw else None
         normalized_tags = _normalize_tags(tags or [])
         effective_at = occurred_at or datetime.now(UTC)
@@ -300,6 +318,14 @@ class TransactionService:
                     code="TRANSACTION_SPLIT_SUM_MISMATCH",
                     message="Updating amount requires updating splits to match the new total.",
                 )
+
+        if existing.type != TransactionType.TRANSFER:
+            changes: defaultdict[UUID, int] = defaultdict(int)
+            changes[existing.wallet_id] -= _signed(existing.type, existing.amount_minor)
+            changes[wallet_id or existing.wallet_id] += _signed(
+                txn_type or existing.type, effective_amount
+            )
+            await self._ensure_not_overdrawn(user_id, changes)
 
         normalized_tags = _normalize_tags(tags) if tags is not None else None
         prev_split_cats = tuple(s.category_id for s in existing.splits if s.category_id is not None)
