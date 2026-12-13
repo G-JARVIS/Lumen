@@ -325,7 +325,7 @@ def main() -> None:
         "--feedback-csv",
         type=Path,
         default=None,
-        help="CSV columns: user_id, merchant_norm, description, user_label, txn_id (optional).",
+        help="CSV columns: user_id, merchant_norm, description, user_label.",
     )
     parser.add_argument(
         "--min-corrections",
@@ -365,7 +365,6 @@ def main() -> None:
                         merchant_norm=merchant,
                         description=desc,
                         user_label=lbl,
-                        txn_id=str(row.get("txn_id", "")).strip(),
                     )
                 )
 

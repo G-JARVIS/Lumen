@@ -1,3 +1,4 @@
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -81,6 +82,18 @@ def test_split_is_deterministic_and_keeps_one_on_each_side_per_merchant() -> Non
         name = f"/shop{m} outlet"
         assert any(name in t for t in held) and any(name in t for t in trained)
     assert 0.25 < len(held) / len(records) < 0.5
+
+
+def test_same_corrections_give_the_same_split_whatever_their_transaction_ids() -> None:
+    first = [
+        r
+        for m in range(20)
+        for r in _corrections(f"shop{m}", "Groceries", 2 + m % 5, same_text=m % 2 == 0)
+    ]
+    replayed = [replace(r, txn_id=f"new-{i}") for i, r in enumerate(reversed(first))]
+    assert split_validated_feedback(replayed, min_corrections=2) == split_validated_feedback(
+        first, min_corrections=2
+    )
 
 
 def test_split_side_is_stable_when_corrections_are_added() -> None:
@@ -189,6 +202,18 @@ def test_gate_promotes_a_candidate_that_learned_the_corrections(
     assert again["reasons"] == ["no significant improvement on held-out feedback"]
     assert again["feedback_validation"]["p_value"] == 1.0
     assert again["candidate_artifact_path"] is None
+
+
+def test_same_corrections_give_the_same_decision_whatever_their_transaction_ids(
+    tmp_path: Path, production: Path
+) -> None:
+    feedback = [r for m in MERCHANTS for r in _corrections(m, "Food & Dining", 4)]
+    replayed = [replace(r, txn_id=f"new-{i}") for i, r in enumerate(reversed(feedback))]
+    first = _retrain(tmp_path / "a", production, feedback, "v1")
+    second = _retrain(tmp_path / "b", production, replayed, "v1")
+    for result in (first, second):
+        result.pop("candidate_artifact_path")  # the only difference: where the file was written
+    assert first == second
 
 
 def test_gate_rejects_when_the_improvement_is_not_significant(

@@ -31,7 +31,7 @@ class FeedbackRecord:
     merchant_norm: str
     description: str
     user_label: str
-    #: Transaction the correction belongs to: the unit the train / held-out split keeps whole.
+    #: Provenance only. The split must not use it: a replay gives the same rows new ids.
     txn_id: str = ""
 
 
@@ -84,8 +84,8 @@ def eligible_feedback_groups(
     return dict(sorted(eligible.items()))
 
 
-def _hash_unit(merchant: str, key: str) -> float:
-    digest = hashlib.sha256(f"{merchant}\x1f{key}".encode()).digest()
+def _hash_unit(merchant: str, label: str, key: str) -> float:
+    digest = hashlib.sha256(f"{merchant}\x1f{label}\x1f{key}".encode()).digest()
     return int.from_bytes(digest[:8], "big") / 2**64
 
 
@@ -97,15 +97,17 @@ def split_validated_feedback(
 ) -> FeedbackSplit:
     """Split each eligible merchant's corrected transactions into training and held-out parts.
 
-    The side is decided by a hash of merchant and transaction, so it does not depend on row order
-    and a transaction normally keeps its side as more corrections arrive. A merchant with two or
-    more corrected transactions always has at least one on each side.
+    The side is decided by a hash of the normalised merchant, the corrected label and the n-th
+    occurrence of the text. Nothing in it belongs to one import, so the same corrections always give
+    the same split, whatever their row order or transaction ids. A correction normally keeps its
+    side as more arrive. A merchant with two or more corrections always has at least one on each
+    side: hashing merchant and label alone would put all of them on one side.
 
     Held-out transactions with the same text are merged into one example: the model gives identical
     texts identical predictions, so counting them separately would fake evidence in the gate's test.
     """
     eligible = eligible_feedback_groups(records, min_corrections=min_corrections)
-    by_merchant: dict[str, dict[str, str]] = {m: {} for m in eligible}  # transaction key -> text
+    by_merchant: dict[str, dict[str, str]] = {m: {} for m in eligible}  # occurrence key -> text
     repeats: dict[tuple[str, str], int] = defaultdict(int)
     for item in records:
         merchant = item.merchant_norm.strip().lower()
@@ -113,18 +115,16 @@ def split_validated_feedback(
         text = (item.description or item.merchant_norm).strip()
         if group is None or item.user_label.strip() != group[0] or not text:
             continue
-        key = item.txn_id
-        if not key:  # no transaction id (CSV input): the n-th occurrence of this text
-            repeats[(merchant, text)] += 1
-            key = f"{text}#{repeats[(merchant, text)]}"
-        by_merchant[merchant][key] = text
+        repeats[(merchant, text)] += 1
+        by_merchant[merchant][f"{text}#{repeats[(merchant, text)]}"] = text
 
     train: list[tuple[str, str]] = []
     validation: list[HeldOutExample] = []
     for merchant, texts in by_merchant.items():
         label = eligible[merchant][0]
-        ranked = sorted(texts, key=lambda k: (_hash_unit(merchant, k), k))
-        cut = sum(_hash_unit(merchant, k) < holdout_fraction for k in ranked)
+        side = {k: _hash_unit(merchant, label, k) for k in texts}
+        ranked = sorted(texts, key=lambda k: (side[k], k))
+        cut = sum(side[k] < holdout_fraction for k in ranked)
         cut = min(max(cut, 1), len(ranked) - 1) if len(ranked) > 1 else 0
         train_texts = [texts[k] for k in ranked[cut:]]
         train.extend((text, label) for text in train_texts)
