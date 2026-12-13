@@ -25,7 +25,10 @@ export const qk = {
   },
   wallets: {
     all: ['wallets'] as const,
-    detail: (id: string) => ['wallets', 'detail', id] as const,
+    /** One wallet's daily balances, or every wallet's when no id is given. */
+    history: (days: number, id?: string) => ['wallets', 'history', id ?? null, days] as const,
+    preview: (fromId: string, toId: string, amountMinor: number) =>
+      ['wallets', 'preview', fromId, toId, amountMinor] as const,
   },
   categories: { all: ['categories'] as const },
   transactions: {

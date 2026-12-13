@@ -2,7 +2,7 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import * as Popover from '@radix-ui/react-popover';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { forwardRef, type ComponentPropsWithoutRef, type ReactNode } from 'react';
+import { forwardRef, useRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
 import { cn } from '../../lib/cn';
 
@@ -115,6 +115,31 @@ export function Hint({
           side={side}
           sideOffset={6}
           className="z-50 max-w-64 rounded-xs bg-ink px-2 py-1 text-caption text-paper data-[state=delayed-open]:animate-fade-in"
+        >
+          {content}
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
+
+/** The full text of a truncated one-line element, on hover or focus, only when it is cut off. */
+export function TruncatedHint({ content, children }: { content: ReactNode; children: ReactNode }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const isCut = () => ref.current !== null && ref.current.scrollWidth > ref.current.clientWidth;
+  return (
+    <Tooltip.Root open={open} onOpenChange={(next) => setOpen(next && isCut())}>
+      <Tooltip.Trigger asChild ref={ref}>
+        {children}
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content
+          side="top"
+          align="start"
+          sideOffset={6}
+          collisionPadding={12}
+          className="z-50 max-w-72 rounded-xs bg-ink px-2 py-1 text-caption break-words text-paper data-[state=delayed-open]:animate-fade-in"
         >
           {content}
         </Tooltip.Content>

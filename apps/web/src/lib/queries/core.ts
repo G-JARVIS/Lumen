@@ -1,5 +1,5 @@
 /** Session-adjacent resources: me, wallets (+ transfers), categories, notifications, demo data. */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { api, unwrap } from '../api/client';
 import type { components } from '../api/schema';
@@ -9,6 +9,8 @@ import { invalidateAll, optimisticPatch } from './optimistic';
 
 type S = components['schemas'];
 export type Wallet = S['WalletResponse'];
+export type WalletHistory = S['WalletBalanceHistoryResponse'];
+export type TransferResult = S['TransferResponse'];
 export type Category = S['CategoryResponse'];
 export type Notification = S['NotificationResponse'];
 
@@ -50,6 +52,30 @@ export function useWallets() {
   });
 }
 
+/** End-of-day balances of every wallet, for the sparklines. */
+export function useWalletsHistory(days = 30) {
+  return useQuery({
+    queryKey: qk.wallets.history(days),
+    queryFn: ({ signal }) =>
+      unwrap(api.GET('/api/v1/wallets/balance-history', { params: { query: { days } }, signal })),
+  });
+}
+
+/** End-of-day balances of one wallet. */
+export function useWalletHistory(id: string, days: number) {
+  return useQuery({
+    queryKey: qk.wallets.history(days, id),
+    queryFn: ({ signal }) =>
+      unwrap(
+        api.GET('/api/v1/wallets/{wallet_id}/balance-history', {
+          params: { path: { wallet_id: id }, query: { days } },
+          signal,
+        }),
+      ),
+    placeholderData: keepPreviousData,
+  });
+}
+
 export function useCreateWallet() {
   const qc = useQueryClient();
   return useMutation({
@@ -69,15 +95,26 @@ export function useUpdateWallet() {
   });
 }
 
-export function useTransferPreview() {
-  return useMutation({
-    mutationFn: ({ fromId, body }: { fromId: string; body: S['TransferRequest'] }) =>
+/**
+ * Both balances after a transfer, without making it. A read despite being a POST, so it is a query:
+ * it follows the form as it changes and drops answers for values already replaced.
+ */
+export function useTransferPreview(
+  p: { fromId: string; toId: string; amountMinor: number } | null,
+) {
+  return useQuery({
+    queryKey: qk.wallets.preview(p?.fromId ?? '', p?.toId ?? '', p?.amountMinor ?? 0),
+    queryFn: ({ signal }) =>
       unwrap(
         api.POST('/api/v1/wallets/{wallet_id}/transfer/preview', {
-          params: { path: { wallet_id: fromId } },
-          body,
+          params: { path: { wallet_id: p!.fromId } },
+          body: { to_wallet_id: p!.toId, amount_minor: p!.amountMinor },
+          signal,
         }),
       ),
+    enabled: p !== null,
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

@@ -1,6 +1,6 @@
 import { format, subDays } from 'date-fns';
 import { useMemo } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 
 import { ReviewPanel } from '../components/ai/ReviewPanel';
 import { useInsightActions } from '../components/ai/useInsightActions';
@@ -10,6 +10,7 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
 import { Button } from '../components/ui/button';
 import { InlineError, LoadState, Panel, fromQuery } from '../components/ui/panel';
+import { NetWorthInfo } from '../components/wallets/NetWorthInfo';
 import { BentoCell, BentoGrid } from '../components/widgets/Bento';
 import { BudgetTides } from '../components/widgets/BudgetTides';
 import { ForecastRibbon } from '../components/widgets/ForecastRibbon';
@@ -104,6 +105,7 @@ function Kpis({ today }: { today: Date }) {
         <StatCard
           label="Net worth"
           minor={s.net_worth_minor}
+          info={<NetWorthInfo assets={s.assets_minor} liabilities={s.liabilities_minor} />}
           footnote={
             wallets.data
               ? `Across ${activeWallets} wallet${activeWallets === 1 ? '' : 's'}`
@@ -146,7 +148,6 @@ function Kpis({ today }: { today: Date }) {
 }
 
 function WalletsPanel() {
-  const navigate = useNavigate();
   const wallets = useWallets();
   return (
     <Panel
@@ -182,12 +183,7 @@ function WalletsPanel() {
               .sort((a, b) => b.balance_minor - a.balance_minor)
               .slice(0, 3)
               .map((w) => (
-                <WalletCard
-                  key={w.id}
-                  wallet={w}
-                  onOpen={() => navigate(`/transactions?wallet=${w.id}`)}
-                  className="p-4"
-                />
+                <WalletCard key={w.id} wallet={w} to={`/wallets/${w.id}`} className="h-auto p-4" />
               ))}
           </div>
         )}

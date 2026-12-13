@@ -1,71 +1,149 @@
-import { useNavigate } from 'react-router';
+import { ArrowLeftRight, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router';
 
 import { PageHeader } from '../components/layout/PageHeader';
 import { EmptyState } from '../components/layout/states';
+import { Button } from '../components/ui/button';
 import { LoadState, fromQuery } from '../components/ui/panel';
-import { WalletCard, WalletCardSkeleton } from '../components/widgets/WalletCard';
+import { useRestoreWallet } from '../components/wallets/ArchiveWallet';
+import { NetWorthInfo } from '../components/wallets/NetWorthInfo';
+import { TransferModal } from '../components/wallets/TransferModal';
+import { WalletFormModal } from '../components/wallets/WalletFormModal';
+import {
+  WalletCard,
+  WalletCardSkeleton,
+  WalletKind,
+  walletGridClass,
+} from '../components/widgets/WalletCard';
 import { formatMoney } from '../lib/money';
-import { useWallets, type Wallet } from '../lib/queries';
+import { useWallets, useWalletsHistory, type Wallet } from '../lib/queries';
+import { byTypeThenName, netWorthOf } from '../lib/wallets';
 
-const ORDER: Record<Wallet['type'], number> = {
-  bank: 0,
-  savings: 1,
-  upi: 2,
-  credit_card: 3,
-  cash: 4,
-};
+const rupees = (minor: number) => formatMoney(minor, { paise: 'never' });
 
-/** Net worth as the API computes it: the sum of every wallet's ledger-derived balance. */
-export const netWorth = (list: readonly Wallet[]) =>
-  list.reduce((sum, w) => sum + w.balance_minor, 0);
+function NetWorthLine({ wallets }: { wallets: Wallet[] }) {
+  const { assets, liabilities, net } = netWorthOf(wallets);
+  return (
+    <>
+      Net worth <span className="num font-medium text-ink">{rupees(net)}</span>{' '}
+      <NetWorthInfo assets={assets} liabilities={liabilities} />{' '}
+      <span className="num">
+        {rupees(assets)} in assets, {rupees(liabilities)} owed
+      </span>
+    </>
+  );
+}
+
+function ArchivedWallets({ wallets }: { wallets: Wallet[] }) {
+  const { restore, isPending } = useRestoreWallet();
+  if (wallets.length === 0) return null;
+  return (
+    <section aria-labelledby="archived-h" className="mt-10">
+      <h2 id="archived-h" className="text-h3 font-semibold">
+        Archived
+      </h2>
+      <p className="mt-0.5 text-body-sm text-ink-muted">Kept with their history, not counted.</p>
+      <ul className="mt-3 divide-y divide-hairline rounded-md border border-hairline bg-surface">
+        {wallets.map((w) => (
+          <li key={w.id} className="flex items-center justify-between gap-4 px-4 py-3">
+            <div className="min-w-0">
+              <Link
+                to={`/wallets/${w.id}`}
+                className="block truncate text-body-sm font-medium text-ink hover:underline"
+              >
+                {w.name}
+              </Link>
+              <p className="text-caption text-ink-muted">
+                <WalletKind wallet={w} />
+              </p>
+            </div>
+            <Button
+              size="sm"
+              disabled={isPending}
+              onClick={() => restore(w)}
+              aria-label={`Restore ${w.name}`}
+            >
+              Restore
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export default function WalletsPage() {
-  const navigate = useNavigate();
   const wallets = useWallets();
-  const active = (wallets.data ?? []).filter((w) => !w.is_archived);
+  const history = useWalletsHistory(30);
+  const [adding, setAdding] = useState(false);
+  const [transferring, setTransferring] = useState(false);
+  const all = wallets.data ?? [];
+  const active = all.filter((w) => !w.is_archived).sort(byTypeThenName);
+  const trends = new Map(
+    (history.data ?? []).map((h) => [h.wallet_id, h.points.map((p) => p.balance_minor)]),
+  );
+  const addButton = (
+    <Button variant="primary" onClick={() => setAdding(true)}>
+      <Plus aria-hidden />
+      Add wallet
+    </Button>
+  );
 
   return (
     <>
       <PageHeader
         title="Wallets"
         description={
-          wallets.data
-            ? `Net worth ${formatMoney(netWorth(active))} across ${active.length} wallet${active.length === 1 ? '' : 's'}. Balances come from the ledger.`
-            : 'Balances derived from the ledger, and credit utilisation.'
+          wallets.data ? (
+            <NetWorthLine wallets={all} />
+          ) : (
+            'What each account holds, worked out from its transactions.'
+          )
+        }
+        actions={
+          <>
+            <Button onClick={() => setTransferring(true)}>
+              <ArrowLeftRight aria-hidden />
+              Transfer
+            </Button>
+            {addButton}
+          </>
         }
       />
       <LoadState
         state={fromQuery(wallets)}
         errorTitle="Wallets could not be loaded"
         skeleton={
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {[0, 1, 2].map((i) => (
+          <div className={walletGridClass(4)}>
+            {[0, 1, 2, 3].map((i) => (
               <WalletCardSkeleton key={i} />
             ))}
           </div>
         }
-        isEmpty={(d) => d.every((w) => w.is_archived)}
+        isEmpty={() => active.length === 0}
         empty={
           <EmptyState
             illustration="ledger"
             title="No active wallets"
-            body="Archived wallets keep their history but are hidden here."
+            body="Add a bank account, UPI or cash wallet, or restore an archived one."
+            action={addButton}
           />
         }
       >
-        {(list) => (
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 [&>*]:min-w-0">
-            {list
-              .filter((w) => !w.is_archived)
-              .sort((a, b) => ORDER[a.type] - ORDER[b.type] || a.name.localeCompare(b.name))
-              .map((w) => (
-                <li key={w.id}>
-                  <WalletCard wallet={w} onOpen={() => navigate(`/transactions?wallet=${w.id}`)} />
-                </li>
-              ))}
+        {() => (
+          <ul className={walletGridClass(active.length)}>
+            {active.map((w) => (
+              <li key={w.id}>
+                <WalletCard wallet={w} to={`/wallets/${w.id}`} history={trends.get(w.id)} />
+              </li>
+            ))}
           </ul>
         )}
       </LoadState>
+      <ArchivedWallets wallets={all.filter((w) => w.is_archived)} />
+      <WalletFormModal open={adding} onOpenChange={setAdding} />
+      <TransferModal open={transferring} onOpenChange={setTransferring} wallets={all} />
     </>
   );
 }

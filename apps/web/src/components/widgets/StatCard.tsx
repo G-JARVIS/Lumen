@@ -88,6 +88,8 @@ interface StatCardProps {
   /** Screen-reader description of the trend, e.g. "Last 6 months: ₹… to ₹…". */
   trendLabel?: string;
   footnote?: ReactNode;
+  /** Beside the label, e.g. a button whose tooltip explains the figure. */
+  info?: ReactNode;
   className?: string;
 }
 
@@ -101,6 +103,7 @@ export function StatCard({
   trendTone = 'ink',
   trendLabel,
   footnote,
+  info,
   className,
 }: StatCardProps) {
   return (
@@ -111,7 +114,10 @@ export function StatCard({
       )}
     >
       <div className="flex items-start justify-between gap-3">
-        <p className="text-body-sm font-medium text-ink-muted">{label}</p>
+        <div className="flex items-center gap-1">
+          <p className="text-body-sm font-medium text-ink-muted">{label}</p>
+          {info}
+        </div>
         {trend && trend.length > 1 ? (
           <Sparkline values={trend} tone={trendTone} className="-mt-1 w-24 shrink-0" />
         ) : null}

@@ -10,13 +10,11 @@ import { Field } from '../components/ui/field';
 import { Input, Select, Textarea } from '../components/ui/input';
 import { SegmentedControl } from '../components/ui/segmented';
 import { SlideOver } from '../components/ui/sheet';
+import { OverdraftNotice } from '../components/wallets/OverdraftNotice';
+import { occurredAtFor, todayLocal } from '../lib/dates';
 import { formatMoney, parseMoney } from '../lib/money';
 import { useCategories, useCreateTransaction, useWallets } from '../lib/queries';
-
-const todayLocal = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+import { overdraftFor } from '../lib/wallets';
 
 export const addTransactionSchema = z.object({
   type: z.enum(['expense', 'income']),
@@ -34,13 +32,6 @@ export const addTransactionSchema = z.object({
   description: z.string().max(2000),
 });
 export type AddTransactionValues = z.infer<typeof addTransactionSchema>;
-
-/** A date picked today records the current time; another day records local noon of that day. */
-export function occurredAtFor(date: string): string {
-  if (date === todayLocal()) return new Date().toISOString();
-  const [y, m, d] = date.split('-').map(Number);
-  return new Date(y, m - 1, d, 12, 0, 0).toISOString();
-}
 
 export function AddTransactionSheet({
   open,
@@ -81,6 +72,11 @@ export function AddTransactionSheet({
     },
   });
   const { register, handleSubmit, control, reset, formState, setError, setValue, getValues } = form;
+  const [type, amount, walletId] = form.watch(['type', 'amount', 'wallet_id']);
+  const wallet = activeWallets.find((w) => w.id === walletId);
+  // Warns before saving; the API refuses it only for a wallet set to no-overdraft.
+  const overdraft =
+    wallet && type === 'expense' ? overdraftFor(wallet, parseMoney(amount) ?? 0) : null;
 
   useEffect(() => {
     if (open) {
@@ -137,6 +133,7 @@ export function AddTransactionSheet({
             type="submit"
             form="add-transaction"
             loading={formState.isSubmitting}
+            disabled={overdraft?.blocked}
           >
             Add transaction
           </Button>
@@ -186,6 +183,8 @@ export function AddTransactionSheet({
             ))}
           </Select>
         </Field>
+
+        {wallet && overdraft ? <OverdraftNotice wallet={wallet} overdraft={overdraft} /> : null}
 
         <Field label="Category" hint="Optional — leave empty to let the model suggest one">
           <Select {...register('category_id')} disabled={categories.isPending}>

@@ -55,6 +55,10 @@ export const routes: RouteObject[] = [
                   { index: true, lazy: page(() => import('../pages/DashboardPage'), 'default') },
                   { path: '/wallets', lazy: page(() => import('../pages/WalletsPage'), 'default') },
                   {
+                    path: '/wallets/:walletId',
+                    lazy: page(() => import('../pages/WalletDetailPage'), 'default'),
+                  },
+                  {
                     path: '/transactions',
                     lazy: page(() => import('../pages/TransactionsPage'), 'default'),
                   },

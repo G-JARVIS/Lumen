@@ -36,7 +36,7 @@ import {
 } from '../components/widgets/StatCard';
 import { SubscriptionCard, SubscriptionCardSkeleton } from '../components/widgets/SubscriptionCard';
 import { TransactionRow, TransactionRowSkeleton } from '../components/widgets/TransactionRow';
-import { WalletCard, WalletCardSkeleton } from '../components/widgets/WalletCard';
+import { WalletCard, WalletCardSkeleton, walletGridClass } from '../components/widgets/WalletCard';
 import { setTheme } from '../design/theme';
 import { ApiError } from '../lib/api/errors';
 import * as fx from './fixtures';
@@ -205,8 +205,8 @@ export default function ComponentsPage() {
                       <WalletCard
                         key={w.id}
                         wallet={w}
-                        onOpen={() => toast(w.name)}
-                        className="p-4"
+                        to="/dev/components"
+                        className="h-auto p-4"
                       />
                     ))
                 )}
@@ -275,7 +275,7 @@ export default function ComponentsPage() {
         title="Wallets and transactions"
         lede="All five wallet types, and rows for every AI band plus income, transfer and a user-corrected row."
       >
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+        <div className={walletGridClass(fx.wallets.length)}>
           {state === 'loading'
             ? fx.wallets.map((w) => <WalletCardSkeleton key={w.id} />)
             : fx.wallets.map((w) => <WalletCard key={w.id} wallet={w} />)}

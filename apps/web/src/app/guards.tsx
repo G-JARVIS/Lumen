@@ -48,7 +48,8 @@ export function OnboardingGate() {
       </div>
     );
   }
-  if (wallets.data.filter((w) => !w.is_archived).length === 0) {
+  // Archived wallets count: the Wallets page is where they are restored.
+  if (wallets.data.length === 0) {
     return <Navigate to="/onboarding" replace />;
   }
   return <Outlet />;

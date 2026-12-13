@@ -240,6 +240,17 @@ describe('route guards', () => {
     expect(router.state.location.pathname).toBe('/onboarding');
   });
 
+  it('keeps a user whose wallets are all archived in the app, where they can restore one', async () => {
+    session.signIn('token', TEST_USER);
+    signedInApi({
+      'GET /api/v1/wallets': [{ ...TEST_WALLET, is_archived: true }],
+      'GET /api/v1/wallets/balance-history': [],
+    });
+    renderApp('/wallets');
+    expect(await screen.findByText('No active wallets')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore HDFC Savings' })).toBeEnabled();
+  });
+
   it.each([
     ['/budgets', '/budgets'],
     ['/transactions?type=income', '/transactions?type=income'],

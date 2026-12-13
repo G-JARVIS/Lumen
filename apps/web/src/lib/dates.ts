@@ -50,6 +50,16 @@ export function sameDaysLastMonth(today: Date): DayRange {
   return { from: prev, to: setDate(prev, day) };
 }
 
+/** Today as `yyyy-MM-dd` in local time (the default and the maximum of the form date fields). */
+export const todayLocal = () => format(new Date(), 'yyyy-MM-dd');
+
+/** A date picked today records the current time; another day records local noon of that day. */
+export function occurredAtFor(date: string): string {
+  if (date === todayLocal()) return new Date().toISOString();
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d, 12, 0, 0).toISOString();
+}
+
 /** `yyyy-MM-dd` ↔ local Date at midnight (URL params). */
 export const dayParam = (d: Date) => format(d, 'yyyy-MM-dd');
 export function parseDayParam(s: string | null): Date | null {
