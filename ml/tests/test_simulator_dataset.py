@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from datetime import date
 
+import pytest
 from ml.data.schema import CategoryMapper
 from ml.data.simulator import generate_labelled_dataset
 
 
+@pytest.mark.slow
 def test_generate_labelled_dataset_50k_reproducible() -> None:
     rows_a = generate_labelled_dataset(
         target_rows=50_500,

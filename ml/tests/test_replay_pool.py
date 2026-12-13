@@ -130,6 +130,7 @@ def test_generator_keeps_true_label_and_is_seeded() -> None:
 _REAL_FILES = [POOL_PATH, MANIFEST_PATH, *TRAINING_FILES]
 
 
+@pytest.mark.artifacts
 @pytest.mark.skipif(
     not all(p.is_file() for p in _REAL_FILES),
     reason="replay pool or training data not built locally (python -m ml.data.replay build)",

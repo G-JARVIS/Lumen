@@ -20,6 +20,8 @@ from ml.registry.lifecycle import (
     run_retrain,
 )
 
+pytestmark = pytest.mark.slow  # every test opens a real MLflow store
+
 
 @pytest.fixture
 def registry(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Registry:

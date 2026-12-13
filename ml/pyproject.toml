@@ -85,3 +85,8 @@ ignore_missing_imports = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = [".."]
+# CI runs: pytest ml/tests -m "not artifacts and not slow"
+markers = [
+    "artifacts: needs trained model files that are not in Git (README, 'ML artifacts')",
+    "slow: takes several seconds (real MLflow store, 50,000-row dataset)",
+]

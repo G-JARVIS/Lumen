@@ -41,6 +41,7 @@ def test_training_and_eval_scripts_log_to_mlflow(script: str) -> None:
     assert "finalize" in calls, f"{script} never finalises its guard (no MLflow run)"
 
 
+@pytest.mark.slow
 def test_guard_logs_params_metrics_hashes_commit_and_artifacts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

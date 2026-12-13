@@ -36,6 +36,7 @@ def scratch(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return tmp_path / "_scratch"
 
 
+@pytest.mark.artifacts
 @pytest.mark.parametrize("retune", [False, True])
 def test_anomaly_evaluation_leaves_committed_files_byte_identical(
     scratch: Path, retune: bool
@@ -56,6 +57,7 @@ def test_anomaly_evaluation_leaves_committed_files_byte_identical(
         assert result["config"].zscore_threshold == 11.23
 
 
+@pytest.mark.artifacts
 def test_promote_shows_config_diff_and_declining_keeps_committed_files(
     scratch: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -143,7 +145,7 @@ def test_every_ml_script_that_writes_files_uses_the_output_guard() -> None:
     offenders = []
     for path in sorted((REPO / "ml").rglob("*.py")):
         rel = path.relative_to(REPO).as_posix()
-        if rel.startswith(("ml/.venv/", "ml/tests/", "ml/notebooks/")) or rel in _EXEMPT:
+        if rel.startswith(("ml/.venv/", "ml/build/", "ml/tests/", "ml/notebooks/")) or rel in _EXEMPT:
             continue
         source = path.read_text(encoding="utf-8")
         if _writes_files(ast.parse(source)) and "ml.output_guard" not in source:

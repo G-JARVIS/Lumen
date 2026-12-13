@@ -58,6 +58,7 @@ SALARY_MENTIONING_DEBITS = [
 ]
 
 
+@pytest.mark.artifacts
 @pytest.mark.parametrize("text", SALARY_CREDITS + INTEREST_CREDITS)
 def test_salary_and_interest_credits_are_income(text: str) -> None:
     (pred,) = model().predict_detailed([text], directions=[Direction.CREDIT])
@@ -65,12 +66,14 @@ def test_salary_and_interest_credits_are_income(text: str) -> None:
     assert pred.top_features and pred.top_features[0].startswith("rule:")
 
 
+@pytest.mark.artifacts
 @pytest.mark.parametrize("text", REFUND_CASHBACK_CREDITS)
 def test_refund_and_cashback_credits_stay_in_the_credit_labels(text: str) -> None:
     (pred,) = model().predict_detailed([text], directions=[Direction.CREDIT])
     assert pred.label in CREDIT_LABELS
 
 
+@pytest.mark.artifacts
 @pytest.mark.parametrize("text", SALARY_MENTIONING_DEBITS)
 def test_debits_that_mention_salary_are_never_income(text: str) -> None:
     (pred,) = model().predict_detailed([text], directions=[Direction.DEBIT])
@@ -86,6 +89,7 @@ def test_api_transaction_types_map_to_directions() -> None:
         as_direction("transfer")
 
 
+@pytest.mark.artifacts
 def test_no_direction_reproduces_the_unrestricted_prediction() -> None:
     texts = (
         SALARY_CREDITS
@@ -108,6 +112,7 @@ def test_no_direction_reproduces_the_unrestricted_prediction() -> None:
     assert m.predict(texts) == [p.as_tuple() for p in m.predict_detailed(texts)]
 
 
+@pytest.mark.artifacts
 def test_credit_whose_text_looks_like_spend_is_a_conflict_and_never_auto_applied() -> None:
     # Without a direction, a merchant-looking credit is categorised as spend.
     m = model()
