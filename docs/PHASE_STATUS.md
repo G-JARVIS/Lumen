@@ -1,5 +1,15 @@
 # Lumen Phase Status
 
+Verification notes from Phase 8 on. Phases 1 to 7 are covered by their ADRs. Phase 9b has no section here; see [ADR-0013](adr/ADR-0013-phase-9b-direction-imports-auth-personas.md).
+
+**How to read the figures.** Each phase records what was measured on its own date. On 2026-12-13 every figure in this file was checked against the current reports and code:
+
+- *re-measured*: run again on 2026-12-13 with the same result, or with the new result given;
+- *(not re-measured)*: only true of the code and date of that phase;
+- test counts are those of their phase. The current counts are in [Phase 9g](#phase-9g--hardening).
+
+Commits are named by their subject line. All model figures come from simulated users unless a line says otherwise.
+
 ## Phase 8 — Anomaly Detection, Recurring Payment Detection & Insights Integration
 - **Status**: Verified (Synthetic + Integration + Smoke Gate)
 - **Date**: 2026-12-06
@@ -11,15 +21,15 @@
 - **API & Persistence** ([0004_insights_and_recurring.py](../apps/api/alembic/versions/0004_insights_and_recurring.py), [insight_service.py](../apps/api/src/lumen_api/services/insight_service.py), [insights.py](../apps/api/src/lumen_api/api/routes/insights.py)): `insights`, `insight_feedback`, `user_anomaly_preferences`, and `recurring_candidates` tables; `TransactionCreated` Celery + inline pipeline with dedupe, daily alert cap, feedback down-weighting, and `GET /api/v1/insights`, `POST /api/v1/insights/{id}/feedback`, `GET /api/v1/recurring/detected`, `POST /api/v1/recurring/{id}/confirm|reject`.
 
 ### What Was Verified (Commands & Results)
-- `ml/.venv/Scripts/python.exe -m pytest ml/tests -q` -> **78 passed** (including `test_anomaly_detectors.py` and `test_recurring_detector.py`).
-- `ml/.venv/Scripts/python.exe -m ml.models.anomaly.evaluate` -> **Synthetic-only** 90 held-out test users: `Frugal Union` `PR-AUC=0.3562 (0.2926–0.4245)`, `Event Recall=67.7%`, `FP/user/month=1.93` (2% budget) / `1.62` (native). Credit-card benchmark (`creditcard.csv`): `IsolationForest PR-AUC=0.0282`, `LogisticRegression PR-AUC=0.7683`.
-- `ml/.venv/Scripts/python.exe -m ml.models.recurring.evaluate` -> **Synthetic-only** 30 users: `Precision=98.4%`, `Recall=100.0%`, `Next-Date MAE=0.00 days`.
+- `ml/.venv/Scripts/python.exe -m pytest ml/tests -q` -> **78 passed** at the time (including `test_anomaly_detectors.py` and `test_recurring_detector.py`).
+- `ml/.venv/Scripts/python.exe -m ml.models.anomaly.evaluate` -> **Synthetic-only** 90 held-out test users: `Frugal Union` `PR-AUC=0.3562 (0.2926–0.4245)`, `Event Recall=67.7%`, `FP/user/month=1.93` (2% budget) / `1.62` (native); superseded by Phase 8c. Credit-card benchmark (`creditcard.csv`): `IsolationForest PR-AUC=0.0282`, `LogisticRegression PR-AUC=0.7683` (re-measured, unchanged).
+- `ml/.venv/Scripts/python.exe -m ml.models.recurring.evaluate` -> **Synthetic-only** 30 users: `Precision=98.4%`, `Recall=100.0%`, `Next-Date MAE=0.00 days`. Re-measured with the later merchant filter: precision 100.0%, the rest unchanged.
 - `apps/api`: `mypy src` (`0` errors), `ruff check`, `pytest` (all passing including `test_insights_and_recurring.py`).
-- Docker Compose 60-day smoke gate (`postgres`, `redis`, `api`, `worker`): verified end-to-end 60-day simulation producing `insights` and `recurring_candidates`.
+- Docker Compose 60-day smoke gate (`postgres`, `redis`, `api`, `worker`): verified end-to-end 60-day simulation producing `insights` and `recurring_candidates` *(not re-measured)*.
 
 ### Deferred & Known Limitations
 - **Real-data validation deferred**: `ml/data/raw/moneydata/` is not present; recurring detection has been validated on synthetic subscriptions only.
-- **Synthetic anomaly labels only**: Simulator-injected anomalies (`2.19%` prevalence) are synthetic; `odd_hour` (`0–2.4%` recall) is not reliably detected and is excluded from user-facing claims.
+- **Synthetic anomaly labels only**: Simulator-injected anomalies (`2.19%` prevalence) are synthetic; `odd_hour` (`0–2.4%` recall; re-measured: 0% in production, 2.4% with the Isolation Forest) is not reliably detected and is excluded from user-facing claims.
 
 ---
 
@@ -33,11 +43,11 @@
 - **Recurring merchant filter** ([detector.py](../ml/models/recurring/detector.py)): narrations whose every token is generic/non-merchant (`bill`, `payment`, `transfer`, `upi`, `neft`, `autopay`, …) or numeric are rejected; specific merchants containing such words (e.g. `bescom bill payment`) are kept.
 - **Graded recurring confidence**: `0.30·regularity + 0.20·interval stability (std of gap residuals) + 0.25·amount stability (CV) + 0.25·occurrences (gaps/(gaps+2))`; strictly < 1.0.
 
-### What Was Verified (Commands & Results, measured 2026-12-09)
+### What Was Verified (Commands & Results, measured 2026-12-09; not re-measured unless marked)
 - `ml/.venv/Scripts/python.exe -m pytest ml/tests -q` -> **101 passed** (new: low-history boundary at `min_merchant_txns`, `Others` never flagged, combined severity/low-confidence, IF reason gating, generic narrations rejected, confidence monotone in occurrences / interval variance / amount stability and < 1.0).
 - `ruff check` + `black --check` clean on all touched ML files; `mypy --strict` on `ml/models/anomaly` + `ml/models/recurring`: no new errors (7 pre-existing: missing sklearn/joblib stubs + one `joblib.load` `Any` return).
 - `apps/api`: `mypy src` -> 0 errors in 70 files; `ruff check .` -> clean; `REDIS_URL=redis://localhost:6379/15 pytest` -> **40 passed** (incl. `test_insights_and_recurring.py`, isolation tests).
-- `ml.models.recurring.evaluate` (**synthetic only**, 30 users): Precision **100.0%** (was 98.4%), Recall **100.0%**, Next-date MAE **0.00 days**.
+- `ml.models.recurring.evaluate` (**synthetic only**, 30 users): Precision **100.0%** (was 98.4%), Recall **100.0%**, Next-date MAE **0.00 days** (re-measured, unchanged).
 - **Synthetic insight replay** (12 simulated users = 3 personas × seeds 101/202/303/404, 90 days, production Frugal Union + recurring suppression + daily cap per simulated day, simulator category hints; same script run on `HEAD` and on Phase 8b):
 
   | | Phase 8 (`HEAD`) | Phase 8b |
@@ -68,19 +78,19 @@
 - **`odd_hour` recall**: not reliably detected (Phase 8 synthetic eval reported 0–2.4% recall); still excluded from user-facing claims. Not re-measured in 8b.
 - **Fuel / rent false-positive recheck**: in the 8b replay, **19 of 21** false-positive `amount_spike` alerts are fuel (hpcl 8, bpcl 6, indianoil 5) scored against a Transport baseline dominated by small ride fares; rent produced 0. Needs a fuel-aware baseline (sub-category or merchant-group) before user-facing launch.
 - **MoneyData validation**: `ml/data/raw/moneydata/` still absent; anomaly and recurring detection remain validated on synthetic data only.
-- **Phase 6 acceptance run**: still outstanding.
+- **Phase 6 acceptance run**: still outstanding. Nothing in the repository defines what it has to show.
 - **Own-data categoriser evaluation**: categoriser not yet evaluated on the user's own labelled transactions.
-- **Anomaly evaluation not re-measured for 8b**: `python -m ml.models.anomaly.evaluate` re-tunes `zscore_threshold` from a fixed alert budget and **overwrites** `ml/config/anomaly_thresholds.yaml` (dropping `min_merchant_txns`) and `ml/artifacts/anomaly/iforest_v1.joblib`. Run during 8b it re-tuned 11.23 → 4.72 (budget re-spent once low-confidence scores became zero) and then crashed printing `₹` on a cp1252 console; both files were restored to `HEAD`. Phase 8 Frugal Union metrics therefore predate 8b. Fix the script (write tuned thresholds to a candidate file, UTF-8 output, preserve keys) before re-measuring and deciding on a re-tune.
-- **Daily alert cap keyed on wall-clock day**: a 90-day backfill produces at most `daily_alert_cap_per_user` (2) insights, as seen in the end-to-end run.
-- **Categorise vs analyse ordering (unverified risk)**: Celery runs `categorize_transaction` and `analyze_transaction_insights` concurrently; a transaction analysed before categorisation is treated as `Others` and, after 8b, never yields an amount-spike alert. Verify ordering or chain the tasks.
-- **Pre-existing lint drift**: 11 `apps/api` files fail `black --check` (ingestion/repository modules from earlier phases; not touched in 8b). Host-run API tests need `REDIS_URL` pointing at a reachable Redis (the default `redis://redis:6379` only resolves inside Compose).
+- **Anomaly evaluation not re-measured for 8b** (closed in 8c: the script writes to scratch, and the evaluation was re-measured): `python -m ml.models.anomaly.evaluate` re-tuned `zscore_threshold` from a fixed alert budget and **overwrote** `ml/config/anomaly_thresholds.yaml` (dropping `min_merchant_txns`) and `ml/artifacts/anomaly/iforest_v1.joblib`. Run during 8b it re-tuned 11.23 → 4.72 (budget re-spent once low-confidence scores became zero) and then crashed printing `₹` on a cp1252 console; both files were restored to `HEAD`. Phase 8 Frugal Union metrics therefore predate 8b. Fix the script (write tuned thresholds to a candidate file, UTF-8 output, preserve keys) before re-measuring and deciding on a re-tune.
+- **Daily alert cap keyed on wall-clock day** (closed in 8c: the cap counts by the transaction's local day): a 90-day backfill produces at most `daily_alert_cap_per_user` (2) insights, as seen in the end-to-end run.
+- **Categorise vs analyse ordering (unverified risk)** (closed in 8c: the tasks are chained): Celery runs `categorize_transaction` and `analyze_transaction_insights` concurrently; a transaction analysed before categorisation is treated as `Others` and, after 8b, never yields an amount-spike alert. Verify ordering or chain the tasks.
+- **Pre-existing lint drift** (closed in 8c: the files were formatted, and the tests need no Redis): 11 `apps/api` files fail `black --check` (ingestion/repository modules from earlier phases; not touched in 8b). Host-run API tests need `REDIS_URL` pointing at a reachable Redis (the default `redis://redis:6379` only resolves inside Compose).
 
 ## Phase 8c — Cleanup Before Frontend (alert cap, pipeline order, eval safety, re-measure, false alarms, hermetic tests, formatting, git)
 - **Status**: Verified (unit + integration + synthetic eval/replay + Docker Compose end-to-end); deferred items listed below
 - **Date**: 2026-12-09
 - **Decision record**: [ADR-0010](adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md)
 
-### Phase gates (measured 2026-12-09, at the final code commit)
+### Phase gates (measured 2026-12-09, at the final code commit; not re-measured)
 - `apps/api`:
   - `ruff check .` -> clean;
   - `black --check .` -> 97 files unchanged;
@@ -96,7 +106,10 @@
 - `apps/web` was not touched in 8c, and its gates were not re-run.
 
 ### Item 4 — Phase 8 anomaly evaluation re-measured (**synthetic only**, measured 2026-12-09)
-- Command: `ml/.venv/Scripts/python.exe -m ml.models.anomaly.evaluate` (no `--retune`, no `--promote`) at commit `5ed7fc0`; 12 min 32 s; exit 0. Outputs went to `ml/artifacts/_scratch/anomaly_eval/`; the report was then copied to [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md).
+
+> These tables are from before the Rs 500 duplicate floor (item 5), which changed the duplicate and union rows. The current figures are in [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md); a run on 2026-12-13 reproduced that report exactly.
+
+- Command: `ml/.venv/Scripts/python.exe -m ml.models.anomaly.evaluate` (no `--retune`, no `--promote`) at "fix(ml): evaluation/training scripts write to _scratch" ([ADR-0010](adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md)); 12 min 32 s; exit 0. Outputs went to `ml/artifacts/_scratch/anomaly_eval/`; the report was then copied to [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md).
 - **Thresholds unchanged**: `sha256sum -c` on `ml/config/anomaly_thresholds.yaml` and `ml/artifacts/anomaly/iforest_v1.joblib` before/after the run -> both `OK` (byte-identical). `zscore_threshold=11.23` (tuned on validation users), `min_merchant_txns=5`, `cold_start_min_category_txns=20`.
 - Cohort: **90 held-out test users** (30 per persona), 60-day baseline + 30-day eval window, anomaly prevalence 2.19%. Production runs **e. Frugal Union** (Isolation Forest disabled).
 
@@ -139,7 +152,7 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
   - `amount_spike` recall rose from 75.0% to **100.0%**. This is because 8b added the per-merchant baseline.
 - **No threshold change proposed.** The gaps are `odd_hour` (0%) and `new_merchant_large` in production (29.2%). Neither is a threshold problem: the first has no detector feature, and the second is a gating/design choice. A proposal would need validation-user evidence, which this run did not produce. See the deferred items.
 
-### Item 5 — False alarms (**synthetic only**, measured 2026-12-09)
+### Item 5 — False alarms (**synthetic only**, measured 2026-12-09; (a) and (c) not re-measured)
 **(a) Why do bpcl / hpcl / indianoil get category-level baselines?** This was diagnosed on 12 simulated users (student/salaried/freelancer × seeds 101/202/303/404), 90 days from 2026-06-01, with simulator category hints. Each fuel transaction was scored with the production `merchant_or_category_median_and_mad`.
 - There are 173 fuel transactions (10 / 15 / 20 per user: min / median / max). **147 were scored against the Transport category baseline and 26 against their own merchant baseline.**
 - Prior same-brand fills at scoring time (count of transactions): 0: 36 · 1: 34 · 2: 33 · 3: 25 · 4: 19 · 5: 13 · 6: 8 · 7: 4 · 8: 1.
@@ -180,7 +193,7 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
   - The floor is kept at the requested Rs 500 as a product choice. Its benefit is unmeasured until there is real data.
 - **The false alarms are fuel amount spikes** (see (a)). They are unchanged by (b).
 
-**Held-out eval after the duplicate floor** (**synthetic only**). This is the same command as item 4, run at commit `bb39ccc`. The committed YAML and joblib were confirmed byte-identical with `sha256sum -c` (both `OK`). [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md) now reflects this run.
+**Held-out eval after the duplicate floor** (**synthetic only**). This is the same command as item 4, run at "feat(ml): configurable duplicate-charge minimum (Rs 500) and softer duplicate/burst wording". Re-measured on 2026-12-13: the "after" column is unchanged. The committed YAML and joblib were confirmed byte-identical with `sha256sum -c` (both `OK`). [ml/reports/anomaly_comparison.md](../ml/reports/anomaly_comparison.md) now reflects this run.
 
 | At production thresholds | Before floor (item 4) | **After Rs 500 floor** |
 | :--- | :---: | :---: |
@@ -193,21 +206,21 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
 - The requested default (Rs 500) is kept because it is a product decision. **Recommendation**: revisit it with real data, or lower it (for example to Rs 200). This is a proposal only; nothing was changed.
 
 ### Items 1, 2, 3, 6 and 7 — verified (measured 2026-12-09)
-- **Item 1, alert cap by event day** (`759e720`):
+- **Item 1, alert cap by event day** ("fix(api): count daily alert cap by transaction event day in user timezone", [ADR-0010](adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md)):
   - New column `users.timezone` (default `Asia/Kolkata`; migration `0005_user_timezone`). The cap counts insights by the transaction's local event day.
   - [test_alert_cap_event_day.py](../apps/api/tests/test_alert_cap_event_day.py), 90-day backdated import: 7 insights over 4 event days, at most 2 per day; an explicit overflow day yields exactly 2; re-running analysis adds 0 (idempotent).
-- **Item 2, pipeline ordering** (`bcf444e`):
+- **Item 2, pipeline ordering** ("fix(api): run insight analysis only after categorisation completes", [ADR-0010](adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md)):
   - `chain(categorize.si, analyze.si)` for new transactions; `TransactionCategorized` event in-process.
   - [test_pipeline_ordering.py](../apps/api/tests/test_pipeline_ordering.py), Celery dispatch path with categorisation delayed: the spike is analysed in "Food & Dining" and alerted as "15.6x your usual swiggy spend", not dropped as `Others`.
-- **Item 3, evaluation safety** (`5ed7fc0`):
+- **Item 3, evaluation safety** ("fix(ml): evaluation/training scripts write to _scratch; --promote to update committed files", [ADR-0010](adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md)):
   - [ml/output_guard.py](../ml/output_guard.py) adds scratch-by-default and `--promote` (diff + confirmation).
   - The earlier crash was `UnicodeEncodeError` on `₹` (cp1252 console) at `evaluate.py:549`. It was raised *after* the YAML and joblib had already been overwritten. Fixed with UTF-8 stdout and scratch output.
   - [test_eval_output_safety.py](../ml/tests/test_eval_output_safety.py) covers this. Two full eval runs in this phase left the committed files byte-identical (sha256 `OK` both times).
-- **Item 6, hermetic tests** (`a2c5d09`): `cache_backend` defaults to memory; Redis has short timeouts and a circuit breaker. With `REDIS_URL` unset, the API suite passed with 45 tests at that commit and **51** at the end of the phase.
+- **Item 6, hermetic tests** ("fix(api): hermetic tests - in-memory cache by default, fast Redis fallback"): `cache_backend` defaults to memory; Redis has short timeouts and a circuit breaker. With `REDIS_URL` unset, the API suite passed with 45 tests at that commit and **51** at the end of the phase.
 - **Item 7, formatting and types**:
-  - `fd6f376` (apps/api, 11 files) and `5e9f86b` (ml, 23 files) are formatting-only black commits.
-  - After `5e9f86b`, ML tests still passed (117) and `black --check` is clean in both projects.
-  - `c6ad438` fixes the 7 old strict-mypy errors in `ml/models/anomaly`:
+  - Two commits only apply black: "style(api): black formatting only (11 files, no behaviour change)" and "style(ml): black formatting only (23 files, no behaviour change)".
+  - After them, ML tests still passed (117) and `black --check` is clean in both projects.
+  - "fix(ml): resolve the 7 strict-mypy errors in ml/models/anomaly" fixes the 7 old strict-mypy errors in `ml/models/anomaly`:
     - `sklearn.*` and `joblib.*` were added to the existing `ignore_missing_imports` override (no new dependency);
     - `IsolationForestDetector.load` now type-checks the unpickled object.
   - Result: `mypy --strict models/anomaly models/recurring` -> **0 issues** (12 files).
@@ -215,11 +228,11 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
 ### Item 8 — Git hygiene (no push performed)
 - `.gitignore` covers the following, checked with `git check-ignore`:
   - `.env` and `apps/api/.env`;
-  - `kaggle.json` and `ml/kaggle.json` (added in `d0d1ee3`);
+  - `kaggle.json` and `ml/kaggle.json` (added in "chore(git): ignore kaggle.json credentials");
   - `ml/data/raw/`;
   - `ml/artifacts/_scratch/`;
   - `ml/data/own_eval/my_transactions.csv` and `ml/reports/own_eval_errors.csv`.
-- **Secrets scan.** No scanner is installed (gitleaks, trufflehog and detect-secrets are all absent, and none was installed). Instead, a regex scan ran over every blob of all 10 commits:
+- **Secrets scan.** No scanner was installed at the time (since Phase 9g, gitleaks scans the whole history in CI). Instead, a regex scan ran over every blob of the 10 commits that existed then:
   - AWS / GitHub / Slack / OpenAI / Anthropic / Google keys, PEM private keys and JWTs -> **0 hits**.
   - Secret-like assignments -> only `.env.example` placeholders, test-only values (`test-secret-key-for-lumen-pytest-only-32chars`, `StrongPassword123!`) and variable names.
   - Sensitive filenames ever committed -> only `.env.example`.
@@ -227,15 +240,15 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
 - **Personal data, not secrets**:
   - Tracked `ml/mlflow.db` (1.1 MB) contains 99 absolute local paths that include the Windows username.
   - `mlruns/` (72 MB, 26 tracked files) holds model binaries.
-  - Untracking either is the owner's decision (deferred).
+  - Closed later: neither is tracked any more, and neither is in the published history.
 
 ### Additional fix found by the end-to-end run
-- **Recurring-candidate upsert race** (`2d13ff2`):
+- **Recurring-candidate upsert race** ("fix(api): recurring-candidate upsert survives concurrent insert by another analysis task"):
   - In the first Docker run, 1 of 439 `analyze_transaction_insights` tasks failed with `UniqueViolation` on `uq_recurring_candidates_user_merchant`. Two concurrent tasks for one user both inserted the same merchant.
   - Fix: on `IntegrityError`, roll back and update the winner's row.
   - [test_recurring_upsert_race.py](../apps/api/tests/test_recurring_upsert_race.py) forces the race deterministically. It **fails without the fix** (IntegrityError) and passes with it, and it also checks that user B's row is untouched.
 
-### End-to-end (Docker Compose; api/worker restarted on HEAD `2d13ff2`)
+### End-to-end (Docker Compose, on the commit of that fix; not re-measured)
 - `alembic current` -> `0005_user_timezone (head)`.
 - Steps: register -> `POST /api/v1/demo/simulate` (salaried, seed 101, 90 days) -> 439 rows imported.
 - Worker log since the run: **439 `categorize_transaction` succeeded, 439 `analyze_transaction_insights` succeeded, 0 raised, 0 UniqueViolation**.
@@ -246,19 +259,19 @@ Note: the budget is not actually equal for c, d and e (0.16%, 4.27%, 4.77%) beca
 - `GET /api/v1/recurring/detected` -> 4 (cult.fit, amazon prime, netflix @ 0.855; landlord rent @ 0.7268).
 
 ### Deferred & Known Limitations
-- **Fuel false alarms** (86.4% of replay false alarms; visible in the end-to-end run): a merchant-group / sub-category fuel baseline is proposed and needs validation-user evidence first.
+- **Fuel false alarms** (86.4% of replay false alarms *(not re-measured)*; visible in the end-to-end run): a merchant-group / sub-category fuel baseline is proposed and needs validation-user evidence first.
 - **Duplicate floor recall cost**: Rs 500 halves synthetic duplicate recall; revisit with real data.
 - **`odd_hour`**: 0.0% (0–9%) recall in production; no detector feature covers it.
 - **`new_merchant_large`**: 29.2% production recall after 8b's low-history gating; Isolation Forest would reach 95.8% but is disabled.
 - **Equal-budget table caveat**: rule-based scores are tied, so the "2% budget" rows for the duplicate, velocity and Frugal methods flag 0.16% / 4.27% / 4.77% (and 0.07% / 4.27% / 4.71% after the floor).
-- **mypy outside anomaly/recurring**: `mypy --strict ml/` still reports 24 older errors in 11 files (categorizer embedding/tfidf/train/retrain/prepare_data/eval_own/finalize/run_ab_comparison, forecaster sarima, 2 tests). Mostly `no-any-return` and missing stubs. Not in the Phase 8c scope.
-- **ruff debt in ML**: `ruff check ml/` reports 196 errors before the ML black commit and **82** after it. Most are E501 in the historical categorizer and recurring evaluate scripts, plus 13 I001 and 2 B905. Not fixed in 8c.
-- **Tracked `ml/mlflow.db` / `mlruns/`**: these contain local paths and model binaries. Untracking is the owner's decision.
+- **mypy outside anomaly/recurring** *(not re-measured)*: `mypy --strict ml/` still reports 24 older errors in 11 files (categorizer embedding/tfidf/train/retrain/prepare_data/eval_own/finalize/run_ab_comparison, forecaster sarima, 2 tests). Mostly `no-any-return` and missing stubs. Not in the Phase 8c scope.
+- **ruff debt in ML**: `ruff check ml/` reports 196 errors before the ML black commit and **82** after it (re-measured: **84**, and CI still does not lint `ml/`). Most are E501 in the historical categorizer and recurring evaluate scripts, plus 13 I001 and 2 B905. Not fixed in 8c.
+- **Tracked `ml/mlflow.db` / `mlruns/`**: closed later, see item 8.
 - **Carried over**: MoneyData validation, the Phase 6 acceptance run, and own-data categoriser evaluation.
 
 ## Phase 9 — Frontend on the real API (Stages 0–4)
 
-Branch `feat/frontend-foundation`, local commits only (nothing pushed, no tag). ADRs: [ADR-0011](adr/ADR-0011-frontend-data-contract-additions.md) (API additions), [ADR-0012](adr/ADR-0012-frontend-architecture.md) (frontend architecture). Endpoint map and API gaps: [frontend-api-map.md](frontend-api-map.md). Bundle and Lighthouse: [frontend-performance.md](frontend-performance.md).
+ADRs: [ADR-0011](adr/ADR-0011-frontend-data-contract-additions.md) (API additions), [ADR-0012](adr/ADR-0012-frontend-architecture.md) (frontend architecture). Endpoint map and API gaps: [frontend-api-map.md](frontend-api-map.md). Bundle and Lighthouse: [frontend-performance.md](frontend-performance.md).
 
 ### What was built
 - **Stage 0 (API):** a prediction on every transaction, `/analytics/daily` (local-day buckets, top merchant) and `/analytics/flows`, all with isolation tests.
@@ -276,7 +289,7 @@ Branch `feat/frontend-foundation`, local commits only (nothing pushed, no tag). 
 
 ### Phase gates
 
-**Web, measured 2026-12-10 at `04df739` plus the Stage 4H files:**
+**Web, measured 2026-12-10 at the end of Stage 4H** (not re-measured; today's gates are in Phase 9g):
 
 | Gate | Result |
 |---|---|
@@ -288,7 +301,7 @@ Branch `feat/frontend-foundation`, local commits only (nothing pushed, no tag). 
 
 Build gates:
 - **No fixtures in the bundle:** passes.
-- **Size gate:**
+- **Size gate** (re-measured on 2026-12-13: entry 199.48 KiB, 64.25 KiB gzip; initial JS 177.95 KiB gzip; largest lazy chunk 353.80 KiB; CSS 56.65 KiB; all within budget). Original run:
 
   | Measure | Size | Budget |
   |---|---|---|
@@ -299,9 +312,9 @@ Build gates:
 
 **API:**
 - Measured 2026-12-10: `ruff check src tests` passes; `black --check` reports 96 files unchanged; `mypy src` finds no issues in 71 files; `mypy --strict` on domain and services finds no issues in 25 files.
-- `pytest`: **67 passed**, measured at `b1bff31`. No API file has changed since.
+- `pytest`: **67 passed**, measured at "fix(api): idempotent insight feedback; budget writes refresh budget risk" ([ADR-0011](adr/ADR-0011-frontend-data-contract-additions.md)).
 
-**End to end (Playwright, real compose stack plus Vite dev server, no mocks):** `e2e/review-stack.spec.ts` passed on 2 consecutive runs (1.3 min each). Steps:
+**End to end (Playwright, real compose stack plus Vite dev server, no mocks):** `e2e/review-stack.spec.ts` passed on 2 consecutive runs (1.3 min each). Re-measured on 2026-12-13: passed in 11.1 s. Steps:
 1. register, log in;
 2. first wallet;
 3. simulate 30 days;
@@ -309,7 +322,7 @@ Build gates:
 5. the toast shows the new category, and `GET /transactions/{id}` has it with `needs_review: false`;
 6. Z: `POST /ml/feedback/{id}/undo` returns 200, the card returns, and the API shows `needs_review: true`.
 
-**Lighthouse (from Stage 4F, medians of 3 runs):**
+**Lighthouse (from Stage 4F, medians of 3 runs; not re-measured):**
 
 | Page | Mobile | Desktop |
 |---|---|---|
@@ -320,6 +333,9 @@ Build gates:
 Accessibility is **100** on every audited page. Mobile uses simulated slow 4G with a 4× slower CPU.
 
 ### Smoke gate (real stack, fresh user, no mocks), measured 2026-12-10
+
+> Re-measured on 2026-12-13 with the current code: 335 transactions imported and categorised 20 s after the run began (211 s before), 32 screenshots, 0 problems and no failed API call. The figures below are the original run.
+
 `node apps/web/scripts/smoke.mjs`:
 - **Setup through the UI:** register; first wallet (opening balance ₹50,000); Settings → Simulate 90 days; three budgets; a goal with a ₹35,000 contribution.
 - **Import:** 437 transactions; the toast appeared **211 s** after the run began. The worker had categorised 437/437 by the first check (1 s later).
@@ -346,29 +362,29 @@ Accessibility is **100** on every audited page. Mobile uses simulated slow 4G wi
 The end-to-end test and the Stage 4C/4D live checks also exercised these, all 2xx: `POST /auth/login`, `GET /transactions/{id}`, `POST /ml/feedback` (201), `POST /ml/feedback/{id}/undo` (200), `POST /insights/{id}/feedback`, `POST /recurring/{id}/confirm|reject`.
 
 ### Fixed during Phase 9 (each with a test that fails without the fix)
-- `POST /insights/{id}/feedback` is idempotent (row lock, one commit, `created: false` on a repeat) (`b1bff31`).
-- Budget create, update and delete clear that user's cached `/ml/budget-risk` through a `BudgetChanged` event (`b1bff31`).
+- `POST /insights/{id}/feedback` is idempotent (row lock, one commit, `created: false` on a repeat) ([ADR-0011](adr/ADR-0011-frontend-data-contract-additions.md)).
+- Budget create, update and delete clear that user's cached `/ml/budget-risk` through a `BudgetChanged` event (same commit).
 - Web: the modal had lost its `dialog` role; four accessibility issues found by Lighthouse; a stale `lumen-web` container shadowed port 5173 and invalidated early Lighthouse runs (removed, then re-measured).
 
 ### Deferred & known limitations
-- **Bulk import holds the request open.**
+- **Bulk import holds the request open** (closed in 9b: imports run in the background, [ADR-0013](adr/ADR-0013-phase-9b-direction-imports-auth-personas.md)).
   - `IngestionService.ingest` publishes `TransactionCreated` for each row inside the request, and its handlers run inline: budget evaluation, the Celery dispatch, and forecast cache invalidation.
   - Measured at about 0.5 s a row: about 4 min for 437 rows (worker log: 437 dispatches between 06:24 and 06:28 UTC). This applies to CSV import too.
   - Proposed fix: dispatch in batch after commit, then invalidate once per user.
-- **The categoriser labels income with expense categories.** In the smoke run the three salary credits came out as Bills & Utilities, Transfers and uncategorised (needs review). The Money River and the income figures show the API's data as is. An income label set, or skipping income, needs an ML change and a re-evaluation.
-- **The simulator persona spends more than it earns.** Net worth is −₹1,66,773 after 90 days with a ₹50,000 opening balance. This is the real ledger, not a UI error.
-- **Auth rate limit and repeated reloads.** Each full page load restores the session through `/auth/refresh`, which shares the 10 requests per 60 s auth limit. A client that reloads more than about 10 times a minute gets 429s. The app keeps the session and shows a retry screen rather than signing out. The smoke script paces its page loads (6.5 s apart) for this reason. Exempting refresh from the limit, or giving it its own limit, is an API decision.
+- **The categoriser labels income with expense categories** (closed in 9b: labels follow the direction; re-measured: 0 of 150 simulated credits get an expense label, 27 before). In the smoke run the three salary credits came out as Bills & Utilities, Transfers and uncategorised (needs review). The Money River and the income figures show the API's data as is. An income label set, or skipping income, needs an ML change and a re-evaluation.
+- **The simulator persona spends more than it earns** (closed in 9f: `balanced` is the default). Net worth is −₹1,66,773 after 90 days with a ₹50,000 opening balance. This is the real ledger, not a UI error.
+- **Auth rate limit and repeated reloads** (closed in 9g: refresh has its own limit, per session). Each full page load restores the session through `/auth/refresh`, which shares the 10 requests per 60 s auth limit. A client that reloads more than about 10 times a minute gets 429s. The app keeps the session and shows a retry screen rather than signing out. The smoke script paces its page loads (6.5 s apart) for this reason. Exempting refresh from the limit, or giving it its own limit, is an API decision.
 - **API gaps (listed, not faked):** no `timezone` on `/auth/me`; no net-worth history; no `needs_review` filter on `/transactions`; no undo for insight or recurring answers; `monthly-trend` bucketed by UTC month.
 - **Mobile performance:** the dashboard scores about 50 on mobile Lighthouse. LCP is about 92% render delay under the 4× slower CPU.
 - **At 390 px the Money River scrolls sideways** inside its panel, by design. The "Largest flows" list below it carries the same figures.
 - **Not in CI:** the Playwright test needs the compose stack, so it runs locally (`npm run e2e`).
 - **Carried over:** HealthScore was dropped from Phase 9 (the API has no source for it).
 
-**Status:** Stages 0–4 verified. Waiting for the owner's review of `docs/screenshots/phase9/` before tagging `phase-9-done`.
+**Status:** Stages 0–4 verified. Not tagged.
 
 ## Phase 9c — Single-tenant demo, held-out replay, MLflow lifecycle
 
-Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) (amends ADR-0006's consensus rule). Workflow and measured run: [DEMO_WORKFLOW.md](DEMO_WORKFLOW.md). The multi-user schema, `user_id` scoping and the existing isolation tests are unchanged.
+Not tagged. ADR: [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) (amends ADR-0006's consensus rule). Workflow and measured run: [DEMO_WORKFLOW.md](DEMO_WORKFLOW.md). The multi-user schema, `user_id` scoping and the existing isolation tests are unchanged.
 
 ### What was built
 1. **Demo mode.**
@@ -377,7 +393,7 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/
    - "Enter demo" signs in on the server. Password change and account deletion are refused for the demo account (both endpoints are new).
    - Admin-only `POST /admin/demo/reset` (`X-Admin-Token`).
 2. **Held-out replay.**
-   - `ml/data/replay.py` builds the pool from `final_test` and `merchant_heldout`, filtered against every train/val file: 9,723 rows, 8,143 merchants, with a hashed manifest.
+   - `ml/data/replay.py` builds the pool from `final_test` and `merchant_heldout`, filtered against every train/val file: 9,723 rows, 8,143 merchants, with a hashed manifest (re-counted, unchanged). 1,618 of the rows are simulator output, and because merchants repeat, they supply about 80% of what a replay shows (81.3% over 20 runs).
    - `ReplaySource` adds no label. True labels go to `replay_labels` (migration 0008).
    - Instant N-day replay, a paced live stream (pull-based ticks with a compare-and-set cursor), `GET /demo/replay/accuracy`, and a Settings panel labelled "simulated/replayed".
 3. **MLflow lifecycle.**
@@ -388,7 +404,7 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/
    - The API loads the model by manifest with a hash check, reloads it on change, and reports it at `/health` and `GET /ml/model-health`.
 4. **K-count retrain rule.** A merchant qualifies after `RETRAIN_MIN_CORRECTIONS` (default 3) corrections to the same label, replacing "3 distinct users". The rule lives in `ml/models/categorizer/feedback_rule.py`, shared by the API and the trainer.
 
-### Phase gates (measured 2026-12-12)
+### Phase gates (measured 2026-12-12; live timings not re-measured)
 - `apps/api`: `pytest` 96 passed; `ruff`, `black --check` clean; `mypy` (strict) 0 issues in 82 files.
 - `ml`: `pytest ml/tests` 161 passed. New tests:
   - registry lifecycle (bootstrap, promotion, rejection, rollback, hash mismatch);
@@ -404,7 +420,7 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/
 
 ### Deferred & known limitations
 - **Gate cannot see new merchants** (resolved in Phase 9e). The validation set has none of the demo's merchants, so corrections on them never show a validation gain and are rejected (Δ 0.0, noise 0.0 in the measured run). They still help the user through per-user overrides.
-- **Low accuracy on held-out merchants.** Online accuracy with v3.0: auto-apply 77.9%, review 69.7%, suggest-only 0.0%. That is far below validation-set figures.
+- **Low accuracy on held-out merchants.** Online accuracy with v3.0: auto-apply 77.9%, review 69.7%, suggest-only 0.0% *(not re-measured)*. That is far below validation-set figures. Offline, on 50 simulated merchants it has never seen, v3 scores macro-F1 0.5990 (95% CI 0.4353–0.6555) and 85.0% of its auto-applied labels are right (re-measured, unchanged).
 - **Live stream needs a poller.** It advances only when ticked (the Settings panel polls every 5 s while open). No scheduler was added.
 - **Local state only.** The MLflow store, manifest, retrain history, replay pool and model binaries are not committed; rebuild them with `ml.data.replay build` and `ml.registry.lifecycle bootstrap`.
 - **Pre-existing `ml/` lint findings.** Ruff findings in `ml/` (import order, long lines) were left as they were. CI does not lint `ml/`; the new and changed ML files are clean.
@@ -412,7 +428,7 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR: [ADR-0014](adr/
 
 ## Phase 9d — Forecaster off the request path
 
-Branch `main`, local commits only (nothing pushed, no tag). ADR with all measurements: [ADR-0015](adr/ADR-0015-precomputed-forecasts.md) (amends ADR-0007 §5).
+Not tagged. ADR with all measurements: [ADR-0015](adr/ADR-0015-precomputed-forecasts.md) (amends ADR-0007 §5).
 
 ### What was built
 - **Precompute.** The Celery task `lumen.ml.precompute_forecast` fits and stores each user's 90-day forecast, total and per category, in `forecast_snapshots` (migration 0009). It runs after imports, categorisation and transaction create, update and delete, debounced per user (`FORECAST_REFRESH_DEBOUNCE_SECONDS`, default 10). Without Celery, writes compute inline (tests).
@@ -420,7 +436,7 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR with all measure
 - **Dashboard.** The forecast shows "Computing", "Updating" or "Limited data" and polls until ready. Budget estimates say when they are provisional.
 - **Fixes found on the way** (details in the ADR): the worker's Redis cache failed after its first task; the redis-py pin stopped a freshly built worker from starting; a Celery send blocked for over a minute with Redis down.
 
-### Phase gates (measured 2026-12-12)
+### Phase gates (measured 2026-12-12; live timings not re-measured)
 - `apps/api`: `pytest` 106 passed; `ruff` and `black --check` clean; `mypy` 0 issues in 87 files. Migration 0009 upgrades, downgrades and shows no drift on Postgres.
 - `ml`: `pytest ml/tests` 161 passed.
 - `apps/web`: `vitest` 193 passed, 2 skipped; `tsc --noEmit` and `eslint` clean.
@@ -434,20 +450,20 @@ Branch `main`, local commits only (nothing pushed, no tag). ADR with all measure
 
 ### Deferred & known limitations
 - **Cache hits are slower than before** (about 8 ms to 25–46 ms), because each read hashes the expense history. Reduced in Phase 9e: only the first read after a write hashes it.
-- **A forecast trails a write** by about 13–14 s with the default window.
+- **A forecast trails a write** by about 13–14 s with the default window *(not re-measured)*.
 - **The "no fitting in requests" rule needs Celery for writes.** In inline mode the write request computes.
 - **Not checked:** the new dashboard states in a real browser (component tests only), and a Redis outage on the live stack.
 
 ## Phase 9e — Demo seed safety and a retrain gate that sees feedback
 
-Branch `fix/seed-and-gate`, local commits only (nothing pushed, no tag). ADR with all measurements: [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) (amends ADR-0006 and ADR-0014), plus an amendment to [ADR-0015](adr/ADR-0015-precomputed-forecasts.md).
+Not tagged. ADR with all measurements: [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) (amends ADR-0006 and ADR-0014), plus an amendment to [ADR-0015](adr/ADR-0015-precomputed-forecasts.md).
 
 ### What was built
 - **Seed safety.** `users.is_demo` (migration 0010) is the only demo identity. `seed-demo`, `reset-demo` and the admin reset refuse an unflagged account. Otherwise they print row counts, need `--yes` or the typed email, and write a verified `pg_dump` to `backups/` before deleting. `mark-demo` adopts an existing account without deleting anything.
 - **Retrain gate.** Each corrected merchant's transactions are split by hash into training and held-out parts. Promotion needs a significant gain on the held-out part (one-sided exact test, p < 0.05) and no global regression beyond one bootstrap standard error or 3 points in a class. Fewer than `RETRAIN_MIN_MERCHANTS` (5) corrected merchants: "insufficient feedback".
 - **Forecast reads.** Database triggers renew a per-user version token on every write to transactions or splits (migration 0011), so reads reuse the input hash until the data changes.
 
-### Measured (2026-12-12)
+### Measured (2026-12-12; not re-measured)
 - **Seed safety**, on a scratch clone of the development database:
   - an unflagged `demo@example.com` with 2,374 rows was refused, and so was every run without confirmation;
   - a failed backup deleted nothing;
@@ -471,10 +487,10 @@ Branch `fix/seed-and-gate`, local commits only (nothing pushed, no tag). ADR wit
 
 ## Phase 9f — Wallets: funded personas, overdraft rules, page redesign
 
-Branch `feat/wallets`, local commits only (nothing pushed, no tag). ADR with the diagnosis and all measurements: [ADR-0017](adr/ADR-0017-wallet-semantics-and-household-transfers.md). This closes 9b item 4 (a persona that balances income and spending), which the completion audit found missing.
+Not tagged. ADR with the diagnosis and all measurements: [ADR-0017](adr/ADR-0017-wallet-semantics-and-household-transfers.md). This closes 9b item 4 (a persona that balances income and spending), which the completion audit found missing.
 
 ### What was built
-- **Cause of the negative balances.** The ledger was right. The simulator never moved money between wallets, and its persona spent 48–67% more than it earned.
+- **Cause of the negative balances.** The ledger was right. The simulator never moved money between wallets, and its persona spent 48–67% more than it earned *(not re-measured)*.
 - **Simulator and replay.** UPI top-ups, ATM withdrawals and a monthly card payment, stored as linked transfer pairs. `balanced` is the default persona; `stretched` shows the overdrawn state and can be chosen in Settings. The three evaluation personas are unchanged.
 - **Wallet rules** (migration 0012). Outstanding, over-limit and overdrawn figures from the API; net worth as assets minus liabilities; an optional no-overdraft setting; balance history.
 - **Wallets page.** One card structure on an equal-height grid, whole rupees, sparklines, and a net worth tooltip. Utilisation changes state at 80% and 100% with an icon and words.
@@ -485,13 +501,49 @@ Branch `feat/wallets`, local commits only (nothing pushed, no tag). ADR with the
 - `apps/api`: `pytest` 187 passed; `ruff` and `black --check` clean; `mypy` 0 issues in 92 files. Migration 0012 was upgraded, downgraded and re-applied on Postgres.
 - `ml`: `pytest ml/tests` 206 passed.
 - `apps/web`: `vitest` 226 passed, 2 skipped; `eslint`, `prettier --check`, `tsc --noEmit` and the production build with its size gates pass.
-- Playwright on the real stack: `e2e/wallets.spec.ts` 1 passed (create two wallets, transfer, net worth unchanged, overdrawn state).
+- Playwright on the real stack: `e2e/wallets.spec.ts` 1 passed (create two wallets, transfer, net worth unchanged, overdrawn state). Re-measured on 2026-12-13: passed.
 - Screenshots at 1440, 1024 and 390 px, light and dark, in [screenshots/wallets/](screenshots/wallets/): `before`, `after`, `after-stretched`, and `states` (every card state and both dialogs). Retake them with `apps/web/scripts/wallets-shots.mjs`.
 
 ### Deferred & known limitations
-- **Existing demo data keeps its old balances** until the demo account is reset. A running stack needs migration 0012.
-- **Concurrent spends are not locked**, so two simultaneous requests can pass the no-overdraft check together.
+- **Existing demo data keeps its old balances** until the demo account is reset. A running stack needs migration 0012, which `docker compose up` applies since Phase 9g.
+- **Concurrent spends are not locked** (closed in 9g): two simultaneous requests could pass the no-overdraft check together.
 - **A wallet's opening balance cannot be edited** after it is created; a correcting transaction is needed.
-- **Not run:** the older Playwright review-stack test, and a screen reader.
+- **Not run:** a screen reader. The older Playwright review-stack test was run in Phase 9g and passes.
 
-**Status:** Waiting for the owner's review before any tag.
+**Status:** Merged into local `main`. Not tagged.
+
+## Phase 9g — Hardening
+
+ADR: [ADR-0018](adr/ADR-0018-hardening-sessions-and-wallet-locks.md) (amends ADR-0002 and ADR-0017). Everything here was measured on 2026-12-13. Not tagged, not pushed.
+
+### What was built
+- **Auth limits.** Sign-in and registration count per address and per username; session refresh has its own limit of 60 per minute per session. A visitor without a session gets 204, not a logged 401.
+- **Session refresh.** Tabs share one refresh. A rotated token works for another 10 seconds, so a reload during a refresh no longer signs the user out.
+- **Wallet locks.** The no-overdraft check and the write happen under a row lock, always taken in the same order.
+- **Migrations.** `docker compose up` runs a one-shot `migrate` service that the API and the worker wait for. It only upgrades and refuses migrations that lose data; `AUTO_MIGRATE=false` turns it off.
+- **CI.** New jobs: the fast ML tests, the PostgreSQL tests and a gitleaks scan of the whole history.
+- **Documentation.** This file, the README and the demo workflow were checked line by line against the code and reports.
+
+### Measured
+- **20 page reloads in a row:** 20 × 200. Before: 18 × 200 and 2 × 429.
+- **Two spends at once, 20 rounds, a wallet that can afford one:** one accepted and one refused every time. Before: 12 rounds ended below zero. 80 transfers in opposite directions all completed, and both deadlock tests fail when the lock order is removed.
+- **One-command start** from a fresh clone: 12 migrations applied, then the API became healthy. A second start applied nothing.
+- **Existing database** (a copy with 13,550 transactions, one revision behind): one migration applied; row counts and the sum of all amounts did not change. With `AUTO_MIGRATE=false` the revision did not change.
+- **Model evaluations, all run again:** categoriser v3, direction, anomaly and recurring results are identical to the committed reports. The **forecaster report was stale** and has been replaced: sMAPE 69.66% → 62.34%, MASE 0.5674 → 0.6565, coverage 81.6% → 79.5%.
+
+### Phase gates
+| Suite | Result |
+|---|---|
+| `apps/api` | 233 tests: 223 passed on SQLite, the other 10 passed on PostgreSQL. `ruff`, `black --check`, `mypy` (94 files) clean |
+| `ml` | `pytest ml/tests`: 206 passed. The CI subset is 178 of them |
+| `apps/web` | `vitest`: 230 passed, 2 skipped. `eslint`, `prettier`, `tsc` and the production build with its size gates pass |
+| Playwright, real stack | 2 passed (Review Stack, wallets) |
+
+**CI has not run on GitHub for this phase's commits.** The last GitHub run is for the commit "docs: use repo-relative paths in reports and status files"; it passed with the API and web jobs only. The new jobs were run locally with `act`: API, ML and secret scan pass, and the secret scan fails on a planted fake key.
+
+### Deferred & known limitations
+- `act` ran the API job with its PostgreSQL on port 55432, because 5432 was in use. Everything else in the job was unchanged.
+- The migration check reads SQL. It cannot tell whether a backfilling `UPDATE` is harmful.
+- A stolen refresh token can be used for up to 10 seconds after its owner's browser rotates it, without being noticed.
+- SARIMA is now slightly ahead of LightGBM on the point forecast (sMAPE 61.66%, MASE 0.6469) but covers 94.6% of days against a target of 80%. The choice of model has not been reopened.
+- `ml/` is still not linted in CI: 84 older `ruff` findings.
