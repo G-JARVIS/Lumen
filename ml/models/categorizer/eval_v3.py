@@ -39,7 +39,6 @@ from ml.features.text import normalize_text
 from ml.models.categorizer.close_phase5 import _paired_merchant_bootstrap
 from ml.models.categorizer.embedding_model import EmbeddingCategorizer
 from ml.models.categorizer.interface import (
-    _BOILERPLATE_TOKENS,
     ConfidenceBand,
     assign_confidence_band,
     compute_unseen_score,
@@ -50,6 +49,7 @@ from ml.models.categorizer.interface import (
 from ml.models.categorizer.prepare_data import apply_mapping_conventions
 from ml.models.categorizer.tfidf_model import TfidfCategorizer
 from ml.output_guard import standard_guard
+from ml.registry.evaluation_export import train_vocab
 from sklearn.metrics import accuracy_score, f1_score
 
 MODEL_PATH = Path("ml/artifacts/categorizer/model_a_v3.joblib")
@@ -99,23 +99,6 @@ def cluster_bootstrap(
         "macro_f1": float(f1_score(yt, yp, average="macro", zero_division=0)),
         "macro_f1_ci": [float(np.percentile(f1s, 2.5)), float(np.percentile(f1s, 97.5))],
     }
-
-
-def train_vocab(model: TfidfCategorizer) -> frozenset[str]:
-    """Same token set the API derives (``lumen_api.services.ml_service._extract_train_vocab``)."""
-    vocab: set[str] = set()
-    for name, vec in getattr(model.vectorizer, "transformer_list", []):
-        if name == "word":
-            for tok in getattr(vec, "vocabulary_", {}):
-                if (
-                    isinstance(tok, str)
-                    and " " not in tok
-                    and len(tok) >= 3
-                    and tok.isalpha()
-                    and tok not in _BOILERPLATE_TOKENS
-                ):
-                    vocab.add(tok)
-    return frozenset(vocab)
 
 
 def policy_bands(

@@ -11,12 +11,12 @@ import numpy as np
 from ml.models.anomaly.interface import AnomalyTxn
 from ml.models.anomaly.zscore import RobustZScoreDetector
 from ml.models.recurring.detector import RecurringDetector, should_suppress_amount_anomaly
-from ml.models.recurring.interface import RecurringTxn
+from ml.models.recurring.interface import RecurringTxn, load_recurring_thresholds
 from ml.output_guard import standard_guard
+from ml.registry.component_manifest import build_component_manifest, manifest_path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _REPORT_PATH = _REPO_ROOT / "ml/reports/recurring_evaluation.md"
-_MODEL_CARD_PATH = _REPO_ROOT / "ml/model_cards/recurring.md"
 
 
 def _simulate_recurring_benchmark(
@@ -220,23 +220,26 @@ def main(argv: list[str] | None = None) -> None:
     guard.log_params(benchmark_seeds="100-129", config="ml/config/recurring_thresholds.yaml")
     guard.log_data(_REPO_ROOT / "ml/config/recurring_thresholds.yaml")
     guard.log_metrics({"precision": precision, "recall": recall, "next_date_mae_days": mae_days})
-    guard.path(_MODEL_CARD_PATH).write_text(
-        "\n".join(
-            [
-                "# Model Card: Lumen Recurring Payment Detector (**Algorithmic, Synthetic Eval Only**)",
-                "",
-                "- **Method**: Deterministic + statistical regularity algorithm (`RecurringDetector`), **not deep learning**.",
-                "- **Config Version**: `ml/config/recurring_thresholds.yaml` v`1.0`.",
-                "- **Minimum Occurrences**: `3` for weekly/monthly/quarterly; **`2` for yearly** (with tight `<= 5%` amount CV and `±15d` interval tolerance, since 3+ years of history is rarely present).",
-                "- **Edge Cases Handled**: Merchant aliases via `extract_merchant()`, price changes (recent 3-occurrence CV), missed/late months (`2x` gap tolerance), variable utility bills (CV up to `35%`), and daily frequent non-recurring merchants (filtered by `median_gap >= 4.0d`).",
-                "",
-                "## Evaluation (**Synthetic Only**)",
-                f"- **30 simulated users**: Precision = **{precision*100:.1f}%**, Recall = **{recall*100:.1f}%**, Next-date MAE = **{mae_days:.2f} days**.",
-                "- **Known Limitations**: Real-data validation on MoneyData is deferred (`ml/data/raw/moneydata/` missing). Irregular bi-monthly or ad-hoc annual renewals with >15d drift may be missed.",
-            ]
-        )
-        + "\n",
-        encoding="utf-8",
+    guard.write_manifest(
+        manifest_path("recurring"),
+        build_component_manifest(
+            component="recurring",
+            model_version=f"regularity-{load_recurring_thresholds().version}",
+            training="rules",
+            sources=[
+                "ml/features/text.py",
+                "ml/models/recurring/detector.py",
+                "ml/models/recurring/interface.py",
+            ],
+            thresholds_path="ml/config/recurring_thresholds.yaml",
+            metrics={
+                "precision": precision,
+                "recall": recall,
+                "next_date_mae_days": mae_days,
+                "test_users": 30,
+            },
+            metrics_note="Simulated subscriptions and bills; no real labelled data.",
+        ),
     )
     guard.finalize()
 

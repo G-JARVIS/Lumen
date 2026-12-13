@@ -1,5 +1,29 @@
 # Model Card: Lumen Spending Forecaster (`lightgbm_quantile`)
 
+## At a glance
+
+<!-- The Model Health page shows these four lists as they are written here. -->
+
+### Intended use
+- Estimate total and per-category spending for the next 1 to 90 days, as a likely value with a range.
+- Estimate the chance that a budget is exceeded by the end of the month.
+- Not financial advice.
+
+### Limitations
+- Daily spending is hard to predict: sMAPE 62.34%, and an average error of 0.6565 times that of repeating last week (MASE).
+- The range is meant to hold 80% of days; it held 79.5% in the evaluation.
+- With fewer than 60 days of history it uses a 28-day average and says that confidence is low.
+- Categories with rare payments, such as Travel, are forecast less well.
+
+### Data sources
+- Fitted on each user's own history every time a forecast is computed. There is no shared model and no training set.
+- Festival, weekend and salary-day effects come from a built-in calendar.
+
+### What is simulated
+- The error figures come from 3 simulated users (student, salaried, freelancer) over 210 days, 21 test periods in total.
+
+## Method
+
 - **Model**: `LightGBMForecaster` (3 LightGBM quantile regressors `alpha ∈ {0.10, 0.50, 0.90}` + Conformalized Quantile Regression (CQR) interval calibration on trailing 25% temporal holdout)
 - **Fallback / Cold-Start**: `MovingAverageForecaster(window=28)` when user history has fewer than `60` days (`low_data_confidence = true`)
 - **Interface**: `Forecaster.forecast(user_series, horizon) -> ForecastResult` (all monetary values in integer minor units `*_minor`, paise)

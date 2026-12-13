@@ -1,6 +1,31 @@
 # Model Card: Lumen Transaction Categorizer (Model A)
 
-## Model Details
+## At a glance
+
+<!-- The Model Health page shows these four lists as they are written here. -->
+
+### Intended use
+- Suggest one of 14 spending categories from the text of a transaction.
+- Apply the category by itself only when confidence is high; ask the user to review everything else.
+- Not for credit, tax or accounting decisions.
+
+### Limitations
+- Weak on merchants it has never seen: macro-F1 0.599 (95% interval 0.435 to 0.656) on 50 simulated unseen merchants, where 85.0% of the automatically applied labels were right.
+- It reads only the text. Amount is not used, and the direction (money in or out) only rules labels out afterwards.
+- Confidence was calibrated on rows with mostly known merchants, so it is too high on unfamiliar ones.
+- About half of the training labels are Others.
+
+### Data sources
+- Training: 55,431 rows. 37,737 from the public mitulshah/transaction-categorization set, 17,206 from Lumen's own simulator and 488 from the public ARUNAGIRINATHAN/Transaction_Dataset.
+- Validation: 12,026 rows, also used to calibrate confidence. Sealed test: 15,710 rows, never used for fitting.
+- Version v3.0 was trained without any user's transactions. A retrain adds the corrections users make.
+
+### What is simulated
+- 17,206 of the training rows and 7,372 of the sealed test rows come from the simulator.
+- The 50 unseen merchants of the hardest test are simulated.
+- Replayed demo data uses held-out dataset text and labels, with simulated dates, amounts and wallets.
+
+## Model Details (first version, kept for the record)
 - **Model**: `TfidfCategorizer` (`char_wb` 2–5 grams, max 50k features + `word` 1–2 grams, max 25k features) + `LinearSVC` (unweighted) with `isotonic` probability calibration on `val`, fronted by a deterministic `RulesCategorizer` for known merchants.
 - **MLflow Registry**: `lumen-categorizer-model-a` (`ml/artifacts/categorizer/model_a_final.joblib`, `11.74 MB`).
 - **Interface**: `Categorizer.predict(texts, amounts) -> list[(label, confidence, top_features)]` returning top-3 contributing n-grams (or `rule:<merchant>`).

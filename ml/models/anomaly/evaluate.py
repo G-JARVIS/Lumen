@@ -34,6 +34,7 @@ from ml.models.anomaly.rules import DuplicateChargeDetector
 from ml.models.anomaly.velocity import VelocityBurstDetector
 from ml.models.anomaly.zscore import RobustZScoreDetector
 from ml.output_guard import OutputGuard, add_output_args, ensure_utf8_stdout
+from ml.registry.component_manifest import build_component_manifest, manifest_path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _THRESHOLDS_PATH = _REPO_ROOT / "ml/config/anomaly_thresholds.yaml"
@@ -734,6 +735,37 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
             "n_test_users": n_test_users,
         }
     )
+    if not args.retune:  # the API serves the frugal union at the committed thresholds
+        native = dict(tuned_union_res)["e. Frugal Union (Z + Dup + Vel)"]
+        guard.write_manifest(
+            manifest_path("anomaly"),
+            build_component_manifest(
+                component="anomaly",
+                model_version=f"frugal-union-{cfg.version}",
+                training="rules",
+                sources=[
+                    "ml/models/anomaly/combined.py",
+                    "ml/models/anomaly/interface.py",
+                    "ml/models/anomaly/rules.py",
+                    "ml/models/anomaly/velocity.py",
+                    "ml/models/anomaly/zscore.py",
+                ],
+                thresholds_path="ml/config/anomaly_thresholds.yaml",
+                metrics={
+                    "event_recall": native["event_recall"],
+                    "event_recall_ci_low": native["event_recall_ci_lo"],
+                    "event_recall_ci_high": native["event_recall_ci_hi"],
+                    "false_alerts_per_user_month": native["fp_per_user_month"],
+                    "flag_rate": native["flag_rate"],
+                    "anomaly_prevalence": prevalence,
+                    "test_users": n_test_users,
+                    "event_recall_by_type": {
+                        kind: native["per_type_evt"][kind][0] for kind in ALL_ANOMALY_TYPES
+                    },
+                },
+                metrics_note="Simulated users with injected anomalies; no real labelled data.",
+            ),
+        )
     promoted = guard.finalize()
     return {
         "config": cfg,

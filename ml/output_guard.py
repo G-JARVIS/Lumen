@@ -115,6 +115,7 @@ class OutputGuard:
         self._metrics: dict[str, Any] = {}
         self._data: list[Path] = []
         self.mlflow_run_id: str | None = None
+        self._manifests: list[Path] = []
 
     # --- MLflow tracking ------------------------------------------------------------------------
 
@@ -171,6 +172,15 @@ class OutputGuard:
         scratch = self.run_dir / rel
         scratch.parent.mkdir(parents=True, exist_ok=True)
         self._planned[target] = scratch
+        return scratch
+
+    def write_manifest(self, committed: Path | str, manifest: dict[str, Any]) -> Path:
+        """Write a model manifest; ``finalize()`` fills in ``mlflow_run_id`` once the run exists."""
+        scratch = self.path(committed)
+        scratch.write_text(
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n"
+        )
+        self._manifests.append(scratch)
         return scratch
 
     def scratch_dir(self, committed_dir: Path | str) -> Path:
@@ -236,6 +246,14 @@ class OutputGuard:
         for scratch in written.values():
             print(f"  {scratch.relative_to(self.run_dir)}")
         self._track(written)
+        for scratch in self._manifests:
+            manifest = json.loads(scratch.read_text(encoding="utf-8"))
+            manifest["mlflow_run_id"] = self.mlflow_run_id
+            scratch.write_text(
+                json.dumps(manifest, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+                newline="\n",
+            )
         if not self.promote:
             print("Committed files untouched (re-run with --promote to update them).")
             return []

@@ -10,18 +10,22 @@
   ``ml/artifacts/categorizer/production.manifest.json``: registry version, artifact path and
   SHA-256, metrics, thresholds and data hashes. The API loads the model from the manifest and
   checks the hash; it never talks to MLflow.
+* Every registered version also gets ``evaluations/<version>.json``: its stored predictions and the
+  training reference, for the API's Model Health (``ml/registry/evaluation_export.py``).
 
 CLI (run where the MLflow store lives, e.g. ``docker compose run --rm trainer ...``)::
 
     python -m ml.registry.lifecycle bootstrap       # register v3 as production
     python -m ml.registry.lifecycle status
     python -m ml.registry.lifecycle rollback [--to N]
+    python -m ml.registry.lifecycle export-evaluations   # (re)write every evaluation file
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import tempfile
 from collections.abc import Callable, Sequence
@@ -53,6 +57,8 @@ MAPPING_PATH = REPO_ROOT / "ml/config/mapping.yaml"
 
 MANIFEST_SCHEMA = 1
 
+logger = logging.getLogger("lumen.registry")
+
 
 def _uri_to_path(uri: str) -> Path:
     parsed = urlparse(uri)
@@ -64,11 +70,13 @@ def _uri_to_path(uri: str) -> Path:
     raise ValueError(f"Only local artifact stores are supported, got {uri!r}")
 
 
-def _atomic_write_json(path: Path, payload: dict[str, Any]) -> None:
+def _atomic_write_json(path: Path, payload: dict[str, Any], *, indent: int | None = 2) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(json.dumps(payload, indent=2, sort_keys=True) + "\n")
+        separators = None if indent else (",", ":")
+        text = json.dumps(payload, indent=indent, sort_keys=True, separators=separators)
+        fh.write(text + "\n")
     os.replace(tmp, path)
 
 
@@ -82,6 +90,9 @@ class Datasets:
     val_labels: list[str]
     test_texts: list[str] | None = None
     test_labels: list[str] | None = None
+    #: Amount of each training row (paise); None where the source has none. Reference only: the
+    #: model never sees it.
+    train_amounts_minor: list[int | None] | None = None
     files: list[Path] = field(default_factory=list)
 
 
@@ -92,9 +103,10 @@ def load_datasets() -> Datasets:
 
     mapping_cfg = yaml.safe_load(MAPPING_PATH.read_text(encoding="utf-8"))
 
-    def _load(path: Path) -> tuple[list[str], list[str]]:
+    def _load(path: Path) -> tuple[list[str], list[str], list[int | None]]:
         df = apply_mapping_conventions(pd.read_parquet(path), mapping_cfg)
-        return df["description"].astype(str).tolist(), df["category"].astype(str).tolist()
+        amounts = [None if pd.isna(a) else int(a) for a in df["amount_minor"]]
+        return df["description"].astype(str).tolist(), df["category"].astype(str).tolist(), amounts
 
     tr, va, te = _load(TRAIN_PATH), _load(VAL_PATH), _load(TEST_PATH)
     return Datasets(
@@ -104,6 +116,7 @@ def load_datasets() -> Datasets:
         val_labels=va[1],
         test_texts=te[0],
         test_labels=te[1],
+        train_amounts_minor=tr[2],
         files=[TRAIN_PATH, VAL_PATH, TEST_PATH, MAPPING_PATH],
     )
 
@@ -128,6 +141,7 @@ class Registry:
 
         self.model_name = model_name
         self.manifest_path = manifest_path
+        self.evaluations_dir = manifest_path.parent / "evaluations"
         self.history_path = history_path
         self.thresholds_path = thresholds_path
         self.repo_root = repo_root
@@ -268,12 +282,74 @@ class Registry:
         self.client.set_model_version_tag(self.model_name, version, "production_reason", reason)
         return manifest
 
+    # --- evaluation file --------------------------------------------------------------------
+
+    def _trained_at(self, version: Any, run: Any) -> tuple[str | None, str | None]:
+        """(time, what it is). A bootstrap registers a model trained earlier, outside MLflow: the
+        best evidence is the time of its file, and only while that is still the same file."""
+        if version.tags.get("gate") != "bootstrap":
+            return _iso(run.info.end_time / 1000), "training run"
+        source = self.repo_root / str(run.data.params.get("artifact", ""))
+        if source.is_file() and tracking.file_sha256(source) == version.tags.get("artifact_sha256"):
+            return _iso(source.stat().st_mtime), "model file"
+        return None, None
+
+    def export_evaluation(self, version: str, datasets: Datasets) -> Path:
+        """Score ``version`` on the validation and sealed test rows and store its predictions."""
+        from ml.models.categorizer.tfidf_model import TfidfCategorizer
+        from ml.registry.evaluation_export import build_evaluation
+
+        mv = self.client.get_model_version(self.model_name, version)
+        run = self.client.get_run(str(mv.run_id))
+        artifact = _uri_to_path(str(mv.source))
+        if tracking.file_sha256(artifact) != mv.tags.get("artifact_sha256"):
+            raise ManifestError(f"version {version}: artifact hash differs from the registry")
+        splits = {"validation": (datasets.val_texts, datasets.val_labels)}
+        if datasets.test_texts is not None and datasets.test_labels is not None:
+            splits["final_test"] = (datasets.test_texts, datasets.test_labels)
+        trained_at, trained_at_basis = self._trained_at(mv, run)
+        evaluation = build_evaluation(
+            TfidfCategorizer.load(artifact),
+            splits=splits,
+            train_texts=datasets.train_texts,
+            train_amounts_minor=datasets.train_amounts_minor,
+        )
+        path = self.evaluations_dir / f"{version}.json"
+        _atomic_write_json(
+            path,
+            {
+                **evaluation,
+                "model_name": self.model_name,
+                "registry_version": str(version),
+                "model_version": str(mv.tags.get("model_label", f"r{version}")),
+                "artifact_sha256": mv.tags.get("artifact_sha256"),
+                "mlflow_run_id": str(mv.run_id),
+                "git_commit": run.data.tags.get("mlflow.source.git.commit", "unknown"),
+                "trained_at": trained_at,
+                "trained_at_basis": trained_at_basis,
+                "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            },
+            indent=None,
+        )
+        return path
+
+    def try_export_evaluation(self, version: str, datasets: Datasets) -> None:
+        """The file feeds a report, so failing to write it must not undo a registration."""
+        try:
+            self.export_evaluation(version, datasets)
+        except Exception:
+            logger.exception("No evaluation file for version %s", version)
+
     # --- history ----------------------------------------------------------------------------
 
     def append_history(self, entry: dict[str, Any]) -> None:
         self.history_path.parent.mkdir(parents=True, exist_ok=True)
         with self.history_path.open("a", encoding="utf-8", newline="\n") as fh:
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def _iso(timestamp: float) -> str:
+    return datetime.fromtimestamp(timestamp, UTC).isoformat(timespec="seconds")
 
 
 def _gate_metrics(result: dict[str, Any]) -> dict[str, Any]:
@@ -330,6 +406,7 @@ def bootstrap(
         tags={"gate": "bootstrap"},
     )
     reg.set_alias(CANDIDATE, version)
+    reg.try_export_evaluation(version, ds)
     manifest = reg.move_production(version, reason="bootstrap")
     entry = {
         "at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -427,6 +504,7 @@ def run_retrain(
             )
     if version is not None:
         reg.set_alias(CANDIDATE, version)
+        reg.try_export_evaluation(version, ds)
     manifest = (
         reg.move_production(version, reason="gate passed")
         if promoted and version is not None
@@ -504,6 +582,22 @@ def rollback(*, to_version: str | None = None, registry: Registry | None = None)
     return new_manifest
 
 
+def export_evaluations(
+    *, registry: Registry | None = None, datasets: Datasets | None = None
+) -> dict[str, Any]:
+    """Evaluation files for every registered version, e.g. those registered before the files
+    existed. Reads the stored models; trains, registers and promotes nothing."""
+    reg = registry or Registry()
+    ds = datasets or load_datasets()
+    versions = reg.client.search_model_versions(f"name='{reg.model_name}'")
+    numbers = sorted((str(v.version) for v in versions), key=int)
+    return {
+        v: {"file": tracking.rel(path, reg.repo_root), "bytes": path.stat().st_size}
+        for v in numbers
+        for path in [reg.export_evaluation(v, ds)]
+    }
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Categoriser registry lifecycle")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -513,10 +607,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     sub.add_parser("status", help="Show aliases and the exported manifest")
     rb = sub.add_parser("rollback", help="Move production back to an earlier version")
     rb.add_argument("--to", dest="to_version", default=None)
+    sub.add_parser("export-evaluations", help="(Re)write the evaluation file of every version")
     args = parser.parse_args(argv)
 
+    out: dict[str, Any]
     if args.command == "bootstrap":
         out = bootstrap(artifact=args.artifact, label=args.label)
+    elif args.command == "export-evaluations":
+        out = export_evaluations()
     elif args.command == "rollback":
         out = rollback(to_version=args.to_version)
     else:

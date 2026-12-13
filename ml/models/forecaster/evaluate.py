@@ -20,6 +20,7 @@ from ml.models.forecaster.interface import DailySpendPoint, Forecaster
 from ml.models.forecaster.lgbm_model import LightGBMForecaster
 from ml.models.forecaster.sarima_model import SarimaForecaster
 from ml.output_guard import standard_guard
+from ml.registry.component_manifest import build_component_manifest, manifest_path
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 
@@ -238,6 +239,30 @@ def main(argv: list[str] | None = None) -> None:
     guard.log_metrics({str(r["model"]): r for r in overall_rows}, prefix="overall")
     guard.log_metrics({f"{r['model']}.{r['persona']}": r for r in persona_rows}, prefix="persona")
     guard.log_metrics({f"{r['model']}.{r['category']}": r for r in cat_rows}, prefix="category")
+    served = next(m for m in models if isinstance(m, LightGBMForecaster))
+    measured = next(r for r in overall_rows if r["model"] == served.model_name)
+    guard.write_manifest(
+        manifest_path("forecaster"),
+        build_component_manifest(
+            component="forecaster",
+            model_version=served.version,
+            training="fitted_per_user",
+            sources=[
+                "ml/models/forecaster/lgbm_model.py",
+                "ml/models/forecaster/features.py",
+                "ml/models/forecaster/baselines.py",
+            ],
+            metrics={
+                "smape_pct": measured["smape"],
+                "mase": measured["mase"],
+                "interval_coverage": measured["coverage"],
+                "interval_coverage_target": 0.8,
+                "latency_ms": measured["latency_ms"],
+                "folds": sum(r["folds"] for r in persona_rows if r["model"] == served.model_name),
+            },
+            metrics_note="Rolling-origin cross-validation on 3 simulated spending histories.",
+        ),
+    )
     for r in overall_rows:
         print(
             f"{r['model']:22s} | sMAPE={r['smape']:6.2f}% | MASE={r['mase']:.4f} | "

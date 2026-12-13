@@ -16,6 +16,7 @@ from ml.registry.lifecycle import (
     ManifestError,
     Registry,
     bootstrap,
+    export_evaluations,
     rollback,
     run_retrain,
 )
@@ -108,6 +109,14 @@ def test_gate_promotes_a_better_candidate_then_rejects_an_equal_one_then_rolls_b
     mv = registry.client.get_model_version(registry.model_name, "3")
     assert mv.tags["gate"] == "rejected"
 
+    # Every registered version has its evaluation file, the rejected one too.
+    files = {p.name: json.loads(p.read_text()) for p in registry.evaluations_dir.iterdir()}
+    assert sorted(files) == ["1.json", "2.json", "3.json"]
+    assert files["3.json"]["model_version"] == "v-c2"
+    assert files["3.json"]["trained_at_basis"] == "training run"
+    assert files["3.json"]["mlflow_run_id"] == rejected["mlflow_run_id"]
+    assert files["2.json"]["splits"]["validation"]["rows"] == len(datasets.val_texts)
+
     # Rollback: production returns to the previous version and the manifest follows.
     rolled = rollback(registry=registry)
     assert rolled["registry_version"] == "1" and rolled["previous_version"] == "2"
@@ -154,6 +163,23 @@ def test_hash_mismatch_refuses_to_export_or_serve(
         registry.export_manifest("1", previous_version=None)
     with pytest.raises(ManifestError):  # retraining refuses to gate against a tampered model
         run_retrain(FEEDBACK, min_corrections=3, registry=registry, datasets=datasets)
+
+
+def test_evaluations_can_be_rebuilt_and_a_failure_never_undoes_a_registration(
+    registry: Registry, datasets: Datasets, weak_artifact: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with monkeypatch.context() as broken:
+        broken.setattr(Registry, "export_evaluation", lambda *_a: 1 / 0)
+        bootstrap(artifact=weak_artifact, label="v", registry=registry, datasets=datasets)
+    assert registry.alias_version(PRODUCTION) == "1"
+    assert not registry.evaluations_dir.exists()
+
+    before = registry.manifest_path.read_bytes()
+    assert set(export_evaluations(registry=registry, datasets=datasets)) == {"1"}
+    written = json.loads((registry.evaluations_dir / "1.json").read_text(encoding="utf-8"))
+    # A bootstrapped model was trained outside MLflow: its file's time is all that is known.
+    assert written["trained_at_basis"] == "model file"
+    assert registry.manifest_path.read_bytes() == before
 
 
 def test_rollback_without_history_is_refused(registry: Registry) -> None:
