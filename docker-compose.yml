@@ -138,6 +138,26 @@ services:
       redis:
         condition: service_healthy
 
+  # Sends the scheduled tasks to the worker (model monitoring, ADR-0019). Exactly one instance.
+  beat:
+    image: lumen-api:latest
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: lumen-beat
+    command: celery -A lumen_api.workers.celery_app beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    environment:
+      APP_ENV: ${APP_ENV:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      REDIS_URL: ${REDIS_URL:-redis://redis:6379/0}
+      PYTHONPATH: /app/src:/app
+      MODEL_MONITOR_INTERVAL_SECONDS: ${MODEL_MONITOR_INTERVAL_SECONDS:-900}
+    volumes:
+      - ./apps/api/src:/app/src
+    depends_on:
+      redis:
+        condition: service_healthy
+
   # Offline training: consumes the Celery `training` queue (retrain + gate + registry aliases) and
   # exports the production manifest the API loads. ML dependencies live only in this image.
   trainer:
