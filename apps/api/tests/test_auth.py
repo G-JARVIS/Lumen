@@ -72,6 +72,10 @@ async def test_refresh_token_rotation_and_reuse_detection(
     test_app: tuple[FastAPI, async_sessionmaker[AsyncSession]],
 ) -> None:
     app, _ = test_app
+    app.dependency_overrides[get_settings] = lambda: Settings(
+        jwt_secret_key="test-secret-key-for-lumen-pytest-only-32chars",
+        refresh_reuse_grace_seconds=0,  # test_auth_sessions.py covers the grace period
+    )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
         reg_res = await _register_user(ac)
         assert reg_res.status_code == 201

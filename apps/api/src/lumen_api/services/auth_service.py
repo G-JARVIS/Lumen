@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 from lumen_api.core.config import Settings
-from lumen_api.domain.entities import User
+from lumen_api.domain.entities import RefreshToken, User
 from lumen_api.domain.errors import (
     AuthenticationError,
     AuthorizationError,
@@ -145,6 +145,11 @@ class AuthService:
             )
         await self._users.delete(user.id)
 
+    async def find_session_id(self, *, raw_refresh_token: str) -> UUID | None:
+        """The sign-in this refresh token belongs to; it stays the same when the token rotates."""
+        stored = await self._refresh_tokens.get_by_token_hash(hash_refresh_token(raw_refresh_token))
+        return stored.family_id if stored is not None else None
+
     async def refresh(self, *, raw_refresh_token: str | None) -> AuthResult:
         if not raw_refresh_token:
             raise AuthenticationError(
@@ -161,7 +166,8 @@ class AuthService:
             )
 
         now = datetime.now(UTC)
-        if stored.revoked_at is not None:
+        in_grace = await self._in_reuse_grace(stored, now=now)
+        if stored.revoked_at is not None and not in_grace:
             # Reuse detected: revoke the entire token family to protect the user.
             await self._refresh_tokens.revoke_family(stored.family_id, revoked_at=now)
             raise AuthenticationError(
@@ -192,11 +198,12 @@ class AuthService:
             family_id=stored.family_id,
             expires_at=expires_at,
         )
-        await self._refresh_tokens.revoke(
-            stored.id,
-            revoked_at=now,
-            replaced_by_id=new_token.id,
-        )
+        if not in_grace:  # already revoked otherwise; revoking again would extend the grace
+            await self._refresh_tokens.revoke(
+                stored.id,
+                revoked_at=now,
+                replaced_by_id=new_token.id,
+            )
 
         access_token, expires_in = create_access_token(user_id=user.id, settings=self._settings)
         return AuthResult(
@@ -206,16 +213,29 @@ class AuthService:
             refresh_token=raw_new,
         )
 
+    async def _in_reuse_grace(self, stored: RefreshToken, *, now: datetime) -> bool:
+        """Whether a spent token may be used again: rotated moments ago, in a live session.
+
+        A reload can cut off the response that carried the new cookie, so the browser honestly
+        sends the old one again. Tokens ended by logout, password change or reuse have no
+        replacement or no live session, and never qualify.
+        """
+        if stored.revoked_at is None or stored.replaced_by_id is None:
+            return False
+        grace = timedelta(seconds=self._settings.refresh_reuse_grace_seconds)
+        if now - _ensure_utc(stored.revoked_at) >= grace:
+            return False
+        return await self._refresh_tokens.has_live_token(stored.family_id, now=now)
+
     async def logout(self, *, raw_refresh_token: str | None) -> None:
         if not raw_refresh_token:
             return
         token_hash = hash_refresh_token(raw_refresh_token)
         stored = await self._refresh_tokens.get_by_token_hash(token_hash)
-        if stored is not None and stored.revoked_at is None:
-            await self._refresh_tokens.revoke(
-                stored.id,
-                revoked_at=datetime.now(UTC),
-            )
+        if stored is not None:
+            # The whole session: a refresh repeated within the grace period leaves more than one
+            # live token behind.
+            await self._refresh_tokens.revoke_family(stored.family_id, revoked_at=datetime.now(UTC))
 
     async def get_current_user(self, *, access_token: str) -> User:
         user_id = decode_access_token(token=access_token, settings=self._settings)

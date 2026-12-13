@@ -68,17 +68,9 @@ page.on('requestfailed', (r) => {
     problems.push(`requestfailed ${r.url()}: ${r.failure()?.errorText}`);
 });
 
-// Every full page load restores the session with POST /auth/refresh, and the API limits auth
-// calls to 10 a minute per client. Space loads out so the capture stays under that limit like a
-// person would, and retry (reported) if the "couldn't reach Lumen" screen shows anyway.
-const LOAD_GAP_MS = 6_500;
-let lastLoad = 0;
-async function load(path) {
-  const wait = lastLoad + LOAD_GAP_MS - Date.now();
-  if (wait > 0) await page.waitForTimeout(wait);
-  lastLoad = Date.now();
-  await page.goto(path);
-}
+// Every full page load restores the session with POST /auth/refresh. If the "couldn't reach
+// Lumen" screen shows, the load is retried and reported.
+const load = (path) => page.goto(path);
 const unavailable = () => page.getByText("We couldn't reach Lumen just now");
 
 const email = `smoke.phase9.${Date.now()}@example.com`;

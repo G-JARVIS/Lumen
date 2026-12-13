@@ -51,10 +51,17 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 15
     refresh_token_expire_days: int = 7
+    #: A rotated refresh token still works for this long, for a page that was reloaded before it
+    #: received the new cookie. Later reuse revokes the whole session. 0 turns the grace off.
+    refresh_reuse_grace_seconds: int = Field(default=10, ge=0, le=60)
     refresh_cookie_name: str = "lumen_refresh_token"
     refresh_cookie_secure: bool = False
-    auth_rate_limit_requests: int = 10
-    auth_rate_limit_window_seconds: int = 60
+    #: Attempts that could guess a password: login and register, per address and per username.
+    auth_rate_limit_requests: int = Field(default=10, ge=1)
+    auth_rate_limit_window_seconds: int = Field(default=60, ge=1)
+    #: Session refreshes (one per page load), per session. Never shares a bucket with the above.
+    auth_refresh_rate_limit_requests: int = Field(default=60, ge=1)
+    auth_refresh_rate_limit_window_seconds: int = Field(default=60, ge=1)
 
     # Registration. None means "open everywhere except production"; set REGISTRATION_ENABLED to
     # force it either way.

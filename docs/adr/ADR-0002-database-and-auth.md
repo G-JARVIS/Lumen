@@ -20,6 +20,7 @@ Lumen requires a relational schema supporting multi-tenant personal finance trac
    - Refresh tokens are opaque random secrets stored as SHA-256 hashes in `refresh_tokens` and delivered in `httpOnly`, `SameSite=Lax` cookies. Each `/refresh` rotates the token within a `family_id`; replaying a revoked token revokes the entire family.
 4. **Rate Limiting & Error Format**:
    - Auth routes enforce rate limiting via a `RateLimiter` protocol (`RedisWithFallbackRateLimiter` using Redis in runtime and falling back to an in-memory sliding window when Redis is unavailable).
+   - Amended by ADR-0018: sign-in attempts and session refreshes have separate buckets, and a rotated refresh token keeps working for a 10-second grace period.
    - FastAPI exception handlers normalize `DomainError`, `RequestValidationError`, and `HTTPException` to `{"error": {"code", "message", "details"}}`.
 5. **Layering & Service Factories**:
    - Repository `Protocol`s live in `domain/repositories.py`; `services/factories.py` constructs service instances with SQLAlchemy repositories so `api/` routers never import `sqlalchemy` or `lumen_api.repositories`.

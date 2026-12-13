@@ -97,6 +97,10 @@ class RefreshTokenRepository(Protocol):
 
     async def revoke_family(self, family_id: UUID, *, revoked_at: datetime) -> None: ...
 
+    async def has_live_token(self, family_id: UUID, *, now: datetime) -> bool:
+        """Whether the session still has a token that is neither revoked nor expired."""
+        ...
+
     async def revoke_all_for_user(self, user_id: UUID, *, revoked_at: datetime) -> None: ...
 
 

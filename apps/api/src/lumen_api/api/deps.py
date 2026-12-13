@@ -10,6 +10,7 @@ from lumen_api.core.database import get_db_session
 from lumen_api.domain.entities import User
 from lumen_api.domain.errors import AuthenticationError, AuthorizationError, NotFoundError
 from lumen_api.services.analytics_service import AnalyticsService
+from lumen_api.services.auth_rate_limits import AuthRateLimits
 from lumen_api.services.auth_service import AuthService
 from lumen_api.services.budget_service import BudgetService
 from lumen_api.services.category_service import CategoryService
@@ -79,18 +80,15 @@ def get_rate_limiter(
     )
 
 
-async def rate_limit_auth(
-    request: Request,
+def get_client_ip(request: Request) -> str:
+    return request.client.host if request.client else "unknown"
+
+
+def get_auth_rate_limits(
     settings: Annotated[Settings, Depends(get_settings)],
     limiter: Annotated[RateLimiter, Depends(get_rate_limiter)],
-) -> None:
-    client_host = request.client.host if request.client else "unknown"
-    key = f"auth:{request.url.path}:{client_host}"
-    await limiter.check(
-        key=key,
-        limit=settings.auth_rate_limit_requests,
-        window_seconds=settings.auth_rate_limit_window_seconds,
-    )
+) -> AuthRateLimits:
+    return AuthRateLimits(limiter=limiter, settings=settings)
 
 
 def get_auth_service(

@@ -5899,6 +5899,9 @@
             },
             "description": "Successful Response"
           },
+          "204": {
+            "description": "No refresh cookie was sent: there is no session to restore."
+          },
           "401": {
             "content": {
               "application/json": {
@@ -5920,7 +5923,7 @@
             "description": "Too Many Requests"
           }
         },
-        "summary": "Refresh",
+        "summary": "Rotate the refresh cookie and issue an access token; 204 when there is no cookie",
         "tags": [
           "auth"
         ]

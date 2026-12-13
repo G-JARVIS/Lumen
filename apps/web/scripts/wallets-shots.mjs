@@ -146,8 +146,6 @@ for (const theme of THEMES) {
   await page.evaluate((t) => localStorage.setItem('lumen.theme', t), theme);
   for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: width > 600 ? 900 : 844 });
-    // Full loads restore the session (POST /auth/refresh, limited to 10 a minute per client).
-    await page.waitForTimeout(6_500);
     await page.goto('/wallets');
     await settle();
     await page.screenshot({ path: join(OUT, `wallets-${theme}-${width}.png`), fullPage: true });

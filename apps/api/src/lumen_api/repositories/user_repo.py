@@ -197,6 +197,18 @@ class SqlAlchemyRefreshTokenRepository:
         await self._session.execute(stmt)
         await self._session.commit()
 
+    async def has_live_token(self, family_id: UUID, *, now: datetime) -> bool:
+        stmt = (
+            select(RefreshTokenModel.id)
+            .where(
+                RefreshTokenModel.family_id == family_id,
+                RefreshTokenModel.revoked_at.is_(None),
+                RefreshTokenModel.expires_at > now,
+            )
+            .limit(1)
+        )
+        return (await self._session.execute(stmt)).first() is not None
+
     async def revoke_family(self, family_id: UUID, *, revoked_at: datetime) -> None:
         stmt = (
             update(RefreshTokenModel)

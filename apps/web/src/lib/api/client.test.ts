@@ -209,19 +209,117 @@ describe('401 → refresh → single retry', () => {
     expect(JSON.parse(posts[1].body)).toEqual({ feedback: 'correct' });
   });
 
-  it('serializes refresh across tabs through the Web Locks API', async () => {
+  it('on boot without a refresh cookie (204), the visitor is simply signed out', async () => {
+    session.reset();
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 204 }));
+    const { refreshSession } = createApiClient({ baseUrl: BASE, fetchImpl, locks: null });
+
+    expect(await refreshSession()).toBe(false);
+    expect(session.get().status).toBe('anonymous');
+  });
+});
+
+/** What the browser shares between the tabs of one origin: exclusive locks and a channel. */
+function sharedBrowser() {
+  let held: Promise<unknown> = Promise.resolve();
+  let busy = 0;
+  type Work = (lock: object | null) => Promise<unknown>;
+  const locks = {
+    async request(_name: string, a: { ifAvailable?: boolean } | Work, b?: Work) {
+      const work = (typeof a === 'function' ? a : b) as Work;
+      if (typeof a !== 'function' && a.ifAvailable && busy > 0) return work(null);
+      busy++;
+      const run = held.then(() => work({}));
+      held = run.catch(() => undefined).finally(() => busy--);
+      return run;
+    },
+  } as unknown as Pick<LockManager, 'request'>;
+
+  const open = new Map<object, ((e: { data: unknown }) => void)[]>();
+  const openChannel = () => {
+    const listeners: ((e: { data: unknown }) => void)[] = [];
+    const channel = {
+      postMessage(data: unknown) {
+        for (const [other, ls] of open) {
+          if (other !== channel) setTimeout(() => ls.forEach((l) => l({ data })), 5);
+        }
+      },
+      addEventListener: (_type: string, l: (e: { data: unknown }) => void) => listeners.push(l),
+      close: () => open.delete(channel),
+    };
+    open.set(channel, listeners);
+    return channel as unknown as BroadcastChannel;
+  };
+  return { locks, openChannel, openChannels: () => open.size };
+}
+
+/** A tab: its own copy of the client and session modules, on the shared locks and channel. */
+async function openTab(
+  browser: ReturnType<typeof sharedBrowser>,
+  fetchImpl: (req: Request) => Promise<Response>,
+) {
+  vi.resetModules();
+  const client = await import('./client');
+  const { session: tabSession } = await import('./session');
+  const { locks, openChannel } = browser;
+  return {
+    session: tabSession,
+    ...client.createApiClient({ baseUrl: BASE, fetchImpl, locks, openChannel }),
+  };
+}
+
+describe('one refresh shared across tabs', () => {
+  it('three tabs and several callers at once send a single refresh request', async () => {
+    const browser = sharedBrowser();
+    const fake = fakeApi({ nextToken: 'shared' });
+    const tabs = [];
+    for (let i = 0; i < 3; i++) tabs.push(await openTab(browser, fake.fetchImpl));
+
+    const results = await Promise.all(
+      tabs.flatMap((t) => [t.refreshSession(), t.refreshSession()]),
+    );
+
+    expect(results).toEqual(Array(6).fill(true));
+    expect(fake.refreshes()).toBe(1);
+    expect(tabs.map((t) => t.session.token())).toEqual(['shared', 'shared', 'shared']);
+    expect(browser.openChannels()).toBe(0);
+  });
+
+  it('a waiting tab is signed out too when the refresh token is refused', async () => {
+    const browser = sharedBrowser();
+    const fake = fakeApi({ refreshOk: false });
+    const a = await openTab(browser, fake.fetchImpl);
+    const b = await openTab(browser, fake.fetchImpl);
+
+    expect(await Promise.all([a.refreshSession(), b.refreshSession()])).toEqual([false, false]);
+    expect(fake.refreshes()).toBe(1);
+    expect([a, b].map((t) => t.session.get().status)).toEqual(['anonymous', 'anonymous']);
+  });
+
+  it('a waiting tab refreshes itself when the first one got no answer', async () => {
+    const browser = sharedBrowser();
+    let call = 0;
+    const fetchImpl = vi.fn(async () =>
+      ++call === 1
+        ? json(503, {})
+        : json(200, { access_token: 'ok', token_type: 'bearer', expires_in: 900, user }),
+    );
+    const a = await openTab(browser, fetchImpl);
+    const b = await openTab(browser, fetchImpl);
+
+    expect(await Promise.all([a.refreshSession(), b.refreshSession()])).toEqual([false, true]);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+  });
+
+  it('a later refresh is a new request, not the old result', async () => {
+    const browser = sharedBrowser();
     const fake = fakeApi();
-    const requested: string[] = [];
-    const locks = {
-      request: vi.fn(async (name: string, cb: () => Promise<boolean>) => {
-        requested.push(name);
-        return cb();
-      }),
-    } as unknown as Pick<LockManager, 'request'>;
-    const { client } = createApiClient({ baseUrl: BASE, fetchImpl: fake.fetchImpl, locks });
+    const a = await openTab(browser, fake.fetchImpl);
+    const b = await openTab(browser, fake.fetchImpl);
 
-    await client.GET('/api/v1/wallets');
+    await a.refreshSession();
+    await b.refreshSession();
 
-    expect(requested).toEqual(['lumen-auth-refresh']);
+    expect(fake.refreshes()).toBe(2);
   });
 });

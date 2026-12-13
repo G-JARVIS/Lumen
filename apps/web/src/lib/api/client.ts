@@ -2,10 +2,11 @@
  * Typed API client (openapi-fetch over the generated schema) with in-memory auth.
  *
  * 401 handling: refresh through the httpOnly cookie, then retry the original request ONCE.
- * Refresh is single-flight per tab (one shared promise — React StrictMode's double effects and
- * parallel 401s collapse into one call) and serialized across tabs with the Web Locks API.
- * This matters because the backend rotates refresh tokens and revokes the whole token family
- * when an old one is reused: two concurrent refreshes would log the user out.
+ * One refresh is shared by everyone who needs it at that moment. Within a tab: one promise (React
+ * StrictMode's double effects and parallel 401s collapse into one call). Across tabs: the tab that
+ * holds the Web Lock refreshes and posts the result on a BroadcastChannel; the tabs waiting for
+ * the lock take that result instead of refreshing again. The message reaches this origin's open
+ * tabs only and is never stored.
  */
 import createClient from 'openapi-fetch';
 
@@ -23,6 +24,28 @@ const AUTH_ENDPOINTS = [
   '/auth/logout',
 ];
 const REFRESH_LOCK = 'lumen-auth-refresh';
+/** The lock can reach a waiting tab just before the message does. */
+const SHARED_RESULT_WAIT_MS = 100;
+
+/** A refresh the server answered. Failures to get an answer are not shared: the next tab tries. */
+type RefreshResult = { accessToken: string; user: AuthResponse['user'] } | 'signed-out';
+
+type RefreshChannel = Pick<BroadcastChannel, 'postMessage' | 'addEventListener' | 'close'>;
+
+function openRefreshChannel(): RefreshChannel | null {
+  return typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel(REFRESH_LOCK);
+}
+
+/** The next result another tab posts; `within` gives up after a while. */
+function listenForResult(channel: RefreshChannel | null) {
+  const next = new Promise<RefreshResult>((resolve) => {
+    channel?.addEventListener('message', (e) => resolve((e as MessageEvent<RefreshResult>).data));
+  });
+  return {
+    within: (ms: number): Promise<RefreshResult | null> =>
+      Promise.race([next, new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]),
+  };
+}
 
 export interface ApiClientOptions {
   baseUrl: string;
@@ -30,9 +53,16 @@ export interface ApiClientOptions {
   fetchImpl?: (input: Request) => Promise<Response>;
   /** Cross-tab lock manager; defaults to navigator.locks when available. Pass null to disable. */
   locks?: Pick<LockManager, 'request'> | null;
+  /** Opens the channel that carries a refresh result to the other tabs. Injected in tests. */
+  openChannel?: () => RefreshChannel | null;
 }
 
-export function createApiClient({ baseUrl, fetchImpl, locks }: ApiClientOptions) {
+export function createApiClient({
+  baseUrl,
+  fetchImpl,
+  locks,
+  openChannel = openRefreshChannel,
+}: ApiClientOptions) {
   const doFetch = fetchImpl ?? ((input: Request) => globalThis.fetch(input));
   const lockManager =
     locks !== undefined
@@ -53,7 +83,13 @@ export function createApiClient({ baseUrl, fetchImpl, locks }: ApiClientOptions)
     return false;
   }
 
-  async function performRefresh(): Promise<boolean> {
+  function apply(result: RefreshResult): boolean {
+    if (result === 'signed-out') session.signOut();
+    else session.signIn(result.accessToken, result.user);
+    return result !== 'signed-out';
+  }
+
+  async function performRefresh(channel: RefreshChannel | null = null): Promise<boolean> {
     let res: Response;
     try {
       res = await doFetch(
@@ -62,25 +98,42 @@ export function createApiClient({ baseUrl, fetchImpl, locks }: ApiClientOptions)
     } catch {
       return transientFailure();
     }
-    if (res.status === 401 || res.status === 403) {
-      session.signOut(); // the refresh token is missing, expired, revoked or reused
-      return false;
+    let result: RefreshResult;
+    // 204: no refresh cookie, so nobody is signed in. 401/403: it is expired, revoked or reused.
+    if (res.status === 204 || res.status === 401 || res.status === 403) {
+      result = 'signed-out';
+    } else if (res.ok) {
+      const body = (await res.json()) as AuthResponse;
+      result = { accessToken: body.access_token, user: body.user };
+    } else {
+      return transientFailure();
     }
-    if (!res.ok) return transientFailure();
-    const body = (await res.json()) as AuthResponse;
-    session.signIn(body.access_token, body.user);
-    return true;
+    channel?.postMessage(result);
+    return apply(result);
   }
 
-  async function refreshUnderLock(manager: Pick<LockManager, 'request'>): Promise<boolean> {
-    // lib.dom types this as Promise<Promise<boolean>>; awaiting flattens it without a cast.
-    return await manager.request(REFRESH_LOCK, performRefresh);
+  async function refreshAcrossTabs(manager: Pick<LockManager, 'request'>): Promise<boolean> {
+    const channel = openChannel();
+    const shared = listenForResult(channel);
+    try {
+      const own = await manager.request(REFRESH_LOCK, { ifAvailable: true }, async (lock) =>
+        lock ? performRefresh(channel) : null,
+      );
+      if (own !== null) return own;
+      // Another tab is refreshing right now: wait for it and use its result.
+      return await manager.request(REFRESH_LOCK, async () => {
+        const result = await shared.within(SHARED_RESULT_WAIT_MS);
+        return result ? apply(result) : performRefresh(channel);
+      });
+    } finally {
+      channel?.close();
+    }
   }
 
   /** Refresh the session; concurrent callers share one request. Resolves false when signed out. */
   function refreshSession(): Promise<boolean> {
     if (!inflight) {
-      const run = lockManager ? refreshUnderLock(lockManager) : performRefresh();
+      const run = lockManager ? refreshAcrossTabs(lockManager) : performRefresh();
       inflight = run
         .catch(() => transientFailure())
         .finally(() => {

@@ -2,7 +2,12 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response, status
 
-from lumen_api.api.deps import get_auth_service, get_current_user, rate_limit_auth
+from lumen_api.api.deps import (
+    get_auth_rate_limits,
+    get_auth_service,
+    get_client_ip,
+    get_current_user,
+)
 from lumen_api.api.schemas import (
     AuthConfigResponse,
     AuthResponse,
@@ -16,6 +21,7 @@ from lumen_api.api.schemas import (
 )
 from lumen_api.core.config import Settings, get_settings
 from lumen_api.domain.entities import User
+from lumen_api.services.auth_rate_limits import AuthRateLimits
 from lumen_api.services.auth_service import AuthResult, AuthService
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
@@ -76,14 +82,16 @@ async def auth_config(
         422: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
     },
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def register(
     payload: RegisterRequest,
     response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
 ) -> AuthResponse:
+    await limits.register(client_ip=client_ip, email=payload.email)
     result = await auth_service.register(
         email=payload.email,
         password=payload.password,
@@ -99,14 +107,16 @@ async def register(
         401: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
     },
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def login(
     payload: LoginRequest,
     response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
 ) -> AuthResponse:
+    await limits.login(client_ip=client_ip, email=payload.email)
     result = await auth_service.login(email=payload.email, password=payload.password)
     return _auth_response(result, response, settings)
 
@@ -119,13 +129,15 @@ async def login(
         404: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
     },
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def enter_demo(
     response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
 ) -> AuthResponse:
+    await limits.demo(client_ip=client_ip)
     result = await auth_service.login_demo()
     return _auth_response(result, response, settings)
 
@@ -133,19 +145,28 @@ async def enter_demo(
 @router.post(
     "/refresh",
     response_model=AuthResponse,
+    summary="Rotate the refresh cookie and issue an access token; 204 when there is no cookie",
     responses={
+        204: {"description": "No refresh cookie was sent: there is no session to restore."},
         401: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
     },
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def refresh(
     request: Request,
     response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
-) -> AuthResponse:
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
+) -> AuthResponse | Response:
     raw_token = request.cookies.get(settings.refresh_cookie_name)
+    if not raw_token:
+        # A visitor who never signed in is not an error. A 401 would show up as one in the console
+        # of every visit to the sign-in and register pages.
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+    session_id = await auth_service.find_session_id(raw_refresh_token=raw_token)
+    await limits.refresh(client_ip=client_ip, session_id=session_id)
     result = await auth_service.refresh(raw_refresh_token=raw_token)
     return _auth_response(result, response, settings)
 
@@ -154,14 +175,16 @@ async def refresh(
     "/logout",
     response_model=MessageResponse,
     responses={429: {"model": ErrorResponse}},
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def logout(
     request: Request,
     response: Response,
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
+    client_ip: Annotated[str, Depends(get_client_ip)],
 ) -> MessageResponse:
+    await limits.logout(client_ip=client_ip)
     raw_token = request.cookies.get(settings.refresh_cookie_name)
     await auth_service.logout(raw_refresh_token=raw_token)
     _clear_refresh_cookie(response, settings=settings)
@@ -188,13 +211,14 @@ async def me(
         403: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
     },
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def change_password(
     payload: ChangePasswordRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
 ) -> MessageResponse:
+    await limits.password_check(user_id=current_user.id)
     await auth_service.change_password(
         user=current_user,
         current_password=payload.current_password,
@@ -212,7 +236,6 @@ async def change_password(
         403: {"model": ErrorResponse},
         429: {"model": ErrorResponse},
     },
-    dependencies=[Depends(rate_limit_auth)],
 )
 async def delete_account(
     payload: DeleteAccountRequest,
@@ -220,7 +243,9 @@ async def delete_account(
     current_user: Annotated[User, Depends(get_current_user)],
     auth_service: Annotated[AuthService, Depends(get_auth_service)],
     settings: Annotated[Settings, Depends(get_settings)],
+    limits: Annotated[AuthRateLimits, Depends(get_auth_rate_limits)],
 ) -> MessageResponse:
+    await limits.password_check(user_id=current_user.id)
     await auth_service.delete_account(user=current_user, password=payload.password)
     _clear_refresh_cookie(response, settings=settings)
     return MessageResponse(message="Account and all of its data deleted.")
