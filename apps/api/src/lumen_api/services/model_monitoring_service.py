@@ -56,6 +56,10 @@ DRIFT_POINTS = 13
 ACCURACY_PERIOD_DAYS = 14
 CONFIDENCE_BUCKETS = 10
 
+NO_DRIFT_POINTS = (
+    "No drift result for the live version yet. The check runs every few minutes and needs "
+    "transactions categorised by this version."
+)
 NOT_CATEGORIZER = "Only the categoriser stores a prediction for every transaction."
 
 
@@ -268,6 +272,8 @@ class ModelMonitoringService:
         if spec.name != CATEGORIZER:
             return ModelStatus.NOT_MONITORED, "No drift check exists for this model."
         points = (await self._repo.get_drift(scope, model_version=served)).points
+        if not points:
+            return ModelStatus.LIMITED_DATA, NO_DRIFT_POINTS
         status = drift_status(points)
         if status is ModelStatus.DRIFTING:
             newest = max(p.window_end for p in points)
@@ -309,11 +315,14 @@ class ModelMonitoringService:
         if evaluation is not None and reference is not None:
             stored = await self._repo.get_drift(scope, model_version=evaluation.model_version)
             points, computed_at = stored.points, stored.computed_at
+        monitored = reason is None
+        if monitored and not points:  # e.g. just promoted: earlier versions have their own points
+            reason = NO_DRIFT_POINTS
         return ModelDrift(
-            monitored=reason is None,
+            monitored=monitored,
             reason=reason,
             model_version=evaluation.model_version if evaluation is not None else None,
-            status=drift_status(points) if reason is None else ModelStatus.NOT_MONITORED,
+            status=drift_status(points) if monitored else ModelStatus.NOT_MONITORED,
             computed_at=computed_at,
             watch_threshold=PSI_WATCH,
             drift_threshold=PSI_DRIFT,

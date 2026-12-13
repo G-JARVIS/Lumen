@@ -402,9 +402,12 @@ async def test_drift_is_stored_per_account_and_for_all_accounts(
     cat = (await _get(client, "", demo_headers))["models"][0]
     assert cat["status"] == "drifting" and "text length" in cat["status_reason"]
 
-    # Another demo account sees nothing of this one.
+    # Another demo account sees nothing of this one, and is told why.
     third, _, _ = await _demo(client, factory, "demo2@example.in")
-    assert (await _get(client, "/categorizer/drift", third))["points"] == []
+    nothing = await _get(client, "/categorizer/drift", third)
+    assert nothing["monitored"] is True and nothing["points"] == []
+    assert "live version" in nothing["reason"]
+    assert (await _get(client, "", third))["models"][0]["status_reason"] == nothing["reason"]
     assert (await _get(client, "/categorizer/confidence", third))["rows"] == 0
     confidence = await _get(client, "/categorizer/confidence", demo_headers)
     assert confidence["rows"] == 32 == sum(c["rows"] for c in confidence["counts"])
