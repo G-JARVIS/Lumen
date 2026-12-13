@@ -16,6 +16,11 @@ class Persona(StrEnum):
     STUDENT = "student"
     SALARIED = "salaried"
     FREELANCER = "freelancer"
+    # Demo households (see ml/data/household.py). BALANCED is the app's default: it saves about
+    # 10-25% of its income. STRETCHED spends more than it earns, to show overdrawn wallets.
+    # The three personas above feed the published ML evaluations: never change their streams.
+    BALANCED = "balanced"
+    STRETCHED = "stretched"
 
 
 @dataclass(frozen=True, slots=True)
@@ -260,6 +265,58 @@ _PERSONA_CONFIG: dict[Persona, dict[str, object]] = {
         ),
         "allowed_wallets": ("bank", "upi", "credit_card", "savings"),
     },
+    Persona.BALANCED: {
+        "salary_day": 1,
+        "salary_min_paise": 10800000,
+        "salary_max_paise": 11200000,
+        "salary_raw": "NEFT/CR/ACME TECH INDIA PVT LTD SAL",
+        "rent_day": 3,
+        "rent_min_paise": 2400000,
+        "rent_max_paise": 2400000,
+        "rent_raw": "LANDLORD RENT MUMBAI",
+        "weekday_min": 2,
+        "weekday_max": 4,
+        "weekend_min": 3,
+        "weekend_max": 5,
+        "amount_scale_num": 76,
+        "amount_scale_den": 100,
+        "festival_extra": (0, 1),
+        "festival_bump": (100, 115),
+        "anomaly_scale": (30, 100),
+        "subscriptions": (
+            (5, "Netflix India", "ACH/DR/NETFLIX INDIA/AUTOPAY", 64900),
+            (10, "Airtel Fiber", "UPI/AIRTEL BROADBAND/BILL", 99900),
+            (15, "Cult.fit", "ACH/DR/CUREFIT HEALTH/SUB", 149900),
+            (20, "Amazon Prime", "ACH/DR/AMAZON PRIME/AUTOPAY", 29900),
+        ),
+        "allowed_wallets": ("bank", "upi", "credit_card", "cash"),
+    },
+    Persona.STRETCHED: {
+        "salary_day": 1,
+        "salary_min_paise": 6400000,
+        "salary_max_paise": 6800000,
+        "salary_raw": "NEFT/CR/NIMBUS RETAIL PVT LTD SAL",
+        "rent_day": 3,
+        "rent_min_paise": 2000000,
+        "rent_max_paise": 2000000,
+        "rent_raw": "LANDLORD RENT MUMBAI",
+        "weekday_min": 2,
+        "weekday_max": 4,
+        "weekend_min": 3,
+        "weekend_max": 5,
+        "amount_scale_num": 68,
+        "amount_scale_den": 100,
+        "festival_extra": (0, 1),
+        "festival_bump": (100, 115),
+        "anomaly_scale": (30, 100),
+        "subscriptions": (
+            (5, "Netflix India", "ACH/DR/NETFLIX INDIA/AUTOPAY", 64900),
+            (10, "Airtel Fiber", "UPI/AIRTEL BROADBAND/BILL", 99900),
+            (15, "Cult.fit", "ACH/DR/CUREFIT HEALTH/SUB", 149900),
+            (20, "Amazon Prime", "ACH/DR/AMAZON PRIME/AUTOPAY", 29900),
+        ),
+        "allowed_wallets": ("bank", "upi", "credit_card", "cash"),
+    },
 }
 
 _ANOMALY_TEMPLATES: tuple[tuple[str, str, str, int, int], ...] = (
@@ -461,6 +518,9 @@ def iter_transactions(
     scale_num: int = cfg["amount_scale_num"]  # type: ignore[assignment]
     scale_den: int = cfg["amount_scale_den"]  # type: ignore[assignment]
     subscriptions: tuple[tuple[int, str, str, int], ...] = cfg["subscriptions"]  # type: ignore[assignment]
+    festival_extra = cast(tuple[int, int], cfg.get("festival_extra", (1, 3)))
+    festival_bump = cast(tuple[int, int], cfg.get("festival_bump", (125, 175)))
+    anomaly_num, anomaly_den = cast(tuple[int, int], cfg.get("anomaly_scale", (1, 1)))
     weights = [m.weight for m in _COMMON_MERCHANTS]
     seq = 0
 
@@ -553,7 +613,7 @@ def iter_transactions(
             )
 
         if is_festival:
-            base_count += rng.randint(1, 3)
+            base_count += rng.randint(*festival_extra)
 
         for _ in range(base_count):
             tmpl = rng.choices(_COMMON_MERCHANTS, weights=weights, k=1)[0]
@@ -571,7 +631,7 @@ def iter_transactions(
             ):
                 amount = (amount * rng.randint(115, 145)) // 100
             if is_festival:
-                amount = (amount * rng.randint(125, 175)) // 100
+                amount = (amount * rng.randint(*festival_bump)) // 100
 
             hour = _pick_normal_hour(rng, resolved_persona)
             minute = rng.randint(0, 59)
@@ -605,6 +665,7 @@ def iter_transactions(
                 amount = max(
                     100, (int(tmpl.max_paise * rng.uniform(5.0, 9.0)) * scale_num) // scale_den
                 )
+                amount = max(100, (amount * anomaly_num) // anomaly_den)
                 seq += 1
                 yield SimulatedTransaction(
                     occurred_at=datetime.combine(
@@ -687,7 +748,7 @@ def iter_transactions(
                     )
             else:
                 canonical, raw_tmpl, cat_hint, min_p, max_p = rng.choice(_ANOMALY_TEMPLATES)
-                amount = rng.randint(min_p, max_p)
+                amount = (rng.randint(min_p, max_p) * anomaly_num) // anomaly_den
                 seq += 1
                 yield SimulatedTransaction(
                     occurred_at=datetime.combine(
