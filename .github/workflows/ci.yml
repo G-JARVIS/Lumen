@@ -6,10 +6,27 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   api:
     name: API Lint & Test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: lumen
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: lumen_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lumen -d lumen_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: apps/api
@@ -38,8 +55,64 @@ jobs:
       - name: Mypy type check
         run: mypy src
 
-      - name: Pytest
+      - name: Pytest (SQLite)
         run: pytest
+
+      - name: Pytest (PostgreSQL, row locks)
+        run: pytest -m postgres -v -s
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://lumen:ci-only@localhost:5432/lumen_test
+
+  ml:
+    name: ML Test (fast set)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: ml/pyproject.toml
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install "./ml[train,evaluate,dev]"
+
+      # Left out: "artifacts" needs trained models that are not in Git, "slow" opens real MLflow
+      # stores. The whole set runs locally (README, "Running tests").
+      - name: Pytest (fast set)
+        run: python -m pytest ml/tests -m "not artifacts and not slow" -q
+
+  secrets:
+    name: Secret Scan (gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout with full history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/gitleaks.tar.gz" "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz"
+          echo "${SHA256}  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP" gitleaks
+
+      # Every commit, not just the pushed ones. Accepted findings are listed in .gitleaksignore.
+      # gitleaks exits 0 when git itself fails, so a scan of nothing has to fail here.
+      - name: Scan the history
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/gitleaks" git . --redact --no-banner --no-color --verbose 2>&1 | tee "$RUNNER_TEMP/gitleaks.log"
+          grep -Eq '[1-9][0-9]* commits scanned' "$RUNNER_TEMP/gitleaks.log"
 
   web:
     name: Web Lint & Build
