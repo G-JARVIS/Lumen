@@ -145,7 +145,10 @@ def test_every_ml_script_that_writes_files_uses_the_output_guard() -> None:
     offenders = []
     for path in sorted((REPO / "ml").rglob("*.py")):
         rel = path.relative_to(REPO).as_posix()
-        if rel.startswith(("ml/.venv/", "ml/build/", "ml/tests/", "ml/notebooks/")) or rel in _EXEMPT:
+        if (
+            rel.startswith(("ml/.venv/", "ml/build/", "ml/tests/", "ml/notebooks/"))
+            or rel in _EXEMPT
+        ):
             continue
         source = path.read_text(encoding="utf-8")
         if _writes_files(ast.parse(source)) and "ml.output_guard" not in source:
