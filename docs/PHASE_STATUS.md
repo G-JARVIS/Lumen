@@ -468,3 +468,30 @@ Branch `fix/seed-and-gate`, local commits only (nothing pushed, no tag). ADR wit
 - **Backups are not pruned**, and each contains every account's data.
 - **Noisy worker log (already there).** Deleting a transaction right after creating it makes its categorisation task fail with a foreign-key traceback. It was seen during benchmarking and has no effect on data.
 - **Not checked:** typing the email at a real terminal prompt (unit-tested with a simulated one), and the admin reset endpoint on the live stack (API tests only).
+
+## Phase 9f — Wallets: funded personas, overdraft rules, page redesign
+
+Branch `feat/wallets`, local commits only (nothing pushed, no tag). ADR with the diagnosis and all measurements: [ADR-0017](adr/ADR-0017-wallet-semantics-and-household-transfers.md). This closes 9b item 4 (a persona that balances income and spending), which the completion audit found missing.
+
+### What was built
+- **Cause of the negative balances.** The ledger was right. The simulator never moved money between wallets, and its persona spent 48–67% more than it earned.
+- **Simulator and replay.** UPI top-ups, ATM withdrawals and a monthly card payment, stored as linked transfer pairs. `balanced` is the default persona; `stretched` shows the overdrawn state and can be chosen in Settings. The three evaluation personas are unchanged.
+- **Wallet rules** (migration 0012). Outstanding, over-limit and overdrawn figures from the API; net worth as assets minus liabilities; an optional no-overdraft setting; balance history.
+- **Wallets page.** One card structure on an equal-height grid, whole rupees, sparklines, and a net worth tooltip. Utilisation changes state at 80% and 100% with an icon and words.
+- **Interactions.** Add, edit, archive and restore; transfer with a live preview and a result showing both linked rows; a page per wallet with its history (chart or table) and transactions. The add-transaction form also warns about a shortfall.
+- **Fixed on the way.** Amounts on transfer rows were 12 px out of line with the other rows, in every transaction list.
+
+### Phase gates (measured 2026-12-13)
+- `apps/api`: `pytest` 187 passed; `ruff` and `black --check` clean; `mypy` 0 issues in 92 files. Migration 0012 was upgraded, downgraded and re-applied on Postgres.
+- `ml`: `pytest ml/tests` 206 passed.
+- `apps/web`: `vitest` 226 passed, 2 skipped; `eslint`, `prettier --check`, `tsc --noEmit` and the production build with its size gates pass.
+- Playwright on the real stack: `e2e/wallets.spec.ts` 1 passed (create two wallets, transfer, net worth unchanged, overdrawn state).
+- Screenshots at 1440, 1024 and 390 px, light and dark, in [screenshots/wallets/](screenshots/wallets/): `before`, `after`, `after-stretched`, and `states` (every card state and both dialogs). Retake them with `apps/web/scripts/wallets-shots.mjs`.
+
+### Deferred & known limitations
+- **Existing demo data keeps its old balances** until the demo account is reset. A running stack needs migration 0012.
+- **Concurrent spends are not locked**, so two simultaneous requests can pass the no-overdraft check together.
+- **A wallet's opening balance cannot be edited** after it is created; a correcting transaction is needed.
+- **Not run:** the older Playwright review-stack test, and a screen reader.
+
+**Status:** Waiting for the owner's review before any tag.

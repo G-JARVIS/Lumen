@@ -53,7 +53,7 @@ flowchart LR
 | Part | Status |
 |---|---|
 | Money | **None is real.** No bank is connected; there are no real accounts or balances. |
-| Amounts, dates, times, wallets (bank, UPI, cash, credit card), income vs expense | **Simulated** by `ml/data/simulator.py` (salaried persona, seeded). |
+| Amounts, dates, times, wallets (bank, UPI, cash, credit card), income vs expense | **Simulated** by `ml/data/simulator.py` and `ml/data/household.py` (seeded; `balanced` persona by default, `stretched` in Settings). The runs measured below used the earlier `salaried` persona. |
 | Transaction text (narrations, merchant names with their typos) | **Real public dataset rows**, replayed only from the held-out evaluation splits (`final_test`, `merchant_heldout`). A row is dropped if its normalised text or merchant appears in any training or validation file. |
 | True category of a replayed row | **Real dataset label.** It is stored in `replay_labels` and never shown to the app; it is only used to measure online accuracy. |
 | Corrections in the Review Stack | **Real interactions** with the app. In the measured run below, a script played the reviewer and used the hidden labels to pick the right category. |

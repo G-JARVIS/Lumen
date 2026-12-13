@@ -1,0 +1,201 @@
+{
+  "label": "states",
+  "persona": "states",
+  "wallets": [
+    {
+      "name": "HDFC Savings",
+      "type": "bank",
+      "opening_minor": 8425040,
+      "balance_minor": 8425040
+    },
+    {
+      "name": "State Bank of India Joint Household Savings Account",
+      "type": "savings",
+      "opening_minor": 124000000,
+      "balance_minor": 124000000
+    },
+    {
+      "name": "PhonePe UPI",
+      "type": "upi",
+      "opening_minor": 50000,
+      "balance_minor": -165000
+    },
+    {
+      "name": "ICICI Credit Card",
+      "type": "credit_card",
+      "opening_minor": -8530000,
+      "balance_minor": -8530000
+    },
+    {
+      "name": "Axis Credit Card",
+      "type": "credit_card",
+      "opening_minor": -15181446,
+      "balance_minor": -15181446
+    }
+  ],
+  "netWorthMinor": 108548594,
+  "layout": {
+    "390": {
+      "listWidth": 358,
+      "cardsPerRow": [
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "rows": [
+        {
+          "heights": [
+            223
+          ],
+          "widths": [
+            358
+          ],
+          "balanceTops": [
+            98
+          ]
+        },
+        {
+          "heights": [
+            223
+          ],
+          "widths": [
+            358
+          ],
+          "balanceTops": [
+            98
+          ]
+        },
+        {
+          "heights": [
+            223
+          ],
+          "widths": [
+            358
+          ],
+          "balanceTops": [
+            98
+          ]
+        },
+        {
+          "heights": [
+            223
+          ],
+          "widths": [
+            358
+          ],
+          "balanceTops": [
+            98
+          ]
+        },
+        {
+          "heights": [
+            223
+          ],
+          "widths": [
+            358
+          ],
+          "balanceTops": [
+            98
+          ]
+        }
+      ],
+      "horizontalOverflow": false
+    },
+    "1024": {
+      "listWidth": 736,
+      "cardsPerRow": [
+        2,
+        2,
+        1
+      ],
+      "rows": [
+        {
+          "heights": [
+            223,
+            223
+          ],
+          "widths": [
+            360,
+            360
+          ],
+          "balanceTops": [
+            98,
+            98
+          ]
+        },
+        {
+          "heights": [
+            223,
+            223
+          ],
+          "widths": [
+            360,
+            360
+          ],
+          "balanceTops": [
+            98,
+            98
+          ]
+        },
+        {
+          "heights": [
+            223
+          ],
+          "widths": [
+            360
+          ],
+          "balanceTops": [
+            98
+          ]
+        }
+      ],
+      "horizontalOverflow": false
+    },
+    "1440": {
+      "listWidth": 1152,
+      "cardsPerRow": [
+        3,
+        2
+      ],
+      "rows": [
+        {
+          "heights": [
+            223,
+            223,
+            223
+          ],
+          "widths": [
+            373,
+            373,
+            373
+          ],
+          "balanceTops": [
+            98,
+            98,
+            98
+          ]
+        },
+        {
+          "heights": [
+            223,
+            223
+          ],
+          "widths": [
+            373,
+            373
+          ],
+          "balanceTops": [
+            98,
+            98
+          ]
+        }
+      ],
+      "horizontalOverflow": false
+    }
+  },
+  "problems": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}
