@@ -44,6 +44,7 @@ _MODEL_CARD_PATH = _REPO_ROOT / "ml/model_cards/anomaly.md"
 _ARTIFACT_PATH = _REPO_ROOT / "ml/artifacts/anomaly/iforest_v1.joblib"
 
 _TRAIN_ANOMALY_TYPES = ("amount_spike", "odd_hour")
+_PRODUCTION = "e. Frugal Union (Z + Dup + Vel)"
 _PERSONAS = (Persona.STUDENT, Persona.SALARIED, Persona.FREELANCER)
 
 
@@ -55,6 +56,16 @@ def _wilson_ci(k: int, n: int, z: float = 1.959963984540054) -> tuple[float, flo
     center = (p + (z * z) / (2.0 * n)) / denom
     half = (z * math.sqrt((p * (1.0 - p) + (z * z) / (4.0 * n)) / n)) / denom
     return max(0.0, center - half), min(1.0, center + half)
+
+
+def _verdict(production: dict[str, Any]) -> str:
+    """Which types the production method misses more often than it finds (recall under 50%)."""
+    missed = [
+        f"`{atype}` ({r[0] * 100:.1f}%, 95% CI {r[1] * 100:.0f}–{r[2] * 100:.0f}%, {r[4]} events)"
+        for atype, r in production.items()
+        if r[0] < 0.5
+    ]
+    return f"**Not reliably detected in production (Frugal Union): {'; '.join(missed) or 'none'}.**"
 
 
 def _to_anomaly_txns(sim_txns: list[Any], prefix: str) -> list[tuple[AnomalyTxn, bool, str | None]]:
@@ -703,6 +714,7 @@ def main(argv: list[str] | None = None) -> dict[str, Any]:
             val, lo, hi, _, _ = s["per_type_evt"][atype]
             cells.append(f"{val*100:.1f}% ({lo*100:.0f}–{hi*100:.0f}%)")
         lines.append(f"| `{atype}` | {seen_str} | {n_evts} | {' | '.join(cells)} |")
+    lines.extend(["", _verdict(dict(tuned_union_res)[_PRODUCTION]["per_type_evt"])])
 
     lines.extend(
         [

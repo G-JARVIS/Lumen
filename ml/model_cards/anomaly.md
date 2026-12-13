@@ -32,6 +32,7 @@
 - **Explainability**: Every alert carries a specific reason from a named signal (`amount ratio`, `velocity`, `duplicate`, `novelty`, or `unusual hour`). Generic catch-all alerts are suppressed.
 
 ## Evaluation Summary (**Synthetic Only**)
+- Re-measured on 2026-12-13 at the committed thresholds, with the same result.
 - Evaluated on **90 held-out test users** (`30` per persona: `student`, `salaried`, `freelancer`), chronological split (`60d` normal baseline + `30d` evaluation window, **injected prevalence = `2.19%`**):
   - **Frugal Union at the committed thresholds (what the app runs)**: `Event Recall = 57.0%` (95% CI `49.2–64.4%`), `Macro Event Recall = 55.8%`, **`FP / user / month = 0.40`**, `Flag Rate = 1.31%`.
   - **Frugal Union (`2%` budget)**: `PR-AUC = 0.4724` (95% CI `0.4211–0.5289`), `Event Recall = 58.9%`, `FP / user / month = 4.69`.

@@ -48,6 +48,8 @@
 | `duplicate_charge` | No (Unseen) | 20 | 0.0% (0–16%) | 0.0% (0–16%) | 45.0% (26–66%) | 5.0% (1–24%) | 50.0% (30–70%) | 50.0% (30–70%) |
 | `burst_small` | No (Unseen) | 41 | 0.0% (0–9%) | 12.2% (5–26%) | 0.0% (0–9%) | 100.0% (91–100%) | 100.0% (91–100%) | 100.0% (91–100%) |
 
+**Not reliably detected in production (Frugal Union): `odd_hour` (0.0%, 95% CI 0–9%, 41 events); `new_merchant_large` (29.2%, 95% CI 15–49%, 24 events).**
+
 ## 5. Ten Held-Out Explanation Examples (True Positives & False Positives)
 
 - `[TP:burst_small]` user=`student_1` amt=`₹295` merch=`swiggy` hour=`19:32` -> **Unusually many transactions: 3 in 60 minutes (swiggy); Unusually many transactions: 3 in 60 minutes**
