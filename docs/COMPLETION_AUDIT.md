@@ -156,7 +156,7 @@ The routes are defined in `apps/web/src/app/routes.tsx`. All endpoints listed ar
 
 - **Measured results on real data:** none.
 - **Synthetic only (reported):** `ml/reports/forecaster_comparison.md`. Rolling-origin CV on 3 simulator personas, 1 seed each, 21 folds:
-  - LightGBM: sMAPE 69.66%, MASE 0.5674, P10–P90 coverage 81.6% (target 80%), 165.8 ms average latency;
+  - LightGBM: sMAPE 69.66%, MASE 0.5674, P10–P90 coverage 81.6% (target 80%), 165.8 ms average latency (corrected 2026-12-13: these figures were stale; the code gives 62.34%, 0.6565 and 79.5%);
   - category level for `salaried`: Food & Dining coverage 73.3%, below target.
 - **Unverified:**
   - how this behaves for real users;

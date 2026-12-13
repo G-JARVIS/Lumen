@@ -13,10 +13,12 @@ Evaluated across 3 held-out simulator personas (`student=101`, `salaried=202`, `
 
 | Model | sMAPE (%) | MASE | P10–P90 Coverage | Avg Latency (ms) |
 | :--- | :---: | :---: | :---: | :---: |
-| `seasonal_naive_7d` | 70.86% | 0.6891 | 87.8% | 3.0 |
-| `moving_average_28d` | 76.58% | 0.6376 | 82.4% | 1.9 |
-| **`lightgbm_quantile` (Selected)** | **69.66%** | **0.5674** | **81.6%** | 165.8 |
-| `sarimax_weekly` | 81.46% | 0.7183 | 95.6% | 412.5 |
+| `seasonal_naive_7d` | 69.44% | 0.8871 | 84.6% | 6.9 |
+| `moving_average_28d` | 64.11% | 0.6873 | 82.1% | 3.5 |
+| **`lightgbm_quantile` (Selected)** | **62.34%** | **0.6565** | **79.5%** | 313.2 |
+| `sarimax_weekly` | 61.66% | 0.6469 | 94.6% | 527.5 |
+
+Measured 2026-12-13. `sarimax_weekly` is slightly better on sMAPE and MASE, but its range covers 94.6% of days against a target of 80%, and it is slower.
 
 ## Intended Use & Limitations
 - **Intended Use**: 1–90 day total and per-category expense forecasting + Monte Carlo month-end budget exceedance probability (`GET /api/v1/ml/forecast`, `GET /api/v1/ml/budget-risk`).

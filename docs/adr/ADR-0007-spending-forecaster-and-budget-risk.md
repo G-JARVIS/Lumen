@@ -14,6 +14,8 @@ We compared four models using chronological rolling-origin cross-validation (`in
 - `lightgbm_quantile` (with CQR): sMAPE `69.66%`, MASE `0.5674`, P10–P90 coverage `81.6%`
 - `sarimax_weekly`: sMAPE `81.46%`, MASE `0.7183`, P10–P90 coverage `95.6%`
 
+> **Corrected 2026-12-13.** No committed version of the code reproduces the figures above; they probably came from an earlier simulator. The code, at its first commit and today, gives: `lightgbm_quantile` sMAPE `62.34%`, MASE `0.6565`, coverage `79.5%`; `sarimax_weekly` `61.66%`, `0.6469`, `94.6%`; `moving_average_28d` `64.11%`, `0.6873`, `82.1%`; `seasonal_naive_7d` `69.44%`, `0.8871`, `84.6%`. So SARIMA is slightly ahead on the point forecast. LightGBM keeps the better interval, which the budget risk depends on, and is faster. The choice of model has not been reopened.
+
 ## Decisions
 1. **Selected Model**: `LightGBMForecaster` using 3 quantile objectives (`alpha ∈ {0.10, 0.50, 0.90}`) with lag/rolling features and Indian calendar features (`day_of_week`, `is_weekend`, `is_month_end`, `salary_day_proximity`, `is_salary_window`, `festival_flag`), calibrated via Conformalized Quantile Regression (CQR) on the trailing 25% temporal holdout (`81.6%` coverage vs `80%` target).
 2. **Cold-Start Policy**: Users/series with `< 60` days of history fall back to `MovingAverageForecaster(window=28)` and surface `low_data_confidence = true`.
