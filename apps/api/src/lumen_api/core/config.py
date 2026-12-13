@@ -33,6 +33,8 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     database_url: str = "postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen"
+    #: Whether `docker compose up` applies pending migrations or only reports them.
+    auto_migrate: bool = True
     redis_url: str = "redis://redis:6379/0"
     # Shared cache / rate-limit backend. "memory" (default) is hermetic and per-process;
     # deployments with separate api + worker processes (docker-compose) set CACHE_BACKEND=redis.

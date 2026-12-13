@@ -27,6 +27,27 @@ services:
       timeout: 5s
       retries: 10
 
+  # Applies pending database migrations once, then exits; the API and the worker wait for it. It only
+  # upgrades, and refuses a migration that would drop or rewrite data. AUTO_MIGRATE=false turns it off.
+  migrate:
+    image: lumen-api:latest
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: lumen-migrate
+    command: python -m lumen_api.core.migrations
+    environment:
+      AUTO_MIGRATE: ${AUTO_MIGRATE:-}
+      APP_ENV: ${APP_ENV:-}
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://lumen:lumen_dev_password@postgres:5432/lumen}
+    volumes:
+      - ./apps/api/src:/app/src
+      - ./apps/api/alembic:/app/alembic
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   api:
     image: lumen-api:latest
     build:
@@ -68,6 +89,8 @@ services:
       - ./ml:/app/ml
       - ./backups:/app/backups
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -108,6 +131,8 @@ services:
       - ./apps/api/alembic:/app/alembic
       - ./ml:/app/ml
     depends_on:
+      migrate:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       redis:
@@ -164,7 +189,7 @@ services:
       - >-
         H=$$(sha1sum package-lock.json | cut -d' ' -f1);
         [ "$$(cat node_modules/.lock-hash 2>/dev/null)" = "$$H" ] ||
-        { npm ci --no-audit --no-fund && echo "$$H" > node_modules/.lock-hash; };
+        { npm ci --no-audit --no-fund && echo "$$H" > node_modules/.lock-hash; } || exit 1;
         exec npm run dev
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}

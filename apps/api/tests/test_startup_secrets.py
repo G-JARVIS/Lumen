@@ -75,7 +75,7 @@ def test_settings_never_print_the_key() -> None:
 
 
 def test_example_env_file_uses_a_key_the_app_refuses() -> None:
-    example = SRC.parents[2] / ".env.example"
+    example = (SRC / "../../../.env.example").resolve()
     if not example.is_file():
         pytest.skip(".env.example is not mounted in the api container")
     line = next(

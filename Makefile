@@ -19,8 +19,9 @@ lint:
 	docker compose run --rm --no-deps api mypy src
 	cd apps/web && npm run lint && npm run format:check
 
+# By hand, after a backup: this also runs the migrations that `docker compose up` refuses.
 migrate:
-	docker compose exec api alembic upgrade head
+	docker compose run --rm migrate alembic upgrade head
 
 data:
 	@if [ -x ml/.venv/Scripts/python.exe ]; then PY=ml/.venv/Scripts/python.exe; \
