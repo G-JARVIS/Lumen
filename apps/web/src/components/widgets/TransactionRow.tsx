@@ -109,12 +109,14 @@ export function TransactionRow({
         <p className="truncate text-caption text-ink-muted">
           <time dateTime={txn.occurred_at}>{date}</time>
           {walletName ? ` · ${walletName}` : ''}
+          {isTransfer && txn.description ? ` · ${txn.description}` : ''}
         </p>
       </div>
 
       <p
         className={cn(
-          'num text-right text-num-table font-medium sm:order-last',
+          // The fourth column whatever the row holds: transfers have no category cell.
+          'num text-right text-num-table font-medium sm:order-last sm:col-start-4',
           inflow ? 'text-income' : isTransfer ? 'text-ink-muted' : 'text-ink',
         )}
       >

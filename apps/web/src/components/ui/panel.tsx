@@ -74,7 +74,9 @@ export function Panel({
               <p className="mt-0.5 text-body-sm text-ink-muted">{description}</p>
             ) : null}
           </div>
-          {action ? <div className="flex shrink-0 items-center gap-2">{action}</div> : null}
+          {action ? (
+            <div className="flex max-w-full shrink-0 items-center gap-2">{action}</div>
+          ) : null}
         </header>
       ) : null}
       <div className={cn('min-w-0 flex-1', bodyClassName)}>{children}</div>

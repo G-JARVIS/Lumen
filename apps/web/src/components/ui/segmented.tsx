@@ -35,7 +35,7 @@ export function SegmentedControl<T extends string>({
           key={o.value}
           value={o.value}
           className={cn(
-            'h-8 flex-1 rounded-[calc(var(--radius-sm)-3px)] px-3 text-body-sm font-medium text-ink-muted',
+            'h-8 flex-1 whitespace-nowrap rounded-[calc(var(--radius-sm)-3px)] px-3 text-body-sm font-medium text-ink-muted',
             'data-[state=on]:bg-surface data-[state=on]:text-ink data-[state=on]:shadow-[0_0_0_1px_var(--hairline)]',
           )}
         >
