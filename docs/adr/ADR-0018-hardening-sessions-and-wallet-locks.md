@@ -38,7 +38,20 @@ Reloading a page during its refresh loses the response that carried the new cook
 
 A rotated token now works for another 10 seconds (`REFRESH_REUSE_GRACE_SECONDS`, 0 to disable) if its session still has a live token. Repeated use does not extend the period. Logout now ends every token of the session, so neither logout nor a password change leaves a usable token.
 
+## 5. Wallet rows are locked before the overdraft check
+
+Two simultaneous spends could both pass the no-overdraft check and take the wallet below zero. In a test with 20 rounds of two 800-paise spends from a wallet holding 1,000, 12 rounds ended at -600.
+
+- Creating an expense, editing the amount, type or wallet of one, and transferring now run `SELECT … FOR UPDATE` on the wallets first (`WalletRepository.lock_for_user`). The balance is read after the lock, and the lock is held until the write commits.
+- Wallets are always locked in id order, so transfers A to B and B to A cannot wait for each other.
+- Imports never check the overdraft setting, but inserting rows also locks their wallets through the foreign key. `create_many_for_user` takes those locks in the same id order, as `FOR KEY SHARE`, so imports still run side by side.
+- An edit re-reads its transaction after the lock. If another request changed its amount, type or wallet in the meantime, the edit gets a 409 `TRANSACTION_CHANGED`.
+
+SQLite ignores row locks, so these tests carry the `postgres` marker and run only when `TEST_DATABASE_URL` points to PostgreSQL. The tests drop every table, so they refuse a database whose name does not end in `_test`.
+
 ## Consequences
+
+- While an import writes a batch of rows, spends and transfers from the same wallets wait for that batch to commit.
 
 - Someone who steals a refresh token can use it alongside the owner for up to 10 seconds after the owner's browser rotates it, without the reuse check noticing. After that, reuse ends the session as before.
 - An attacker can use up the 10 attempts per minute for a known username and so delay its owner's sign-in. Existing sessions are not affected.

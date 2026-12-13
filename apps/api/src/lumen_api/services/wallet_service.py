@@ -257,7 +257,10 @@ class WalletService:
         from_wallet_id: UUID,
         to_wallet_id: UUID,
         amount_minor: int,
+        lock: bool = False,
     ) -> tuple[WalletWithBalance, WalletWithBalance]:
+        """Both wallets with their balances. ``lock`` keeps those balances true until the caller's
+        write commits."""
         if amount_minor <= 0:
             raise ValidationError(
                 code="TRANSFER_INVALID_AMOUNT",
@@ -268,6 +271,8 @@ class WalletService:
                 code="TRANSFER_SAME_WALLET",
                 message="Source and destination wallets must be different.",
             )
+        if lock:
+            await self._wallets.lock_for_user(user_id, [from_wallet_id, to_wallet_id])
         from_wallet = await self.get_wallet(user_id=user_id, wallet_id=from_wallet_id)
         to_wallet = await self.get_wallet(user_id=user_id, wallet_id=to_wallet_id)
         if from_wallet.currency != to_wallet.currency:
@@ -329,6 +334,7 @@ class WalletService:
             from_wallet_id=from_wallet_id,
             to_wallet_id=to_wallet_id,
             amount_minor=amount_minor,
+            lock=True,
         )
         ensure_not_blocked(from_wallet, from_wallet.balance_minor - amount_minor)
         net_worth_before = await self.net_worth(user_id=user_id)

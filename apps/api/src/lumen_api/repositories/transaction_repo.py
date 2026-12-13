@@ -20,6 +20,7 @@ from lumen_api.repositories.models import (
     TransactionModel,
     TransactionSplitModel,
     TransactionTagModel,
+    WalletModel,
 )
 
 
@@ -182,9 +183,13 @@ class SqlAlchemyTransactionRepository:
         return items, has_more
 
     async def get_for_user(self, user_id: UUID, transaction_id: UUID) -> Transaction | None:
-        stmt = select(TransactionModel).where(
-            TransactionModel.id == transaction_id,
-            TransactionModel.user_id == user_id,
+        stmt = (
+            select(TransactionModel).where(
+                TransactionModel.id == transaction_id,
+                TransactionModel.user_id == user_id,
+            )
+            # Always the committed row, never a copy this session read earlier.
+            .execution_options(populate_existing=True)
         )
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
@@ -509,6 +514,18 @@ class SqlAlchemyTransactionRepository:
                     )
                 )
 
+        # Inserting rows locks their wallets (foreign key) in insertion order. Take those locks in
+        # wallet id order first, as WalletRepository.lock_for_user does, so that an import and a
+        # transfer over the same wallets cannot deadlock. KEY SHARE lets imports run side by side.
+        await self._session.execute(
+            select(WalletModel.id)
+            .where(
+                WalletModel.user_id == user_id,
+                WalletModel.id.in_({item.wallet_id for item in items}),
+            )
+            .order_by(WalletModel.id)
+            .with_for_update(read=True, key_share=True)
+        )
         self._session.add_all(txn_models)
         if tag_models:
             self._session.add_all(tag_models)

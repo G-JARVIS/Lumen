@@ -1,4 +1,4 @@
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import date, datetime
 from typing import Protocol
 from uuid import UUID
@@ -108,6 +108,14 @@ class WalletRepository(Protocol):
     async def list_for_user(self, user_id: UUID) -> list[Wallet]: ...
 
     async def get_for_user(self, user_id: UUID, wallet_id: UUID) -> Wallet | None: ...
+
+    async def lock_for_user(
+        self, user_id: UUID, wallet_ids: Collection[UUID]
+    ) -> dict[UUID, Wallet]:
+        """Lock these wallets until the transaction ends, so that a balance read after this call
+        still holds when the caller writes. Always locks in the same order, whatever order the ids
+        come in. Wallets the user does not own are left out."""
+        ...
 
     async def create_for_user(
         self,

@@ -10,8 +10,9 @@ from lumen_api.domain.entities import (
     TransactionSource,
     TransactionSplitInput,
     TransactionType,
+    Wallet,
 )
-from lumen_api.domain.errors import NotFoundError, ValidationError
+from lumen_api.domain.errors import ConflictError, NotFoundError, ValidationError
 from lumen_api.domain.events import (
     EventBus,
     TransactionCreated,
@@ -90,11 +91,21 @@ class TransactionService:
         for txn in txns:
             txn.prediction = latest.get(txn.id)
 
-    async def _ensure_not_overdrawn(self, user_id: UUID, changes: dict[UUID, int]) -> None:
+    async def _lock_wallets(self, user_id: UUID, wallet_ids: set[UUID]) -> dict[UUID, Wallet]:
+        """Lock the wallets a write is about to change, until that write commits, so that no other
+        request can spend the same money between the overdraft check and the write."""
+        wallets = await self._wallets.lock_for_user(user_id, wallet_ids)
+        if len(wallets) < len(wallet_ids):
+            raise NotFoundError(code="WALLET_NOT_FOUND", message="Wallet not found.")
+        return wallets
+
+    async def _ensure_not_overdrawn(
+        self, user_id: UUID, locked: dict[UUID, Wallet], changes: dict[UUID, int]
+    ) -> None:
         """Refuse balance changes (wallet -> signed paise) that a no-overdraft wallet forbids."""
         for wallet_id, change in changes.items():
-            wallet = await self._wallets.get_for_user(user_id, wallet_id)
-            if wallet is None or wallet.allow_overdraft or change >= 0:
+            wallet = locked[wallet_id]
+            if wallet.allow_overdraft or change >= 0:
                 continue
             ledger_sum = await self._wallets.get_signed_ledger_sum(user_id, wallet_id)
             current = compute_wallet_with_balance(wallet, ledger_sum)
@@ -211,7 +222,10 @@ class TransactionService:
             splits=split_inputs,
         )
 
-        await self._ensure_not_overdrawn(user_id, {wallet_id: _signed(txn_type, amount_minor)})
+        locked = await self._lock_wallets(user_id, {wallet_id})
+        await self._ensure_not_overdrawn(
+            user_id, locked, {wallet_id: _signed(txn_type, amount_minor)}
+        )
 
         cleaned_merchant = merchant_raw.strip() if merchant_raw else None
         normalized_tags = _normalize_tags(tags or [])
@@ -319,13 +333,26 @@ class TransactionService:
                     message="Updating amount requires updating splits to match the new total.",
                 )
 
-        if existing.type != TransactionType.TRANSFER:
+        moves_money = any(v is not None for v in (amount_minor, txn_type, wallet_id))
+        if existing.type != TransactionType.TRANSFER and moves_money:
+            target_id = wallet_id or existing.wallet_id
+            locked = await self._lock_wallets(user_id, {existing.wallet_id, target_id})
+            # Everything above, and the change worked out below, assume the row as first read.
+            current = await self._transactions.get_for_user(user_id, transaction_id)
+            if current is None or (current.wallet_id, current.type, current.amount_minor) != (
+                existing.wallet_id,
+                existing.type,
+                existing.amount_minor,
+            ):
+                raise ConflictError(
+                    code="TRANSACTION_CHANGED",
+                    message="This transaction was just changed by another request. "
+                    "Reload it and try again.",
+                )
             changes: defaultdict[UUID, int] = defaultdict(int)
             changes[existing.wallet_id] -= _signed(existing.type, existing.amount_minor)
-            changes[wallet_id or existing.wallet_id] += _signed(
-                txn_type or existing.type, effective_amount
-            )
-            await self._ensure_not_overdrawn(user_id, changes)
+            changes[target_id] += _signed(txn_type or existing.type, effective_amount)
+            await self._ensure_not_overdrawn(user_id, locked, changes)
 
         normalized_tags = _normalize_tags(tags) if tags is not None else None
         prev_split_cats = tuple(s.category_id for s in existing.splits if s.category_id is not None)

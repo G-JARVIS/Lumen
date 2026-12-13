@@ -10,6 +10,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import event
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 import lumen_api.repositories.models  # noqa: F401
@@ -23,7 +24,20 @@ from lumen_api.services.rate_limit import InMemoryRateLimiter
 
 
 def _test_database_url() -> str:
-    return os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+    """SQLite in memory, or TEST_DATABASE_URL. The tests create and then DROP every table there."""
+    url = os.environ.get("TEST_DATABASE_URL") or "sqlite+aiosqlite:///:memory:"
+    if not url.startswith("sqlite") and not (make_url(url).database or "").endswith("_test"):
+        raise RuntimeError("TEST_DATABASE_URL must name a database ending in _test: it is wiped.")
+    return url
+
+
+def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
+    if _test_database_url().startswith("postgresql"):
+        return
+    skip = pytest.mark.skip(reason="needs PostgreSQL (set TEST_DATABASE_URL)")
+    for item in items:
+        if item.get_closest_marker("postgres"):
+            item.add_marker(skip)
 
 
 @pytest.fixture(autouse=True)

@@ -79,5 +79,5 @@ Cards share one structure with fixed row heights. The minimum column width is **
 - The demo shows a plausible household by default, and each warning state has a way to be reached.
 - Transaction lists and counts now include transfer rows. Income, spending, budgets and the categoriser still ignore them.
 - Existing demo data keeps its old balances until the demo account is reset.
-- **No lock on concurrent spends.** Two simultaneous requests can both pass the no-overdraft check and take the wallet below zero. The ledger stays correct and the wallet then shows as overdrawn. A row lock would close this; it was left out for a single-user app.
+- **No lock on concurrent spends (closed by ADR-0018).** Two simultaneous requests could both pass the no-overdraft check and take the wallet below zero. Wallet rows are now locked before the check.
 - The web app repeats the net worth sum and the overdraft check so that forms and the page header respond without a request. The API remains the authority, and the rules are tested on both sides.

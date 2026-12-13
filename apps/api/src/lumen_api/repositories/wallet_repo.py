@@ -1,3 +1,4 @@
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
@@ -61,6 +62,21 @@ class SqlAlchemyWalletRepository:
         result = await self._session.execute(stmt)
         model = result.scalar_one_or_none()
         return _to_wallet(model) if model is not None else None
+
+    async def lock_for_user(
+        self, user_id: UUID, wallet_ids: Collection[UUID]
+    ) -> dict[UUID, Wallet]:
+        stmt = (
+            select(WalletModel)
+            .where(WalletModel.user_id == user_id, WalletModel.id.in_(wallet_ids))
+            # One fixed order for everyone: transfers A to B and B to A cannot wait for each other.
+            .order_by(WalletModel.id)
+            .with_for_update()
+            # The session may hold a copy read before another request's commit.
+            .execution_options(populate_existing=True)
+        )
+        result = await self._session.execute(stmt)
+        return {model.id: _to_wallet(model) for model in result.scalars().all()}
 
     async def create_for_user(
         self,
