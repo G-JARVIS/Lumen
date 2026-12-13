@@ -9,6 +9,7 @@ from lumen_api.core.config import Settings, get_settings
 from lumen_api.core.database import get_db_session
 from lumen_api.domain.entities import User
 from lumen_api.domain.errors import AuthenticationError, AuthorizationError, NotFoundError
+from lumen_api.domain.model_monitoring import MonitoringScope
 from lumen_api.services.analytics_service import AnalyticsService
 from lumen_api.services.auth_rate_limits import AuthRateLimits
 from lumen_api.services.auth_service import AuthService
@@ -27,6 +28,7 @@ from lumen_api.services.factories import (
     build_insight_service,
     build_ml_service,
     build_model_lifecycle_service,
+    build_model_monitoring_service,
     build_notification_service,
     build_replay_service,
     build_transaction_service,
@@ -41,6 +43,7 @@ from lumen_api.services.ingestion_service import (
 from lumen_api.services.insight_service import InsightService
 from lumen_api.services.ml_service import MlService
 from lumen_api.services.model_lifecycle_service import ModelLifecycleService
+from lumen_api.services.model_monitoring_service import ModelMonitoringService
 from lumen_api.services.notification_service import NotificationService
 from lumen_api.services.rate_limit import (
     InMemoryRateLimiter,
@@ -188,6 +191,13 @@ def get_model_lifecycle_service(
     return build_model_lifecycle_service(session, settings)
 
 
+def get_model_monitoring_service(
+    session: Annotated[Any, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ModelMonitoringService:
+    return build_model_monitoring_service(session, settings)
+
+
 def get_replay_service(
     session: Annotated[Any, Depends(get_db_session)],
     settings: Annotated[Settings, Depends(get_settings)],
@@ -221,3 +231,23 @@ async def get_current_user(
             message="Bearer access token is required.",
         )
     return await auth_service.get_current_user(access_token=credentials.credentials)
+
+
+async def get_monitoring_scope(
+    settings: Annotated[Settings, Depends(get_settings)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer_scheme)],
+    auth_service: Annotated[AuthService, Depends(get_auth_service)],
+    x_admin_token: Annotated[str | None, Header()] = None,
+) -> MonitoringScope:
+    """Who may read Model Health, and whose rows they see: an operator with the admin token sees
+    all accounts together, the demo account sees its own, and nobody else sees anything."""
+    if x_admin_token is not None:
+        await require_admin(settings, x_admin_token)
+        return MonitoringScope()
+    user = await get_current_user(credentials, auth_service)
+    if not user.is_demo:
+        raise AuthorizationError(
+            code="MODEL_HEALTH_DEMO_ONLY",
+            message="Model Health is open to the demo account and to operators only.",
+        )
+    return MonitoringScope(user_id=user.id)

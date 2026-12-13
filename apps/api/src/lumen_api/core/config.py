@@ -98,6 +98,10 @@ class Settings(BaseSettings):
     retrain_min_merchants: int = Field(default=5, ge=1, le=10_000)
     training_queue: str = "training"
     retrain_history_path: str = "ml/artifacts/categorizer/retrain_history.jsonl"
+    #: Stored predictions and training reference per registered version (ADR-0019).
+    ml_evaluations_dir: str = "ml/artifacts/categorizer/evaluations"
+    #: How often the beat service recomputes drift for Model Health.
+    model_monitor_interval_seconds: int = Field(default=900, ge=60, le=86_400)
     ml_thresholds_path: str = "ml/config/categorizer_thresholds.yaml"
     ml_mapping_path: str = "ml/config/mapping.yaml"
     ml_celery_enabled: bool = False

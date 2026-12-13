@@ -25,6 +25,14 @@ def create_celery_app() -> Celery:
         timezone="UTC",
         enable_utc=True,
         task_always_eager=settings.celery_task_always_eager,
+        # Sent by the `beat` service. A run that waited a whole interval is superseded by the next.
+        beat_schedule={
+            "monitor-models": {
+                "task": "lumen.ml.monitor_models",
+                "schedule": float(settings.model_monitor_interval_seconds),
+                "options": {"expires": settings.model_monitor_interval_seconds},
+            }
+        },
         # Every send also subscribes to the result backend, which by default retries 20 times:
         # with Redis down one send blocked its request for 64-80 s (measured, ADR-0015).
         result_backend_transport_options={
@@ -74,3 +82,7 @@ def _on_worker_ready(**_kwargs: object) -> None:
         resume_unfinished_import_batches()
     except Exception:
         logging.getLogger("lumen_api.imports").exception("Import batch resume sweep failed")
+
+    from lumen_api.workers.ml_tasks import request_model_monitoring
+
+    request_model_monitoring()

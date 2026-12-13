@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -800,6 +801,43 @@ class ForecastSnapshotModel(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(JSONBType, nullable=False)
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     compute_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class MlDriftSnapshotModel(Base):
+    """Drift of one feature in one band over one window (migration 0013, ADR-0019). ``user_id`` is
+    null for the rows that cover every account together (``scope`` "all")."""
+
+    __tablename__ = "ml_drift_snapshots"
+    __table_args__ = (
+        UniqueConstraint(
+            "scope",
+            "model_version",
+            "feature",
+            "band",
+            "window_end",
+            name="uq_ml_drift_snapshots_point",
+        ),
+        CheckConstraint("live_rows >= 0", name="ck_ml_drift_snapshots_live_rows"),
+        CheckConstraint("window_start <= window_end", name="ck_ml_drift_snapshots_window"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid4)
+    scope: Mapped[str] = mapped_column(String(36), nullable=False)
+    user_id: Mapped[UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), index=True, nullable=True
+    )
+    model_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    feature: Mapped[str] = mapped_column(String(24), nullable=False)
+    band: Mapped[str] = mapped_column(String(24), nullable=False)
+    window_start: Mapped[date] = mapped_column(Date, nullable=False)
+    window_end: Mapped[date] = mapped_column(Date, nullable=False)
+    live_rows: Mapped[int] = mapped_column(Integer, nullable=False)
+    reference_rows: Mapped[int] = mapped_column(Integer, nullable=False)
+    psi: Mapped[float] = mapped_column(Float, nullable=False)
+    noise_limit: Mapped[float] = mapped_column(Float, nullable=False)
+    level: Mapped[str] = mapped_column(String(24), nullable=False)
+    counts: Mapped[list[int]] = mapped_column(JSONBType, nullable=False)
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 install_sqlite_triggers(

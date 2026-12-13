@@ -12,6 +12,7 @@ from lumen_api.api.routes.imports import router as imports_router
 from lumen_api.api.routes.ingestion import router as ingestion_router
 from lumen_api.api.routes.insights import router as insights_router
 from lumen_api.api.routes.ml import router as ml_router
+from lumen_api.api.routes.model_health import router as model_health_router
 from lumen_api.api.routes.notifications import router as notifications_router
 from lumen_api.api.routes.transactions import router as transactions_router
 from lumen_api.api.routes.wallets import router as wallets_router
@@ -32,3 +33,4 @@ api_router.include_router(ml_router)
 api_router.include_router(insights_router)
 api_router.include_router(demo_router)
 api_router.include_router(admin_router)
+api_router.include_router(model_health_router)

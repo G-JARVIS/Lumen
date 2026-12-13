@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 from uuid import UUID
 
 from lumen_api.core.config import get_settings
 from lumen_api.core.database import create_isolated_session_factory
 from lumen_api.workers.celery_app import celery_app
+
+logger = logging.getLogger("lumen_api.ml")
 
 
 async def _run_categorize_transaction(
@@ -126,3 +129,34 @@ async def _run_analyze_transaction_insights(user_id: UUID, transaction_id: UUID)
 def analyze_transaction_insights_task(user_id: str, transaction_id: str) -> str | None:
     """Asynchronously run anomaly and recurring detectors on TransactionCreated."""
     return asyncio.run(_run_analyze_transaction_insights(UUID(user_id), UUID(transaction_id)))
+
+
+async def _run_monitor_models() -> dict[str, Any]:
+    from lumen_api.services.factories import build_model_monitoring_service
+
+    settings = get_settings()
+    engine, session_factory = create_isolated_session_factory()
+    try:
+        async with session_factory() as session:
+            run = await build_model_monitoring_service(session, settings).refresh()
+            return {
+                "model_versions_changed": run.model_versions_changed,
+                "scopes": run.scopes,
+                "points": run.points,
+            }
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(name="lumen.ml.monitor_models")  # type: ignore[untyped-decorator]
+def monitor_models_task() -> dict[str, Any]:
+    """Record the live model versions and recompute drift (ADR-0019). Safe to repeat."""
+    return asyncio.run(_run_monitor_models())
+
+
+def request_model_monitoring() -> None:
+    """Run the monitoring soon, e.g. after an import. The beat schedule covers a lost request."""
+    try:
+        monitor_models_task.apply_async(retry=False)
+    except Exception:
+        logger.warning("Could not queue model monitoring", exc_info=True)

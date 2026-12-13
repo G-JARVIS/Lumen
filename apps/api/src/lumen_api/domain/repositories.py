@@ -42,6 +42,13 @@ from lumen_api.domain.entities import (
     WalletType,
 )
 from lumen_api.domain.forecasting import ForecastSnapshot
+from lumen_api.domain.model_monitoring import (
+    DailyAccuracy,
+    DriftPoint,
+    DriftReport,
+    MonitoringScope,
+    PredictionSample,
+)
 
 
 class UserRepository(Protocol):
@@ -749,6 +756,34 @@ class ReplayRepository(Protocol):
     async def advance_stream(
         self, *, user_id: UUID, expected_cursor: int, new_cursor: int, active: bool
     ) -> bool: ...
+
+
+class MonitoringRepository(Protocol):
+    """Rows behind Model Health. The scope names one account, or all of them (operators only)."""
+
+    async def list_demo_account_ids(self) -> list[UUID]: ...
+
+    async def list_samples(
+        self, scope: MonitoringScope, *, model_version: str, since: date, until: date
+    ) -> list[PredictionSample]:
+        """First predictions by ``model_version`` on transactions dated ``since``..``until``."""
+        ...
+
+    async def list_daily_accuracy(self, scope: MonitoringScope) -> list[DailyAccuracy]:
+        """First predictions on replayed rows, scored against their hidden labels."""
+        ...
+
+    async def replace_drift(
+        self,
+        scope: MonitoringScope,
+        *,
+        model_version: str,
+        since: date,
+        points: Sequence[DriftPoint],
+        computed_at: datetime,
+    ) -> None: ...
+
+    async def get_drift(self, scope: MonitoringScope, *, model_version: str) -> DriftReport: ...
 
 
 class ForecastSnapshotRepository(Protocol):

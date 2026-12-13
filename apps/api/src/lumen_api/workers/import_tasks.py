@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 from lumen_api.core.config import get_settings
 from lumen_api.core.database import create_isolated_session_factory
 from lumen_api.workers.celery_app import celery_app
+from lumen_api.workers.ml_tasks import request_model_monitoring
 
 logger = logging.getLogger("lumen_api.imports")
 
@@ -72,6 +73,8 @@ def process_import_batch_task(self: Any, user_id: str, batch_id: str) -> dict[st
     while True:
         result = asyncio.run(_run_process_import_batch(UUID(user_id), UUID(batch_id)))
         if result["outcome"] != "busy":
+            if result["categorised_now"]:
+                request_model_monitoring()
             return result
         # Another worker holds a live lease, or held it when it died. Wait here for it to lapse:
         # a countdown retry on the Redis broker was measured to fire minutes late.

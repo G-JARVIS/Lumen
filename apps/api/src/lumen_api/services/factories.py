@@ -25,6 +25,7 @@ from lumen_api.repositories.insight_repo import (
     SqlAlchemyRecurringRepository,
 )
 from lumen_api.repositories.ml_repo import SqlAlchemyMlRepository
+from lumen_api.repositories.monitoring_repo import SqlAlchemyMonitoringRepository
 from lumen_api.repositories.notification_repo import SqlAlchemyNotificationRepository
 from lumen_api.repositories.replay_repo import SqlAlchemyReplayRepository
 from lumen_api.repositories.transaction_repo import SqlAlchemyTransactionRepository
@@ -64,6 +65,7 @@ from lumen_api.services.ml_service import (
     repo_root,
     resolve_repo_path,
 )
+from lumen_api.services.model_catalog import CATEGORIZER, ModelCatalog
 from lumen_api.services.model_lifecycle_service import (
     ModelLifecycleService,
     TaskStatusReader,
@@ -71,6 +73,7 @@ from lumen_api.services.model_lifecycle_service import (
     TrainingTaskState,
 )
 from lumen_api.services.model_manifest import ManifestModelLoader
+from lumen_api.services.model_monitoring_service import ModelMonitoringService
 from lumen_api.services.notification_service import NotificationService
 from lumen_api.services.replay_service import ReplayService
 from lumen_api.services.transaction_service import TransactionService
@@ -261,10 +264,12 @@ async def warmup_categorizer_from_registry(
         return from_manifest
     ml_repo = SqlAlchemyMlRepository(session)
     active = await ml_repo.get_active_model_version(settings.ml_model_name)
+    if active is not None and not (
+        active.artifact_path and resolve_repo_path(active.artifact_path).is_file()
+    ):
+        active = None  # e.g. the local registry was deleted: serve the default artifact
     artifact_path = (
-        active.artifact_path
-        if active is not None and active.artifact_path
-        else settings.ml_model_artifact_path
+        str(active.artifact_path) if active is not None else settings.ml_model_artifact_path
     )
     model_version = active.version if active is not None else "v3.0"
     bundle = load_categorizer_bundle(
@@ -549,6 +554,52 @@ def _celery_task_status(task_id: str) -> TrainingTaskState:
     if state == "FAILURE":
         return TrainingTaskState(task_id=task_id, state=state, error=str(res.result))
     return TrainingTaskState(task_id=task_id, state=state)
+
+
+def _anomaly_version() -> str:
+    from ml.models.anomaly.interface import (  # type: ignore[import-not-found]
+        load_anomaly_thresholds,
+    )
+
+    return f"frugal-union-{load_anomaly_thresholds().version}"
+
+
+def _recurring_version() -> str:
+    from ml.models.recurring.interface import (  # type: ignore[import-not-found]
+        load_recurring_thresholds,
+    )
+
+    return f"regularity-{load_recurring_thresholds().version}"
+
+
+def build_model_monitoring_service(
+    session: AsyncSession, settings: Settings | None = None
+) -> ModelMonitoringService:
+    """Construct ModelMonitoringService over the trainer's exported files and this database."""
+    cfg = settings or get_settings()
+    manifest = cfg.ml_model_manifest_path
+    return ModelMonitoringService(
+        catalog=ModelCatalog(
+            root=repo_root(),
+            categorizer_manifest=resolve_repo_path(manifest) if manifest else None,
+            history_path=resolve_repo_path(cfg.retrain_history_path),
+            evaluations_dir=resolve_repo_path(cfg.ml_evaluations_dir),
+        ),
+        ml_repo=SqlAlchemyMlRepository(session),
+        monitoring_repo=SqlAlchemyMonitoringRepository(session),
+        model_status=lambda: loaded_model_status(cfg),
+        served_versions={
+            "forecaster": forecast_model_version,
+            "anomaly": _anomaly_version,
+            "recurring": _recurring_version,
+        },
+        registry_names={
+            CATEGORIZER: cfg.ml_model_name,
+            "forecaster": "spending_forecaster",
+            "anomaly": "anomaly_detector",
+            "recurring": "recurring_detector",
+        },
+    )
 
 
 def build_model_lifecycle_service(
