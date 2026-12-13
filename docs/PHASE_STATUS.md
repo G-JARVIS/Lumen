@@ -6,7 +6,7 @@ Verification notes from Phase 8 on. Phases 1 to 7 are covered by their ADRs. Pha
 
 - *re-measured*: run again on 2026-12-13 with the same result, or with the new result given;
 - *(not re-measured)*: only true of the code and date of that phase;
-- test counts are those of their phase. The current counts are in [Phase 9g](#phase-9g--hardening).
+- test counts are those of their phase. The current counts are in [Phase 9h](#phase-9h--model-health).
 
 Commits are named by their subject line. All model figures come from simulated users unless a line says otherwise.
 
@@ -547,3 +547,60 @@ ADR: [ADR-0018](adr/ADR-0018-hardening-sessions-and-wallet-locks.md) (amends ADR
 - A stolen refresh token can be used for up to 10 seconds after its owner's browser rotates it, without being noticed.
 - SARIMA is now slightly ahead of LightGBM on the point forecast (sMAPE 61.66%, MASE 0.6469) but covers 94.6% of days against a target of 80%. The choice of model has not been reopened.
 - `ml/` is still not linted in CI: 84 older `ruff` findings.
+
+## Phase 9h — Model health
+
+ADR: [ADR-0019](adr/ADR-0019-model-health-monitoring.md) (amends ADR-0014). Measured on 2026-12-13 on a separate stack with its own database. Not tagged, not pushed.
+
+### What was built
+- **Read-only endpoints** under `/api/v1/admin/models`: live versions, retrain history, drift, accuracy on replayed rows, calibration, confidence and per-category results. The admin token sees all accounts, the demo account sees its own rows, and everyone else is refused.
+- **Exported evaluations.** The trainer stores each version's predictions and a histogram of its training data beside the manifest. The forecaster, anomaly and recurring models have measured manifests too. Nothing needs a running MLflow.
+- **Drift check.** A hand-written PSI over text length, amount, category and confidence, overall and per band, with a limit for sampling noise. A new `beat` service schedules it every 15 minutes; results are stored in `ml_drift_snapshots` (migration 0013).
+- **Model health page** for the demo account: model cards with a details drawer, version timeline, confidence histogram, drift chart, replay accuracy, reliability curve, per-category table and confusion matrix. Every chart has a text summary, a table view and keyboard access.
+- **Focus fix.** Closing any drawer or dialog in the app now returns the focus to the button that opened it.
+
+### Measured
+- **60-day replay** (`salaried` persona, seed 42; 367 rows, 315 scored by the model), replayed demo data only:
+
+  | Band | Rows | Right |
+  |---|---|---|
+  | High | 126 | 78.6% |
+  | Medium (sent to review) | 96 | 63.5%, so 36.5% wrong |
+  | Low | 93 | 0% |
+  | All | 315 | 50.8% |
+
+- **Drift in that replay:** PSI 0.23 for text length, 1.71 for amount, 1.62 for category and 2.74 for confidence, against a limit of 0.2. The model is shown as "Drifting", as expected for merchants it never saw.
+- **Calibration of v3.0:** ECE 0.0081 on the sealed test (15,710 rows) and 0.0016 on validation (12,026 rows; optimistic, because the confidences were fitted there). It got 98.7% of the sealed test rows right.
+- **Speed:** the endpoints answered in 78–439 ms. One drift check took 6–7 s in a fresh worker and 0.6 s in a warm one.
+- **Full flow in the browser** (reset, 60-day replay, 19 corrections, retrain, decision on the page): passed in 1.9 minutes; the retrain took about 91 s.
+
+### Phase gates
+| Suite | Result |
+|---|---|
+| `apps/api` | 267 tests: 257 passed on SQLite, the other 10 passed on PostgreSQL. `ruff`, `black --check`, `mypy` (100 files) clean |
+| `ml` | `pytest ml/tests`: 214 passed. The CI subset is 185 of them |
+| `apps/web` | `vitest`: 242 passed, 2 skipped. `eslint`, `prettier`, `tsc` and the production build with its size gates pass |
+| Playwright, real stack | `model-health.spec.ts` passed. The other flows were not run again |
+
+**CI has not run on GitHub for this phase's commits.**
+
+### API fields that are missing
+Nothing is filled in for these. The page says what is missing and why.
+
+| Missing | Reason |
+|---|---|
+| Trained date of the forecaster, anomaly and recurring models | The forecaster is fitted per user; the other two are fixed rules |
+| Data hashes of those three models | They have no training files; their manifests hold hashes of the code instead |
+| Thresholds version of the forecaster | It has no thresholds file |
+| Drift, confidence, calibration and accuracy for those three models | They store no prediction per transaction |
+| p-value of the oldest retrain | The gate of that time did not compute one |
+| Drift and confidence right after a promotion | The new version has not categorised anything yet |
+| Accuracy on transactions that were not replayed | Their true category is unknown |
+
+The trained date of v3.0 is the date of its model file, because it was trained before MLflow was in use.
+
+### Deferred & known limitations
+- **The retrain gate can decide the same corrections both ways.** Two replays with the same 19 corrections gave one promotion (macro-F1 change 0) and one rejection (−0.000101, allowance 0.000095). Which corrections are held out depends on transaction IDs, and those are new in every replay. The gate was not changed in this phase.
+- The whole API suite cannot run on PostgreSQL: 12 older tests rely on triggers that only the migrations create there. CI runs the `postgres` tests only, and they pass.
+- The end-to-end flow wipes the demo account and can promote a model, so it runs on a throwaway stack and not in CI.
+- Drift shows that the input changed, not that the model got worse. It triggers no retrain.

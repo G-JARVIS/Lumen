@@ -96,6 +96,7 @@ Then, signed in with **Enter demo**:
 2. Review Stack: correct the predictions that are wrong.
 3. Retrain: `docker compose exec api python -m lumen_api.cli retrain --wait 600`, or `POST /api/v1/admin/ml/retrain` with `X-Admin-Token`.
 4. Results:
+   - The **Model health** page: the decision, the gate metrics, drift and accuracy on the replayed rows ([ADR-0019](adr/ADR-0019-model-health-monitoring.md)).
    - `GET /health`: the served version.
    - `GET /api/v1/ml/model-health`: band mix, corrections, online accuracy, retrain history.
    - `GET /api/v1/demo/replay/accuracy`: online accuracy per band.

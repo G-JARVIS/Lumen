@@ -109,6 +109,21 @@ a client guess.
 | New goal form | `POST /goals` | `useCreateGoal` | `target_amount_minor` from `parseMoney` |
 | Add money form | `POST /goals/{id}/contributions` | `useAddGoalContribution` | |
 
+## Model health (`/model-health`), demo account only — `pages/ModelHealthPage.tsx`
+
+All endpoints are under `/api/v1/admin/models` and read-only (ADR-0019). `{name}` is `categorizer` on this page, except for the cards and the drawer. Other accounts see an explanation, and no request is sent. Live data refreshes every 30 s; stored test results do not.
+
+| Widget | Endpoint | Hook | Notes |
+|---|---|---|---|
+| ModelCards | `GET /admin/models` | `useModels` | The status badge and its reason come from the API |
+| ModelCardDrawer | `GET /admin/models/{name}` | `useModelDetail` | The four lists come from `ml/model_cards/*.md` |
+| VersionTimeline | `GET /admin/models/{name}/history` | `useModelHistory` | Decision, reason, gate metrics and MLflow run ID; a metric the entry lacks reads "Not recorded" |
+| DriftChart | `GET /admin/models/{name}/drift` | `useModelDrift` | Threshold and minimum rows come from the response |
+| ConfidenceBands | `GET /admin/models/{name}/confidence` | `useConfidenceHistogram` | The live version's first predictions over 91 days |
+| OnlineAccuracyPanel | `GET /admin/models/{name}/online-accuracy` | `useOnlineAccuracy` | Labelled "Replayed demo data" |
+| ReliabilityCurve | `GET /admin/models/{name}/calibration?version` | `useModelCalibration` | |
+| ClassTable, ConfusionMatrix | `GET /admin/models/{name}/evaluation?version&split` | `useModelEvaluation` | |
+
 ## Settings (`/settings`), development builds only
 
 | Widget | Endpoint | Hook | Notes |
@@ -123,6 +138,9 @@ a client guess.
 | No net-worth history endpoint | The net-worth StatCard has no sparkline. |
 | No `needs_review` filter on `GET /transactions` | The review backlog is reached through `/ml/review-queue` (Review Stack), not as a list filter. |
 | No undo for insight feedback or recurring decisions | No Undo in those toasts; only category feedback has one. |
+| No trained date for the forecaster, anomaly and recurring models | Their cards say so instead of showing a date. The forecaster is fitted per user, and the other two are rules. |
+| No stored predictions for those three models | No drift, confidence, calibration or accuracy; the status is "Not monitored". |
+| The oldest retrain has no feedback metrics | Its timeline entry reads "Not recorded" for the p-value. It was judged by an earlier gate that did not compute one. |
 | `monthly-trend` buckets by UTC month | Month edges can differ from the daily view for late-night transactions (deferred since Stage 0). |
 
 ## API fixes made during Phase 9 (were gaps, now covered by tests)

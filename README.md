@@ -76,6 +76,7 @@ On top of the ledger, Lumen forecasts spending per category with prediction inte
 | **9e · Seed safety & feedback gate** | Demo seed and reset only touch a flagged account, after a confirmation and a verified backup; retrains are gated on held-out corrections (exact test) as well as global validation ([ADR-0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)) |
 | **9f · Wallets** | Add, edit, archive and transfer with a live preview; overdrawn, near-limit and over-limit states; balance history; a simulated household that tops up its wallets and pays its card ([ADR-0017](docs/adr/ADR-0017-wallet-semantics-and-household-transfers.md)) |
 | **9g · Hardening** | Separate rate limits for sign-in and session refresh, one refresh shared across tabs, wallet locks that stop concurrent overdrafts, automatic migrations, and CI for the ML tests and secrets ([ADR-0018](docs/adr/ADR-0018-hardening-sessions-and-wallet-locks.md)) |
+| **9h · Model health** | A read-only page for the demo account: live versions, retrain decisions, drift from the training data, calibration, per-category scores and accuracy on replayed rows ([ADR-0019](docs/adr/ADR-0019-model-health-monitoring.md)) |
 
 | Transactions | Analytics |
 |---|---|
@@ -85,7 +86,7 @@ On top of the ledger, Lumen forecasts spending per category with prediction inte
 |---|---|
 | ![Budgets](docs/screenshots/readme/budgets.png) | ![Insights](docs/screenshots/readme/insights.png) |
 
-Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/). They were taken before the wallets redesign; the current wallets pages are in [docs/screenshots/wallets/](docs/screenshots/wallets/).
+Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/). They were taken before the wallets redesign; the current wallets pages are in [docs/screenshots/wallets/](docs/screenshots/wallets/), and the Model health page is in [docs/screenshots/model-health/](docs/screenshots/model-health/).
 
 ## Architecture
 
@@ -220,6 +221,18 @@ docker compose exec api python -m lumen_api.cli seed-demo
 
 Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The text comes from two evaluation splits: `final_test` (public datasets and simulator output) and `merchant_heldout` (simulator output only). A row is used only if its text and merchant appear in no training or validation file. The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy. Build the pool once with `python -m ml.data.replay build` (needs the processed datasets).
 
+### Model health
+
+Signed in to the demo account, open **Model health** in the sidebar. It shows which models are in use, every retrain decision, whether recent transactions still look like the training data, and how often the categoriser was right on replayed rows. Accuracy needs a replay first. The page opens for the demo account only; the same endpoints under `/api/v1/admin/models` also accept `X-Admin-Token`.
+
+**The demo is expected to say "Drifting".** The replay uses merchants and amounts that the model never saw in training.
+
+The `beat` service asks the worker to check for drift every 15 minutes (`MODEL_MONITOR_INTERVAL_SECONDS`); imports also trigger a check. Run only one `beat`. If you registered a model before this page existed, write its stored predictions once:
+
+```bash
+docker compose run --rm trainer python -m ml.registry.lifecycle export-evaluations
+```
+
 ### ML artifacts
 
 Trained models (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. Without them the API still runs: categorisation falls back to the rules layer. To build the categoriser that the API serves, from the repository root with Python 3.11:
@@ -255,6 +268,8 @@ cd apps/web
 npm test         # Vitest + MSW
 npm run e2e      # Playwright (needs the stack running)
 ```
+
+`e2e/model-health.spec.ts` runs the whole model lifecycle: reset, replay, correct, retrain, and the decision on the page. **It wipes the demo account and may promote a new model**, so it is skipped unless `E2E_ADMIN_TOKEN` is set. Use it on a throwaway stack.
 
 Some tests need more than a checkout, so pytest markers set them apart:
 
@@ -299,6 +314,7 @@ CI runs on every push to `main` and on pull requests into it: API lint, types an
 | [0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) | Demo seed safety; a retrain gate that sees held-out feedback |
 | [0017](docs/adr/ADR-0017-wallet-semantics-and-household-transfers.md) | Wallet semantics, overdrafts and net worth; transfers in the simulator |
 | [0018](docs/adr/ADR-0018-hardening-sessions-and-wallet-locks.md) | Auth limits, session refresh, wallet locks, automatic migrations, CI |
+| [0019](docs/adr/ADR-0019-model-health-monitoring.md) | Model health: exported evaluations, drift, replay accuracy and who may see them |
 
 Verification notes from Phase 8 on are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
 
