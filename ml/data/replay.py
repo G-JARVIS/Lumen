@@ -1,4 +1,4 @@
-"""Held-out dataset replay: real dataset text and true labels on a simulated timeline.
+"""Held-out replay: evaluation text (simulator + public) and true labels, dates simulated.
 
 Two parts:
 

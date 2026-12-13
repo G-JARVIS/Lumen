@@ -1,6 +1,10 @@
 # Lumen
 
-**A personal finance manager that categorises your spending, forecasts the month ahead and flags what looks wrong, built on an exact integer ledger.**
+**Lumen is a personal finance manager for Indian users. It categorises spending, forecasts the month ahead and flags unusual charges, on top of an exact integer ledger.** It is a portfolio project: a React app, a layered FastAPI backend and an offline machine-learning workspace.
+
+| Dashboard | Wallets |
+|---|---|
+| ![Dashboard: net worth, spending forecast, budgets, recent activity and review suggestions](docs/screenshots/readme/dashboard.png) | ![Wallets: bank account, UPI, credit card and cash, with balances and trends](docs/screenshots/wallets/after/wallets-dark-1440.png) |
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
@@ -9,17 +13,51 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-red)
 
----
+## Run it
 
-## Overview
+You need Docker with Docker Compose, and about 3.5 GB of disk for the images.
 
-Lumen tracks money across wallets for Indian users (amounts in ₹, stored as paise). Transactions come in by hand, from bank-statement CSVs, from a built-in simulator, or (in the single-tenant demo) replayed from held-out public dataset rows. Each transaction is categorised by a calibrated ML model that knows when it isn't sure: low-confidence predictions go to a **Review Stack**, and your corrections feed back into the model.
+1. Create `.env`, then generate a signing key and put it in `.env` as `JWT_SECRET_KEY`, in place of the placeholder:
 
-On top of the ledger, Lumen forecasts spending per category with prediction intervals, estimates the chance of going over each budget, detects recurring payments and raises anomaly insights such as duplicate charges, sudden spikes and bursts of small spends.
+   ```bash
+   cp .env.example .env
+   python -c "import secrets; print(secrets.token_urlsafe(48))"    # or: openssl rand -base64 48
+   ```
 
-The project is a monorepo with a layered FastAPI backend, a React frontend and an offline, reproducible ML workspace. Every significant decision is recorded as an [Architecture Decision Record](docs/adr/).
+2. Start everything:
 
-## Key features
+   ```bash
+   docker compose --profile web up --build -d
+   ```
+
+Open `http://localhost:5173`, create an account and a wallet, then choose **Settings → Simulate 90 days** to fill it with transactions. API docs are at `http://localhost:8000/docs` and the MLflow UI at `http://localhost:5000`. The first start builds the images and takes several minutes.
+
+A fresh clone has no trained models, so categorisation uses a small set of merchant rules until you [build one](#ml-artifacts).
+
+## The data
+
+**All data is simulated, or replayed from held-out public datasets. There is no real bank data.** No bank is connected, and amounts, dates and accounts always come from a simulator.
+
+The demo can replay transaction text that the categoriser never saw in training. **About 80% of that text comes from Lumen's own simulator; only the rest comes from held-out public datasets.** Measured on 2026-12-13 over 20 replays of 60 days: 81.3% simulator (78–86% per replay), 18.7% public.
+
+## Known limitations
+
+Every figure here was re-measured on 2026-12-13, except where it says otherwise.
+
+- **New merchants are hard for the categoriser.** On 50 **simulated merchants** it had never seen, macro-F1 is **0.60** (95% CI 0.44–0.66), and 85% of the categories it applied by itself were right. On the main sealed test set macro-F1 is 0.99, but 47% of those rows are simulated too ([report](ml/reports/categorizer_v3_eval.md)).
+- **Anomaly detection is validated on synthetic data only.** On 90 simulated users it finds 57% of the injected events (95% CI 49–64%) with 0.40 false alarms per user per month. It finds 0% of odd-hour payments, 29% of large payments to new merchants and 50% of duplicate charges ([report](ml/reports/anomaly_comparison.md)).
+- **Forecasts are validated on synthetic data only.** On three simulated households: sMAPE 62%, MASE 0.66, and 79.5% of days inside the 80% range. A SARIMA model scored slightly better on the point forecast (62%, 0.65), but its range was too wide ([report](ml/reports/forecaster_comparison.md)).
+- **Recurring payments are validated on synthetic data only.** Precision and recall are 100% on 30 simulated users, which mostly shows that the simulated subscriptions are easy ([report](ml/reports/recurring_evaluation.md)).
+- **The demo is single-tenant.** Everyone who enters it shares one account, and registration is closed in production by default. The schema and the API are multi-user.
+- **Not deployed.** There is no hosted version.
+- **Not in CI:** the Playwright tests, the ML tests that need trained models, and linting of `ml/`.
+- A wallet's opening balance cannot be edited after it is created.
+
+## What it does
+
+Transactions come in by hand, from bank-statement CSVs, from a simulator, or in the demo from a replay. A calibrated model categorises each one. Predictions it is unsure about go to a **Review Stack**, and your corrections become per-user overrides and training data.
+
+On top of the ledger, Lumen forecasts spending per category with prediction intervals, estimates the chance of going over each budget, detects recurring payments and raises insights such as duplicate charges, spikes and bursts of small payments.
 
 | Phase | What it adds |
 |---|---|
@@ -30,13 +68,24 @@ The project is a monorepo with a layered FastAPI backend, a React frontend and a
 | **5 · Categoriser** | TF-IDF (char + word n-grams) + calibrated `LinearSVC` with a deterministic merchant rules layer; transformer embeddings were evaluated and rejected ([ADR-0005](docs/adr/ADR-0005-categorizer-model-selection.md)) |
 | **6 · ML integration** | Event-driven categorisation through Celery, confidence bands (auto-apply / review / unsure), active-learning feedback and per-user overrides |
 | **7 · Forecasting** | LightGBM quantile forecaster (P10/P50/P90) with Indian calendar features, conformal calibration, and Monte Carlo budget-exceedance risk |
-| **8 · Insights** | Robust z-score, Isolation Forest, duplicate-charge and velocity-burst detectors; recurring-payment detection with graded confidence; alert gating and a daily cap |
+| **8 · Insights** | Robust z-score, duplicate-charge and velocity-burst detectors (an Isolation Forest was evaluated and is switched off); recurring-payment detection with graded confidence; alert gating and a daily cap |
 | **9 · Web app** | Dashboard, transactions, analytics (Sankey "money river", heat calendar), wallets, goals, budgets, insights, recurring and the Review Stack, in light and dark themes |
-| **9b · Hardening** | Direction-aware categorisation (credits can't become expenses), async batch imports with progress and crash-safe resume, auth rate limits, demo personas |
-| **9c · Demo & model lifecycle** | Single-tenant demo account with closed registration; held-out dataset replay with hidden labels and online accuracy; MLflow tracking and registry (`candidate` / `production` aliases); a trainer service that gates retrains; the API loads a hash-checked manifest and reports the served version ([workflow](docs/DEMO_WORKFLOW.md)) |
+| **9b · Direction & imports** | Direction-aware categorisation (a credit is never labelled as an expense), async batch imports with progress and crash-safe resume ([ADR-0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md)) |
+| **9c · Demo & model lifecycle** | Single-tenant demo account; held-out replay with hidden labels and online accuracy; MLflow tracking and registry (`candidate` / `production` aliases); a trainer service that gates retrains; the API loads a hash-checked manifest and reports the served version ([workflow](docs/DEMO_WORKFLOW.md)) |
 | **9d · Precomputed forecasts** | Forecasts are fitted in the worker after imports and transaction changes (debounced per user), stored with an input hash and model version, and only read by the API; the dashboard labels a forecast that is still computing or updating |
 | **9e · Seed safety & feedback gate** | Demo seed and reset only touch a flagged account, after a confirmation and a verified backup; retrains are gated on held-out corrections (exact test) as well as global validation ([ADR-0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)) |
 | **9f · Wallets** | Add, edit, archive and transfer with a live preview; overdrawn, near-limit and over-limit states; balance history; a simulated household that tops up its wallets and pays its card ([ADR-0017](docs/adr/ADR-0017-wallet-semantics-and-household-transfers.md)) |
+| **9g · Hardening** | Separate rate limits for sign-in and session refresh, one refresh shared across tabs, wallet locks that stop concurrent overdrafts, automatic migrations, and CI for the ML tests and secrets ([ADR-0018](docs/adr/ADR-0018-hardening-sessions-and-wallet-locks.md)) |
+
+| Transactions | Analytics |
+|---|---|
+| ![Transactions](docs/screenshots/readme/transactions.png) | ![Analytics](docs/screenshots/readme/analytics.png) |
+
+| Budgets | Insights |
+|---|---|
+| ![Budgets](docs/screenshots/readme/budgets.png) | ![Insights](docs/screenshots/readme/insights.png) |
+
+Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/). They were taken before the wallets redesign; the current wallets pages are in [docs/screenshots/wallets/](docs/screenshots/wallets/).
 
 ## Architecture
 
@@ -72,8 +121,8 @@ The project is a monorepo with a layered FastAPI backend, a React frontend and a
 
 **Rules the codebase holds to:**
 
-- **Strict layering.** Routers never touch the database or ORM; `domain/` has zero framework imports. This is enforced by an architecture test.
-- **Money is an integer.** Every amount is paise in an `int` named `*_minor`. There is no `float` money anywhere, frontend included.
+- **Strict layering.** Routers never touch the database or ORM; `domain/` has zero framework imports. An architecture test enforces both.
+- **Money is an integer.** Every amount that is stored, sent or shown is paise in an `int` named `*_minor`. Forecasting calculates in floating point and rounds its results to whole paise.
 - **Ledger-derived balances.** A wallet's balance is computed from its ledger, never stored as a mutable column.
 - **Multi-tenant isolation.** Every query is scoped by `user_id`, and every user-data feature has tests proving user A can't read or change user B's data.
 - **Swappable models.** The API depends only on model interfaces; training happens offline in `ml/`.
@@ -101,9 +150,9 @@ Lumen/
 │   │   │   ├── services/       # use cases
 │   │   │   ├── domain/         # entities and business rules
 │   │   │   ├── repositories/   # persistence interfaces + SQLAlchemy implementations
-│   │   │   ├── ingestion/      # manual / CSV / simulator transaction sources
+│   │   │   ├── ingestion/      # manual / CSV / simulator / replay transaction sources
 │   │   │   ├── workers/        # Celery tasks
-│   │   │   └── core/           # settings, database, security
+│   │   │   └── core/           # settings, database, migrations
 │   │   └── tests/
 │   └── web/                    # React frontend
 │       ├── src/
@@ -116,7 +165,7 @@ Lumen/
 │   ├── model_cards/
 │   ├── reports/                # evaluation reports
 │   └── tests/
-├── infra/
+├── infra/                      # notes only; the stack is docker-compose.yml
 ├── docs/
 │   ├── adr/                    # Architecture Decision Records
 │   └── screenshots/
@@ -124,60 +173,40 @@ Lumen/
 └── Makefile
 ```
 
-## Getting started
+## Configuration and operation
 
-### Prerequisites
-
-- Docker and Docker Compose
-- Node.js 22 (to run the frontend on the host)
-- Python 3.11 (only for local ML training or running tests outside Docker)
-
-### 1. Configure the environment
-
-```bash
-cp .env.example .env
-```
+### Environment
 
 `.env.example` has development defaults. Before deploying anywhere, set real database credentials and `APP_ENV=production`. `.env` is gitignored and must never be committed.
 
-**JWT signing key.** Generate one and put it in `.env` as `JWT_SECRET_KEY`:
+The API and the worker refuse to start if `JWT_SECRET_KEY` is the public default, empty or shorter than 32 characters, unless `APP_ENV` is explicitly `development` or `test` (unset counts as production). Compose reads the key, `ADMIN_TOKEN` and the `DEMO_USER_*` credentials from `.env` and has no fallback value for them.
+
+After changing the key, run `docker compose up -d api worker` so that both read it. Every access token becomes invalid at once. A browser tab gets a new one by itself through its refresh cookie; scripts and API clients must sign in again. To force every browser to sign in again too, also delete the rows of the `refresh_tokens` table.
+
+### Database migrations
+
+`docker compose up` runs a `migrate` service once, before the API and the worker start. It applies pending migrations, logs the revision before and after (`docker compose logs migrate`), and exits. If it fails, the API and the worker do not start.
+
+It only upgrades. A migration that would drop a table or column, delete rows or change a column's type is refused, and the database stays as it was. Apply such a migration yourself, after a backup:
 
 ```bash
-python -c "import secrets; print(secrets.token_urlsafe(48))"    # or: openssl rand -base64 48
-docker compose up -d api worker                                  # recreate, so they read the new key
+make migrate
 ```
 
-The API and the worker refuse to start if the key is the public default, empty or shorter than 32 characters, unless `APP_ENV` is explicitly `development` or `test` (unset counts as production). Compose reads the key, `ADMIN_TOKEN` and the `DEMO_USER_*` credentials from `.env` and has no fallback value for them.
+**To switch it off**, set `AUTO_MIGRATE=false` in `.env`. The service then only logs which migrations are pending, and you apply them with `make migrate`.
 
-Changing the key invalidates every access token at once, so existing development sessions have to authenticate again. A browser tab does this by itself through its refresh cookie; scripts and API clients that hold a token must sign in again. To force every browser to sign in again too, also delete the rows of the `refresh_tokens` table.
+### Frontend on the host
 
-### 2. Start the backend
-
-```bash
-docker compose up --build -d     # Postgres, Redis, API, worker, trainer and the MLflow UI (:5000)
-make migrate                     # apply database migrations
-curl http://localhost:8000/health
-```
-
-Interactive API docs are at `http://localhost:8000/docs`.
-
-### 3. Start the frontend
-
-On the host (recommended for development):
+For frontend development, start the stack without the `web` profile and run Vite yourself (Node.js 22). Both use port 5173, so run only one.
 
 ```bash
+docker compose up --build -d
 cd apps/web
 npm install
 npm run dev
 ```
 
-Or in Docker, with no local Node needed:
-
-```bash
-docker compose --profile web up --build -d
-```
-
-Both serve `http://localhost:5173`; run only one. Register an account, then use the development-only **Simulate** action on the dashboard to fill it with realistic transactions.
+**Simulate** (in Settings and the command palette) appears only in development builds, which both of these are.
 
 ### Demo mode (single tenant)
 
@@ -189,28 +218,33 @@ docker compose exec api python -m lumen_api.cli seed-demo
 
 `seed-demo` and `reset-demo` only touch an account flagged as the demo account, and refuse any other account that has that email. Before deleting anything they show the row counts, ask for confirmation (`--yes` in scripts) and write a database backup to `backups/` ([ADR-0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)).
 
-The demo's data is **simulated or replayed from held-out data, not real money**. Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The transaction text comes from the held-out evaluation splits (`final_test`, `merchant_heldout`), and only from rows whose text and merchant appear in no training or validation file. Build that pool once with `python -m ml.data.replay build` (needs the processed datasets). The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy.
+Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The text comes from two evaluation splits: `final_test` (public datasets and simulator output) and `merchant_heldout` (simulator output only). A row is used only if its text and merchant appear in no training or validation file. The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy. Build the pool once with `python -m ml.data.replay build` (needs the processed datasets).
 
 ### ML artifacts
 
-Trained model binaries (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. Without them the API still runs: categorisation falls back to the deterministic rules layer. To build the production categoriser locally:
+Trained models (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. Without them the API still runs: categorisation falls back to the rules layer. To build the categoriser that the API serves, from the repository root with Python 3.11:
 
-1. Create a Python 3.11 virtual environment at `ml/.venv` and install `ml/` with its training dependencies (scikit-learn, LightGBM, MLflow). See [ml/README.md](ml/README.md).
-2. Build the dataset and train:
+```bash
+python -m venv ml/.venv                  # on Windows use ml/.venv/Scripts/ instead of ml/.venv/bin/
+ml/.venv/bin/pip install "./ml[train,evaluate,embeddings,download,dev]"
+for d in mitulshah expense_tracker arunagirinathan; do ml/.venv/bin/python -m ml.data.download --dataset $d; done
+make data
+make train-categorizer
+```
 
-   ```bash
-   make data
-   make train-categorizer
-   ```
+- The downloads come from Hugging Face. It can ask you to accept a dataset's terms and sign in; the script says so when it happens.
+- `embeddings` installs PyTorch. Training uses it only to compare the served model with an embedding model.
+- `make train-categorizer` runs `finalize_v3`, which took about 6 minutes on the development machine. It writes to `ml/artifacts/_scratch/` and installs the model only if `ml/artifacts/categorizer/model_a_v3.joblib` does not exist yet.
+- Training is seeded, but a rebuild is not byte-identical. One on 2026-12-13 scored macro-F1 0.9900 on the sealed test and 0.6003 on unseen simulated merchants; the shipped model scores 0.9900 and 0.5990.
 
-Training is seeded and reproducible. Evaluation scripts write to `ml/artifacts/_scratch/` and only update committed configs and reports when run with `--promote`. Every training and evaluation run is also logged to the local MLflow store (`ml/mlflow/`, gitignored) with its params, metrics, input-file hashes and git commit.
+Evaluation scripts also write to `ml/artifacts/_scratch/` and update committed configs and reports only with `--promote`. Every run is logged to the local MLflow store (`ml/mlflow/`, gitignored) with its params, metrics, input-file hashes and git commit.
 
-To serve the model through the registry, register it once: `docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap`. This writes `ml/artifacts/categorizer/production.manifest.json`, which the API loads after checking the artifact's SHA-256 (`GET /health` shows the served version). Without a manifest, the API loads `ML_MODEL_ARTIFACT_PATH` as before.
+To serve the model through the registry, register it once: `docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap`. This writes `ml/artifacts/categorizer/production.manifest.json`, which the API loads after checking the artifact's SHA-256 (`GET /health` shows the served version). Without a manifest, the API loads `ML_MODEL_ARTIFACT_PATH`.
 
 ## Running tests
 
 ```bash
-make test        # backend pytest + frontend typecheck and build
+make test        # API tests; web type check, tests and build
 make lint        # ruff, black --check, mypy, eslint, prettier --check
 ```
 
@@ -222,13 +256,25 @@ npm test         # Vitest + MSW
 npm run e2e      # Playwright (needs the stack running)
 ```
 
-ML (needs the trained artifacts above):
+Some tests need more than a checkout, so pytest markers set them apart:
+
+| Suite | Marker | Needs | In CI |
+|---|---|---|---|
+| API | none | nothing: SQLite in memory | yes |
+| API | `postgres` | PostgreSQL, because SQLite has no row locks; skipped without `TEST_DATABASE_URL` | yes |
+| ML | none | `pip install "./ml[train,evaluate,dev]"` | yes |
+| ML | `slow` | the same; real MLflow stores and a 50,000-row dataset | no |
+| ML | `artifacts` | the trained models above | no |
 
 ```bash
-ml/.venv/bin/python -m pytest ml/tests -q
+python -m pytest ml/tests -m "not artifacts and not slow"     # what CI runs
+python -m pytest ml/tests                                     # everything
+
+cd apps/api                                                   # the database is wiped, so its name must end in _test
+TEST_DATABASE_URL=postgresql+asyncpg://user:password@localhost:5432/lumen_test pytest -m postgres
 ```
 
-CI runs lint, type checks, tests and the production build on every push.
+CI runs on every push to `main` and on pull requests into it: API lint, types and tests (SQLite, then PostgreSQL), the fast ML tests, web lint, types, tests and production build, and a gitleaks scan of the whole Git history.
 
 ## Architecture Decision Records
 
@@ -247,29 +293,14 @@ CI runs lint, type checks, tests and the production build on every push.
 | [0010](docs/adr/ADR-0010-pipeline-ordering-event-day-cap-and-eval-safety.md) | Pipeline ordering, event-day cap and evaluation safety |
 | [0011](docs/adr/ADR-0011-frontend-data-contract-additions.md) | Frontend data contract additions |
 | [0012](docs/adr/ADR-0012-frontend-architecture.md) | Frontend architecture |
-| [0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md) | Direction-aware categorisation, async imports, auth limits, demo personas |
+| [0013](docs/adr/ADR-0013-phase-9b-direction-imports-auth-personas.md) | Direction-aware categorisation and async imports |
 | [0014](docs/adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md) | Single-tenant demo, held-out replay, K-count retraining, MLflow lifecycle |
 | [0015](docs/adr/ADR-0015-precomputed-forecasts.md) | Precomputed forecasts: no model fitting in requests |
 | [0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) | Demo seed safety; a retrain gate that sees held-out feedback |
 | [0017](docs/adr/ADR-0017-wallet-semantics-and-household-transfers.md) | Wallet semantics, overdrafts and net worth; transfers in the simulator |
+| [0018](docs/adr/ADR-0018-hardening-sessions-and-wallet-locks.md) | Auth limits, session refresh, wallet locks, automatic migrations, CI |
 
-Detailed verification notes for each phase are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
-
-## Screenshots
-
-| Dashboard | Transactions |
-|---|---|
-| ![Dashboard](docs/screenshots/phase9/dashboard-dark-1440.png) | ![Transactions](docs/screenshots/phase9/transactions-dark-1440.png) |
-
-| Analytics | Budgets |
-|---|---|
-| ![Analytics](docs/screenshots/phase9/analytics-dark-1440.png) | ![Budgets](docs/screenshots/phase9/budgets-dark-1440.png) |
-
-| Insights | Recurring |
-|---|---|
-| ![Insights](docs/screenshots/phase9/insights-dark-1440.png) | ![Recurring](docs/screenshots/phase9/recurring-dark-1440.png) |
-
-Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/).
+Verification notes from Phase 8 on are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
 
 ## Roadmap
 

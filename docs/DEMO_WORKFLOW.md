@@ -1,11 +1,13 @@
 # Demo workflow: replay, review, retrain, gate
 
-This page shows how the single-tenant demo runs end to end: held-out dataset rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md); seed safety and the current retrain gate are in [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md).
+This page shows how the single-tenant demo runs end to end: held-out evaluation rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md); seed safety and the current retrain gate are in [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md).
+
+**All data is simulated, or replayed from held-out public datasets; there is no real bank data.** About 80% of the replayed text comes from Lumen's own simulator and the rest from the public datasets.
 
 ```mermaid
 flowchart LR
     subgraph Offline["ml/ (offline)"]
-        DS[("Public datasets<br/>train · val · final_test · merchant_heldout")]
+        DS[("Public datasets + Lumen simulator<br/>train · val · final_test · merchant_heldout")]
         TR["Training<br/>TF-IDF + LinearSVC"]
         POOL["Replay pool<br/>held-out rows whose text and merchant<br/>appear in no train/val file"]
         DS --> TR
@@ -53,20 +55,19 @@ flowchart LR
 | Part | Status |
 |---|---|
 | Money | **None is real.** No bank is connected; there are no real accounts or balances. |
-| Amounts, dates, times, wallets (bank, UPI, cash, credit card), income vs expense | **Simulated** by `ml/data/simulator.py` and `ml/data/household.py` (seeded; `balanced` persona by default, `stretched` in Settings). The runs measured below used the earlier `salaried` persona. |
-| Transaction text (narrations, merchant names with their typos) | **Real public dataset rows**, replayed only from the held-out evaluation splits (`final_test`, `merchant_heldout`). A row is dropped if its normalised text or merchant appears in any training or validation file. |
-| True category of a replayed row | **Real dataset label.** It is stored in `replay_labels` and never shown to the app; it is only used to measure online accuracy. |
+| Amounts, dates, times, wallets (bank, UPI, cash, credit card), income vs expense | **Simulated** by `ml/data/simulator.py` and `ml/data/household.py` (seeded; `balanced` persona by default, `stretched` in Settings). The runs measured below used the earlier `salaried` persona, so their figures do not describe today's default. |
+| Transaction text (narrations, merchant names with their typos) | **About 80% simulated, the rest from public datasets.** Over 20 replays of 60 days (measured 2026-12-13), 81.3% of rows came from Lumen's simulator, 13.0% from `mitulshah`, 4.2% from `arunagirinathan` and 1.5% from `expense_tracker_002`. All of it comes from the held-out evaluation splits: `final_test` (mixed) and `merchant_heldout` (simulator only). A row is dropped if its normalised text or merchant appears in any training or validation file. |
+| True category of a replayed row | **The label in the evaluation data**: set by the simulator for simulated rows, and by the dataset for public ones. It is stored in `replay_labels` and never shown to the app; it is only used to measure online accuracy. |
 | Corrections in the Review Stack | **Real interactions** with the app. In the measured run below, a script played the reviewer and used the hidden labels to pick the right category. |
 | Categoriser, confidence bands, retraining, validation gate, registry, manifest, hash check | **Real code**, the same paths a production deployment would run. |
-| Validation data used by the gate | **Real.** The fixed `val_rebalanced` set, which does not contain the demo's merchants, plus a held-out part of the corrections themselves. |
+| Validation data used by the gate | **Mixed.** The fixed `val_rebalanced` set has 12,026 rows: 8,339 from public datasets and 3,687 from the simulator. None of them shares a merchant with the replay pool. The gate also uses a held-out part of the corrections themselves. |
 | Demo account | One shared account flagged `is_demo`, seeded by `python -m lumen_api.cli seed-demo`; registration is closed. |
 
 ## Run it
 
 ```bash
 # 1. Stack, including the trainer and the MLflow UI
-docker compose up --build -d
-make migrate
+docker compose up --build -d      # also applies the database migrations
 
 # 2. One-off: replay pool and registry bootstrap (needs the processed datasets in ml/data)
 ml/.venv/Scripts/python -m ml.data.replay build          # or ml/.venv/bin/python
@@ -103,6 +104,8 @@ Then, signed in with **Enter demo**:
 
 ## Measured retrain with the current gate (2026-12-12)
 
+> Not re-measured since. The figures below are from that run and that demo account.
+
 The demo account had 43 corrections; 21 of them belong to 6 merchants that reached K=3. 12 rows trained the candidate and 9 were held out (6 distinct texts). The whole run took 62.5 s (MLflow run `36a7ff4c8c614a208a7732cf64ac74dd`, registry version 3).
 
 | Check | Production | Candidate | Result |
@@ -120,6 +123,8 @@ docker compose exec trainer python -m ml.registry.gate_fixture
 ```
 
 ## Earlier measured run, with the previous gate (2026-12-12, Docker Compose on the development machine)
+
+> Not re-measured since.
 
 This run used the gate of ADR-0014, which scored only the global validation set.
 

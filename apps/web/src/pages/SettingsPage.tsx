@@ -294,9 +294,10 @@ function ReplayData() {
         Replay held-out data
       </h2>
       <p className="mt-1 max-w-prose text-body-sm text-ink-muted">
-        Simulated and replayed: amounts, dates and accounts come from the simulator; the transaction
-        text comes from held-out public dataset rows the categoriser was never trained on. Their
-        true categories stay hidden from the app and are used only to measure accuracy below.
+        Simulated and replayed: amounts, dates and accounts come from the simulator; about 80% of
+        the transaction text does too, and the rest comes from public datasets. The categoriser was
+        never trained on any of it. The true categories stay hidden from the app and are used only
+        to measure accuracy below.
       </p>
       <PersonaPicker value={persona} onChange={setPersona} />
       <div className="mt-4 flex flex-wrap gap-2">
