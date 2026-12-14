@@ -2,9 +2,11 @@
 
 **Lumen is a personal finance manager for Indian users. It categorises spending, forecasts the month ahead and flags unusual charges, on top of an exact integer ledger.** It is a portfolio project: a React app, a layered FastAPI backend and an offline machine-learning workspace.
 
+**The demo data is simulated and replayed from held-out public datasets. There is no real bank data.**
+
 | Dashboard | Wallets |
 |---|---|
-| ![Dashboard: net worth, spending forecast, budgets, recent activity and review suggestions](docs/screenshots/readme/dashboard.png) | ![Wallets: bank account, UPI, credit card and cash, with balances and trends](docs/screenshots/wallets/after/wallets-dark-1440.png) |
+| ![Dashboard: net worth, spending forecast and budgets](docs/screenshots/readme/dashboard.png) | ![Wallets: bank account, UPI, credit card and cash, with balances and trends](docs/screenshots/readme/wallets.png) |
 
 ![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
 ![FastAPI](https://img.shields.io/badge/FastAPI-async-009688?logo=fastapi&logoColor=white)
@@ -15,38 +17,51 @@
 
 ## How to run
 
-You need Docker with Docker Compose and about 3.5 GB of disk for the images, plus several GB for the build cache and the training data.
+You need Docker with Docker Compose, Node.js 22, and about 3.5 GB of disk for the images, plus several GB for the build cache and the training data.
 
-1. **Create `.env`.** Generate a signing key and put it in `.env` as `JWT_SECRET_KEY`, in place of the placeholder:
+1. **Create `.env`.** Copy the example, generate a signing key, and put it in `.env` as `JWT_SECRET_KEY`, in place of the placeholder:
 
    ```bash
    cp .env.example .env
-   python -c "import secrets; print(secrets.token_urlsafe(48))"    # or: openssl rand -base64 48
+   python -c "import secrets; print(secrets.token_urlsafe(64))"
    ```
 
-2. **Start everything.** The first start builds the images, which takes several minutes or more on a slow connection.
+2. **Start the services**, and wait until `docker compose ps` shows `lumen-api` as healthy. The first start builds the images, which can take several minutes.
 
    ```bash
-   docker compose --profile web up --build -d
+   docker compose up --build -d
    ```
 
-3. **Build the categoriser.** Model files are not in Git. This one command downloads the public training data, trains the model, registers it in MLflow and writes the evaluation files that the Model health page reads. Running it again is safe.
+3. **Build the model files.** They are not in Git. This command downloads the public training data, trains the categoriser, registers it in MLflow and writes the evaluation files for the Model health page. Then restart the services that use them.
 
    ```bash
    docker compose run --rm trainer python -m ml.registry.setup
+   docker compose restart api worker trainer
    ```
 
-   Until it has run, categorisation uses a small set of merchant rules. One of the three datasets (`mitulshah/transaction-categorization`) needs a free Hugging Face account: accept its terms there and set `HF_TOKEN` in `.env`. Without it the command trains on the other two, says so, and gives a different model from the one measured here.
+   Until then, categorisation uses a small set of merchant rules. One of the three datasets (`mitulshah/transaction-categorization`) needs a free Hugging Face account: accept its terms there and set `HF_TOKEN` in `.env`. Without it the command trains on the other two, says so, and gives a different model from the one measured here.
 
-4. **Fill the demo account.**
+4. **Create the demo account** and replay 60 days into it:
 
    ```bash
    docker compose exec api python -m lumen_api.cli seed-demo --replay-days 60
    ```
 
-Open `http://localhost:5173` and choose **Enter demo**. API docs are at `http://localhost:8000/docs` and the MLflow UI at `http://localhost:5000`. The whole tour, step by step, is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+5. **Start the web app**, open `http://localhost:5173` and choose **Enter demo**:
 
-**Checked on a fresh clone (2026-12-14):** with `.env` copied from `.env.example`, steps 1 and 2 gave a working app: all services started, the migrations ran, and the API and the web page answered. Steps 3 and 4 have not been run on a fresh clone yet.
+   ```bash
+   cd apps/web && npm install && npm run dev
+   ```
+
+To start the demo over, run the command below. It shows what it will delete, asks for confirmation and writes a database backup to `backups/` first. `--yes` skips the question, not the backup.
+
+```bash
+docker compose exec api python -m lumen_api.cli reset-demo --yes
+```
+
+API docs are at `http://localhost:8000/docs` and the MLflow UI at `http://localhost:5000`. A tour is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+
+**Checked on a fresh clone (2026-12-14):** all services started and the API and the web page answered, with the web app in Docker (`docker compose --profile web up --build -d`). Steps 3 and 4 have not been run on a fresh clone yet.
 
 ## The data
 
@@ -56,22 +71,17 @@ The demo can replay transaction text that the categoriser never saw in training.
 
 ## Known limitations
 
-Every figure here was measured on 2026-12-13, except where it says otherwise.
+**On merchants the model never saw, it cannot tell its good guesses from its bad ones very well.** About 27% of the predictions it applied by itself in the demo were wrong, hardly better than the 31% in the review band. Only the suggestion-only band stands apart, and it is almost always wrong. The offline figure of about 0.99 for automatic predictions applies to merchants seen in training. This is why the review queue and corrections exist ([numbers](#why-the-app-is-less-accurate-than-the-offline-test)).
 
-- **New merchants are hard for the categoriser.** On 50 **simulated merchants** it had never seen, macro-F1 is **0.60** (95% CI 0.44–0.66), and 85% of the categories it applied by itself were right. On the main sealed test set macro-F1 is 0.99, but 47% of those rows are simulated too ([report](ml/reports/categorizer_v3_eval.md)).
-- **The app is right less often than the offline test suggests.** On replayed rows, 50.8% of first predictions were right (High 78.6%, Medium 63.5%, Low 0%), because every replayed merchant is new to the model. Offline, about 99.7% of automatic predictions are right, mostly on merchants it knows ([why](#why-the-app-is-less-accurate-than-the-offline-test)).
-- **Anomaly detection is validated on synthetic data only.** On 90 simulated users it finds 57% of the injected events (95% CI 49–64%) with 0.40 false alarms per user per month. It finds 0% of odd-hour payments, 29% of large payments to new merchants and 50% of duplicate charges ([report](ml/reports/anomaly_comparison.md)).
-- **Forecasts are validated on synthetic data only.** On three simulated households: sMAPE 62%, MASE 0.66, and 79.5% of days inside the 80% range. A SARIMA model scored slightly better on the point forecast (62%, 0.65), but its range was too wide ([report](ml/reports/forecaster_comparison.md)).
-- **Recurring payments are validated on synthetic data only.** Precision and recall are 100% on 30 simulated users, which mostly shows that the simulated subscriptions are easy ([report](ml/reports/recurring_evaluation.md)).
-- **No real bank connection.** Transactions come from manual entry, CSV files, the simulator or the replay.
+- **New merchants:** macro-F1 is about 0.60 on 50 simulated merchants the model never saw (95% CI 0.44–0.66) ([report](ml/reports/categorizer_v3_eval.md)).
+- **Synthetic evidence only** for [forecasts](ml/reports/forecaster_comparison.md), [anomaly detection](ml/reports/anomaly_comparison.md) and [recurring payments](ml/reports/recurring_evaluation.md). Anomaly detection finds 57% of the simulated events and none of the 41 odd-hour payments.
+- **The forecaster does not clearly beat simpler models.** MASE is 0.66 against 0.69 for a 28-day average, and SARIMA is slightly ahead with 0.65. LightGBM was kept because 79.5% of days fall inside its 80% range; SARIMA's range is too wide (94.6%).
+- **No retrained model has been promoted.** The gate rejected both retrains in the app's version history.
+- **Model health covers only the categoriser in depth.** The other models have a card with stored test results, but no drift or live accuracy. "Drifting" means that the data is different, not that the model got worse.
 - **Not built in the web app:** a CSV import wizard (the API can import CSV files), data export, and screens to edit or delete transactions, budgets and goals.
-- **Model health covers only the categoriser in depth.** The forecaster, anomaly and recurring models have a card with stored test results, but no drift or live accuracy.
-- **Drift does not mean worse accuracy.** The demo shows "Drifting" because every replayed merchant is new to the model.
-- **Trained models are not in Git.** The model file and `evaluations/*.json` must be built with `docker compose run --rm trainer python -m ml.registry.setup`. This command has not been proven on a fresh clone yet. Until it has run, the app uses merchant rules and Model health has no test results.
-- **The demo is single-tenant.** Everyone who enters it shares one account, and registration is closed in production by default. The schema and the API are multi-user.
-- **Not deployed.** There is no hosted version.
+- **Model file and evaluation JSONs are not in Git.** Build them with `docker compose run --rm trainer python -m ml.registry.setup`; this has not been proven on a fresh clone yet.
+- **Single-tenant demo:** everyone who enters it shares one account. No bank is connected, and there is no hosted version.
 - **Not in CI:** the Playwright tests, the ML tests that need trained models, and linting of `ml/`.
-- A wallet's opening balance cannot be edited after it is created.
 
 ## What it does
 
@@ -101,6 +111,8 @@ On top of the ledger, Lumen forecasts spending per category with prediction inte
 
 ## Screenshots
 
+All from the demo account, 2026-12-14.
+
 | Transactions | Analytics |
 |---|---|
 | ![Transactions](docs/screenshots/readme/transactions.png) | ![Analytics](docs/screenshots/readme/analytics.png) |
@@ -111,9 +123,9 @@ On top of the ledger, Lumen forecasts spending per category with prediction inte
 
 | Model health |
 |---|
-| ![Model health: live versions, retrain decisions, drift and accuracy on replayed rows](docs/screenshots/model-health/page-dark-1440.png) |
+| ![Model health: live versions, retrain decisions, drift, confidence and accuracy on replayed rows](docs/screenshots/readme/model-health.png) |
 
-Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/). They were taken before the wallets redesign; the current wallets pages are in [docs/screenshots/wallets/](docs/screenshots/wallets/), and the Model health page is in [docs/screenshots/model-health/](docs/screenshots/model-health/).
+Older dark-theme and mobile versions are in [docs/screenshots/](docs/screenshots/).
 
 ## Architecture
 
@@ -223,15 +235,12 @@ make migrate
 
 **To switch it off**, set `AUTO_MIGRATE=false` in `.env`. The service then only logs which migrations are pending, and you apply them with `make migrate`.
 
-### Frontend on the host
+### Web app in Docker
 
-For frontend development, start the stack without the `web` profile and run Vite yourself (Node.js 22). Both use port 5173, so run only one.
+To run the web app in Docker instead of with `npm run dev`, use the `web` profile. Both use port 5173, so run only one.
 
 ```bash
-docker compose up --build -d
-cd apps/web
-npm install
-npm run dev
+docker compose --profile web up --build -d
 ```
 
 **Simulate** (in Settings and the command palette) appears only in development builds, which both of these are.
@@ -252,7 +261,7 @@ Settings → *Replay held-out data* imports N days at once or runs a paced live 
 
 Signed in to the demo account, open **Model health** in the sidebar. It shows which models are in use, every retrain decision, whether recent transactions still look like the training data, and how often the categoriser was right on replayed rows. Accuracy needs a replay first. The page opens for the demo account only; the same endpoints under `/api/v1/admin/models` also accept `X-Admin-Token`.
 
-**The demo is expected to say "Drifting".** Every replayed merchant is new to the model, so its categories and confidence differ from training. Amounts and text length are within the normal range. The alert means that the data is different, not that the model got worse ([ADR-0020](docs/adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md)).
+**The demo is expected to say "Drifting".** Every replayed merchant is new to the model, so its categories and confidence differ from training. Amounts are within the normal range. The alert means that the data is different, not that the model got worse ([ADR-0020](docs/adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md)).
 
 The page also shows the **audit log**: sign-in failures, corrections, retrain decisions, rollbacks, demo resets and wallet changes, each with a request ID. Entries cannot be changed or deleted.
 
@@ -289,15 +298,22 @@ make train-categorizer                   # about 6 minutes; skip it if step 3 ab
 - The scripts write to `ml/artifacts/_scratch/`. They change committed configs and reports only with `--promote`.
 - Every run is logged to the local MLflow store (`ml/mlflow/`, ignored by Git) with its parameters, metrics, input-file hashes and Git commit.
 - `embeddings` installs PyTorch. It is only used to compare the served model with an embedding model.
-- Training is seeded, but a rebuild is not byte-identical. One on 2026-12-13 scored macro-F1 0.9900 on the sealed test and 0.6003 on unseen simulated merchants; the shipped model scores 0.9900 and 0.5990.
+- Training is seeded, but a rebuild is not byte-identical. One on 2026-12-13 scored macro-F1 0.9900 on the held-out test and 0.6003 on unseen simulated merchants; the shipped model scores 0.9900 and 0.5990.
 
 What each result proves is explained in [docs/ML_EVIDENCE.md](docs/ML_EVIDENCE.md). The figures that may be quoted are in [docs/RESUME_NUMBERS.md](docs/RESUME_NUMBERS.md).
 
 ### Why the app is less accurate than the offline test
 
-On replayed rows, 50.8% of first predictions were right, against 98.7% on the sealed test. For the predictions applied automatically it was 78.6% against 99.7%. **The reason is that every replayed merchant is new to the model**, while the sealed test consists mostly of merchants it knows. The fair comparison is the offline test on 50 unseen merchants, where 85.0% of the automatic predictions were right.
+Model health showed this after several replays (2026-12-14). **The figures change with the number of replays.**
 
-All 27 wrong automatic predictions in that replay came from unseen merchants. The rule that sends unfamiliar merchants to review fired for none of them. Most were misspellings such as "LICIOUS FRESH", where exactly half of the words are known, and the rule needs more than half to be unknown. The rule was not changed, because tuning it on these rows would use up the test data ([details](docs/ML_EVIDENCE.md#7-online-against-offline-accuracy)).
+| Band | Replayed rows | Right in the app | Offline, mostly merchants seen in training | Offline, 50 unseen merchants |
+|---|---|---|---|---|
+| Applied automatically | 343 | 73% | 99.7% | 85.0% |
+| Sent to review | 156 | 69% | 77.5% | 43.0% |
+| Suggestion only | 179 | 1% | 42.3% | 8.3% |
+| All | 678 | 53% | 98.7% | 58.4% |
+
+Every replayed merchant is new to the model, so the last column is the fair comparison. The replay also repeats a few merchants, so one misread merchant moves the figures a lot. A rule sends unfamiliar merchants to review, but it misses misspellings such as "LICIOUS FRESH", where exactly half of the words are known ([details](docs/ML_EVIDENCE.md#7-online-against-offline-accuracy)).
 
 ## Running tests
 
