@@ -167,7 +167,7 @@ The routes are defined in `apps/web/src/app/routes.tsx`. All endpoints listed ar
 ### 3.3 Anomaly (Frugal Union: z-score + duplicate + velocity; config v1.0, `zscore_threshold=11.23`, `duplicate_min_amount_minor=50000`)
 
 - **Measured results on real data:** only the Kaggle `creditcard.csv` benchmark. PR-AUC was 0.0282 for Isolation Forest and 0.7683 for logistic regression. It uses PCA features and is not Lumen's detector.
-- **Synthetic only (reported):** latest is PHASE_STATUS 8c, 90 held-out simulated users, at commit `bb39ccc`. At production thresholds, after the Rs 500 floor:
+- **Synthetic only (reported):** latest is PHASE_STATUS 8c, 90 held-out simulated users, at commit `a3fc502`. At production thresholds, after the Rs 500 floor:
 
   | Measure | Value |
   |---|---|

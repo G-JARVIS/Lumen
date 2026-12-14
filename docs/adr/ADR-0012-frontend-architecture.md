@@ -69,7 +69,7 @@ Typed fixtures (`src/dev/fixtures`) are checked against the generated schema typ
 CI runs lint, format, typecheck, the Vitest suite and the build with both gates. The Playwright test needs the running stack, so it runs locally (`npm run e2e`).
 
 ## Consequences
-- **Two backend fixes were found by wiring the UI to real data**, both covered by tests that fail without them (commit `b1bff31`):
+- **Two backend fixes were found by wiring the UI to real data**, both covered by tests that fail without them (commit `27cfcb7`):
   - insight feedback is now idempotent;
   - budget writes invalidate the cached budget risk.
 - **API gaps were listed, not faked** (`docs/frontend-api-map.md`):

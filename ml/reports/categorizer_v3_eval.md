@@ -1,6 +1,6 @@
 # Categoriser v3: evaluation of the shipped artifact
 
-Measured 2026-12-10T13:26:39+00:00 at `0175f1a` by `python -m ml.models.categorizer.eval_v3`. Artifact `ml/artifacts/categorizer/model_a_v3.joblib` (sha256 `76bd70660dbbe1a0…`), sealed `final_test.parquet` (sha256 `e69b521ccba97aa6…`, verified against `final_test.sha256`). Nothing is retrained except Model B, which is used only for the A-vs-B comparison. Predictions are made without a direction, because the frozen data does not record one.
+Measured 2026-12-10T13:26:39+00:00 at `b826def` by `python -m ml.models.categorizer.eval_v3`. Artifact `ml/artifacts/categorizer/model_a_v3.joblib` (sha256 `76bd70660dbbe1a0…`), sealed `final_test.parquet` (sha256 `e69b521ccba97aa6…`, verified against `final_test.sha256`). Nothing is retrained except Model B, which is used only for the A-vs-B comparison. Predictions are made without a direction, because the frozen data does not record one.
 
 ## Size and latency
 
