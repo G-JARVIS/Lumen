@@ -1,6 +1,6 @@
 # Demo workflow: replay, review, retrain, gate
 
-This page shows how the single-tenant demo runs end to end: held-out evaluation rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md); seed safety and the current retrain gate are in [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md).
+This page shows how the single-tenant demo runs end to end: held-out evaluation rows are replayed as transactions, corrected in the Review Stack, used for a gated retrain, and served by version. The design decisions are in [ADR-0014](adr/ADR-0014-single-tenant-demo-replay-and-model-lifecycle.md); seed safety and the current retrain gate are in [ADR-0016](adr/ADR-0016-demo-seed-safety-and-feedback-gate.md) and [ADR-0020](adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md). For a recording, follow [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
 
 **All data is simulated, or replayed from held-out public datasets; there is no real bank data.** About 80% of the replayed text comes from Lumen's own simulator and the rest from the public datasets.
 
@@ -69,9 +69,8 @@ flowchart LR
 # 1. Stack, including the trainer and the MLflow UI
 docker compose up --build -d      # also applies the database migrations
 
-# 2. One-off: replay pool and registry bootstrap (needs the processed datasets in ml/data)
-ml/.venv/Scripts/python -m ml.data.replay build          # or ml/.venv/bin/python
-docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap
+# 2. One-off: download the datasets, train, register the model, build the replay pool
+docker compose run --rm trainer python -m ml.registry.setup
 
 # 3. Demo account (DEMO_MODE_ENABLED=true, DEMO_USER_*, ADMIN_TOKEN in .env)
 docker compose exec api python -m lumen_api.cli seed-demo
