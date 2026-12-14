@@ -125,6 +125,7 @@ _EXEMPT = {
     "ml/data/replay.py",
     "ml/registry/lifecycle.py",
     "ml/registry/gate_fixture.py",
+    "ml/registry/setup.py",  # git-ignored ml/data/processed and *.joblib only
     "ml/models/categorizer/eval_own.py",
 }
 _WRITE_CALLS = {"write_text", "write_bytes", "safe_dump", "to_parquet", "to_csv", "save", "dump"}
