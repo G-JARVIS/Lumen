@@ -229,7 +229,7 @@ function RecentTransactions() {
             <EmptyState
               illustration="ledger"
               title="No transactions yet"
-              body="Add one from the top bar, import a CSV, or simulate a few weeks from Settings."
+              body="Add one from the top bar, or simulate a few weeks from Settings."
             />
           }
         >
