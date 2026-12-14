@@ -350,6 +350,8 @@ describe('model health page', () => {
     const drift = await panel('Drift from the training data');
     const chart = await within(drift).findByRole('slider', { name: /^Drift over time, all/ });
     expect(chart.getAttribute('aria-valuetext')).toContain('13 Dec, 125 rows: text length 1.71');
+    expect(drift).toHaveTextContent('Newest window: 30 days to 13 Dec, 125 rows');
+    expect(drift).toHaveTextContent('describe the newest window, the 30 days to 13 Dec.');
     chart.focus();
     await user.keyboard('{ArrowLeft}{ArrowLeft}');
     expect(chart).toHaveAttribute('aria-valuenow', '0');
@@ -388,6 +390,7 @@ describe('model health page', () => {
     expect(accuracy).toHaveTextContent('4 of 10 rows');
     expect(accuracy).toHaveTextContent('High: 80% of 30 rows right.');
     expect(accuracy).toHaveTextContent('Low: no rows.');
+    expect(accuracy).toHaveTextContent('All 40 rows replayed, in 14-day periods from 30 Nov.');
   });
 
   it('gives a text summary of the confidence histogram', async () => {
@@ -396,6 +399,7 @@ describe('model health page', () => {
     expect(await within(confidence).findByRole('slider')).toBeInTheDocument();
     expect(confidence).toHaveTextContent('High (applied by itself): 30 rows, 75%');
     expect(confidence).toHaveTextContent('Low (suggestion only): 0 rows, 0%');
+    expect(confidence).toHaveTextContent('40 rows from the last 91 days, version in use only.');
   });
 
   it('switches every test result to another version and data split', async () => {
@@ -411,10 +415,17 @@ describe('model health page', () => {
     expect(matrix).toHaveTextContent('Food taken for Rent: 2 of 6 rows (33.3%).');
     expect(within(matrix).getByRole('rowheader', { name: 'Food' })).toBeInTheDocument();
 
+    const note = 'Simulator-heavy; scores are higher than on new merchants.';
+    expect(
+      screen.getByRole('radio', { name: 'Held-out test (merchants seen in training)' }),
+    ).toBeChecked();
+    expect(screen.getByText(note)).toBeInTheDocument();
+
     const asked: string[] = [];
     server.events.on('request:start', ({ request }) => asked.push(new URL(request.url).search));
     await user.click(screen.getByRole('radio', { name: '#3' }));
     await user.click(screen.getByRole('radio', { name: 'Validation' }));
+    expect(screen.queryByText(note)).not.toBeInTheDocument();
     expect(await within(reliability).findByText('0.2%')).toBeInTheDocument();
     expect(reliability).toHaveTextContent('looks better than it is');
     await waitFor(() => expect(asked).toContain('?version=3&split=validation'));
@@ -429,7 +440,7 @@ describe('model health page', () => {
     const drawer = await screen.findByRole('dialog', { name: 'Categoriser' });
     for (const title of ['Intended use', 'Limitations', 'Data sources', 'What is simulated'])
       expect(await within(drawer).findByRole('heading', { name: title })).toBeInTheDocument();
-    expect(drawer).toHaveTextContent('Macro-F1, sealed test99.0%');
+    expect(drawer).toHaveTextContent('Macro-F1, held-out test99.0%');
     expect(drawer).toHaveTextContent(manifest.manifest_sha256);
     expect(drawer).toHaveTextContent('No data leaves the system');
     await user.keyboard('{Escape}');

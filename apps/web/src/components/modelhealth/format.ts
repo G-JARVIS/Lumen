@@ -30,8 +30,8 @@ export const signed = (v: number, digits = 6) =>
 export const FEW_ROWS = 30;
 
 const METRICS: Record<string, string> = {
-  'sealed_test.macro_f1': 'Macro-F1, sealed test',
-  'sealed_test.weighted_f1': 'Weighted F1, sealed test',
+  'sealed_test.macro_f1': 'Macro-F1, held-out test',
+  'sealed_test.weighted_f1': 'Weighted F1, held-out test',
   val_macro_f1: 'Macro-F1, validation',
   val_weighted_f1: 'Weighted F1, validation',
   folds: 'Test periods',

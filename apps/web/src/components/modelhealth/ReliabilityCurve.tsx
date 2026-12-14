@@ -61,8 +61,8 @@ function Reliability({ split, view }: { split: Split; view: View }) {
       </p>
       {split.used_for_calibration ? (
         <p className="mb-4 text-body-sm text-ink">
-          Confidence was tuned on these rows, so this looks better than it is. The sealed test is
-          the fair check.
+          Confidence was tuned on these rows, so this looks better than it is. The held-out test is
+          the fairer check.
         </p>
       ) : null}
       {view === 'table' ? (

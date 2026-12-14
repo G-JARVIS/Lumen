@@ -83,14 +83,20 @@ function TestResults({ liveRegistryVersion }: { liveRegistryVersion: string | nu
           ) : null}
           <SegmentedControl<EvaluationSplit>
             aria-label="Test data"
+            className="max-sm:[&>*]:h-auto max-sm:[&>*]:min-h-8 max-sm:[&>*]:whitespace-normal"
             value={split}
             onValueChange={setSplit}
             options={[
-              { value: 'final_test', label: 'Sealed test' },
+              { value: 'final_test', label: 'Held-out test (merchants seen in training)' },
               { value: 'validation', label: 'Validation' },
             ]}
           />
         </div>
+        {split === 'final_test' ? (
+          <p className="w-full text-body-sm text-ink-muted">
+            Simulator-heavy; scores are higher than on new merchants.
+          </p>
+        ) : null}
       </div>
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 [&>*]:min-w-0">
         <ReliabilityCurve {...fromQuery(calibration)} split={split} />

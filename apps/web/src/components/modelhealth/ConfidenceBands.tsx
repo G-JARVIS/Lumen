@@ -107,7 +107,7 @@ export function ConfidenceBands(state: Loadable<ConfidenceHistogram>) {
       title="Confidence of recent predictions"
       description={
         data?.rows
-          ? `${rowsLabel(data.rows)} in the last ${data.window_days} days.`
+          ? `${rowsLabel(data.rows)} from the last ${data.window_days} days, version in use only. Accuracy and drift cover other windows.`
           : 'How sure the model is, and what happens next.'
       }
       action={<ViewToggle label="Confidence" value={view} onChange={setView} />}

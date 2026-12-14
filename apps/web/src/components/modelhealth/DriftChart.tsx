@@ -130,7 +130,7 @@ function Drift({ data, band, view }: { data: ModelDrift; band: BandChoice; view:
         ticks={dates.map((d, i) => ({ at: at[i], text: fmtDay(d) }))}
         className="sm:grid-cols-2"
         describe={describe}
-        hint={describe(dates.length - 1)}
+        hint={`Newest window: ${describe(dates.length - 1)}`}
         panels={FEATURES.map((f) => {
           const points = dates.map((d) => point(f.key, d));
           const last = points[points.length - 1];
@@ -160,7 +160,9 @@ function Drift({ data, band, view }: { data: ModelDrift; band: BandChoice; view:
       </ul>
       <p className="mt-3 text-caption text-ink-muted">
         Population stability index (PSI), log scale. Compared with{' '}
-        {data.reference_rows?.toLocaleString('en-IN')} {data.reference_source}.
+        {data.reference_rows?.toLocaleString('en-IN')} {data.reference_source}. The summary line,
+        “Now” and the status all describe the newest window, the 30 days to{' '}
+        {fmtDay(dates[dates.length - 1])}.
       </p>
     </>
   );

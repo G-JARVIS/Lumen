@@ -156,11 +156,16 @@ function Accuracy({ data, view }: { data: OnlineAccuracy; view: View }) {
 export function OnlineAccuracyPanel(state: Loadable<OnlineAccuracy>) {
   const [view, setView] = useState<View>('chart');
   const rows = state.data?.bands.find((b) => b.band === 'all')?.rows ?? 0;
+  const from = state.data?.points.map((p) => p.period_start).sort()[0];
   return (
     <Panel
       level={3}
       title="Accuracy in use"
-      description="First predictions, checked against true categories the app never sees."
+      description={`First predictions, checked against true categories the app never sees.${
+        from
+          ? ` All ${rowsLabel(rows)} replayed, in ${state.data?.period_days}-day periods from ${fmtDay(from)}. Confidence and drift cover other windows.`
+          : ''
+      }`}
       action={<ViewToggle label="Accuracy" value={view} onChange={setView} />}
     >
       <div className="mb-4 flex flex-wrap gap-2">
