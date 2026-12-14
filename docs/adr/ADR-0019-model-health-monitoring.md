@@ -39,7 +39,7 @@ The population stability index (PSI) compares two histograms. It needs a few lin
 
 - **Thresholds.** The usual ones: 0.1 is "watch", 0.2 is "drift".
 - **Sampling noise.** PSI is never zero on a small sample. With no shift at all, a 40-row window can pass 0.2. A value therefore also has to exceed what chance alone would exceed once in 100 times, taken from the chi-squared distribution and the two sample sizes. Below 30 rows no judgement is made.
-- **Reference.** The 17,694 training rows that have an amount. The rest are bare merchant names, which no live transaction looks like.
+- **Reference.** Originally the 17,694 training rows that have an amount. [ADR-0020](ADR-0020-audit-log-stable-gate-and-fresh-clone.md) replaced it with training merchants on a simulated household timeline, because the old one was not comparable with a replay.
 - **Windows.** 30 days each, ending on the last 12 Sundays and today. The demo account has about five transactions a day, so a shorter window would be mostly noise.
 - **Status.** A model is "Drifting" when any feature drifts over all bands in the newest window. Drift within a single band is shown but does not change the status.
 
@@ -67,10 +67,10 @@ No three colours from the existing design tokens could be told apart reliably by
 
 ## Consequences
 
-- **The demo account is always "Drifting", and that is correct.** The replay takes amounts from the simulator and keeps only merchants missing from training, so it does not look like the training data. In the measured replay, PSI was 1.71 for amount and 2.74 for confidence, against a limit of 0.2.
+- **The demo account is "Drifting", and that is correct.** The replay keeps only merchants missing from training, so the model is less sure and predicts other categories. The figures and what an alert means are in ADR-0020 §3.
 - Right after a promotion, the new version has no predictions. Its drift and confidence charts stay empty, with the reason, until it categorises something.
 - Only the categoriser has drift, confidence, calibration and accuracy, because only it stores a prediction for every transaction. The other three show "Not monitored".
 - Drift says that the input changed, not that the model got worse. Nothing is retrained or rolled back because of it.
-- **The gate can decide the same corrections both ways.** Two replays with the same 19 corrections gave one promotion and one rejection. Transaction IDs decide which corrections are held out (ADR-0016) and are new in every replay, and the global check was decided by 0.000006 of macro-F1. The page now makes this visible. The gate itself was not changed.
+- **The gate could decide the same corrections both ways**, because transaction IDs decided which were held out. The page made this visible; ADR-0020 §2 fixed it.
 - Run exactly one `beat`. Two would send every task twice, which is harmless but wasteful.
-- The evaluation files are not in Git, like the models. A fresh clone shows the categoriser as unavailable until one is trained and registered.
+- The evaluation files are not in Git, like the models. A fresh clone shows the categoriser as unavailable until `python -m ml.registry.setup` has run (ADR-0020 §4).

@@ -569,7 +569,7 @@ ADR: [ADR-0019](adr/ADR-0019-model-health-monitoring.md) (amends ADR-0014). Meas
   | Low | 93 | 0% |
   | All | 315 | 50.8% |
 
-- **Drift in that replay:** PSI 0.23 for text length, 1.71 for amount, 1.62 for category and 2.74 for confidence, against a limit of 0.2. The model is shown as "Drifting", as expected for merchants it never saw.
+- **Drift in that replay:** PSI 0.23 for text length, 1.71 for amount, 1.62 for category and 2.74 for confidence, against a limit of 0.2. The model is shown as "Drifting". *(The reference was rebuilt in 9i; the current figures are there.)*
 - **Calibration of v3.0:** ECE 0.0081 on the sealed test (15,710 rows) and 0.0016 on validation (12,026 rows; optimistic, because the confidences were fitted there). It got 98.7% of the sealed test rows right.
 - **Speed:** the endpoints answered in 78–439 ms. One drift check took 6–7 s in a fresh worker and 0.6 s in a warm one.
 - **Full flow in the browser** (reset, 60-day replay, 19 corrections, retrain, decision on the page): passed in 1.9 minutes; the retrain took about 91 s.
@@ -600,7 +600,45 @@ Nothing is filled in for these. The page says what is missing and why.
 The trained date of v3.0 is the date of its model file, because it was trained before MLflow was in use.
 
 ### Deferred & known limitations
-- **The retrain gate can decide the same corrections both ways.** Two replays with the same 19 corrections gave one promotion (macro-F1 change 0) and one rejection (−0.000101, allowance 0.000095). Which corrections are held out depends on transaction IDs, and those are new in every replay. The gate was not changed in this phase.
+- **The retrain gate can decide the same corrections both ways** (fixed in 9i). Two replays with the same 19 corrections gave one promotion (macro-F1 change 0) and one rejection (−0.000101, allowance 0.000095). Which corrections are held out depends on transaction IDs, and those are new in every replay. The gate was not changed in this phase.
 - The whole API suite cannot run on PostgreSQL: 12 older tests rely on triggers that only the migrations create there. CI runs the `postgres` tests only, and they pass.
 - The end-to-end flow wipes the demo account and can promote a model, so it runs on a throwaway stack and not in CI.
 - Drift shows that the input changed, not that the model got worse. It triggers no retrain.
+
+## Phase 9i — Evidence and fresh clone
+
+ADR: [ADR-0020](adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md) (amends ADR-0016 and ADR-0019). Measured on 2026-12-13. Not tagged, not pushed. No threshold and no review policy was changed.
+
+### What was built
+- **Audit log.** Append-only table (migration 0014) for corrections, retrain decisions, rollbacks, demo resets, wallet changes and failed sign-ins, each with a request ID. `GET /api/v1/admin/audit` is read-only and shown on the Model health page.
+- **Stable retrain gate.** Held-out corrections are chosen by a hash of merchant, corrected category and text, no longer by transaction ID.
+- **Comparable drift reference.** Built from household spending at the merchants the model was trained on.
+- **One setup command** for a fresh clone: `docker compose run --rm trainer python -m ml.registry.setup`.
+- **Documents:** [ML_EVIDENCE.md](ML_EVIDENCE.md), [RESUME_NUMBERS.md](RESUME_NUMBERS.md), [DEMO_SCRIPT.md](DEMO_SCRIPT.md).
+
+### Measured
+- **Same corrections, same decision.** 19 corrections from 6 merchants, replayed twice with new transaction IDs: both times 12 for training and 7 held out, p = 0.015625, macro-F1 change −0.000080 with 0.000058 allowed, so **rejected** by 0.000022.
+- **Drift before and after the new reference** (60-day replays; limit 0.2):
+
+  | Persona | Text length | Amount | Category | Confidence |
+  |---|---|---|---|---|
+  | Default | 0.23 → 0.13 | 2.39 → 0.07 | 1.92 → 1.04 | 3.12 → 2.47 |
+  | `salaried` | 0.19 → 0.08 | 1.35 → 0.20 | 1.92 → 0.96 | 3.02 → 2.33 |
+  | `stretched` | 0.23 → 0.13 | 2.62 → 0.07 | 1.92 → 1.04 | 3.12 → 2.47 |
+
+  A control replay with known merchants only gives 0.04, 0.07, 0.17 and 0.03 with the new reference, so no alert. "Drifting" still holds for the replays, because of category and confidence.
+- **Wrong automatic predictions** (`salaried`, 60 days): 27 of 126. All 27 came from unseen merchants, and the unseen-merchant review rule fired for none. Most had an unseen score of exactly 0.50; the rule needs more. With the default persona: 21 wrong, 21 unseen, 0 stopped. The rule fired for 82 of 96 medium and 92 of 93 low predictions.
+- **Anomaly detection** was run again at the committed thresholds: the report is byte-identical (57.0% of events found, 0.40 false alerts per user and month). `odd_hour` is now marked "not reliably detected" (0 of 41).
+
+### Phase gates (2026-12-14)
+| Suite | Result |
+|---|---|
+| `apps/api` | 285 tests: 274 passed on SQLite, the other 11 passed on PostgreSQL |
+| `ml` | 221 tests: 220 passed in the full run. The last one needed the new setup script on its exemption list, and passed after that |
+| `apps/web` | `vitest`: 243 passed, 2 skipped. `eslint`, `prettier`, `tsc` and the production build with its size gates pass |
+| Fresh clone | `docker compose --profile web up --build -d` with an unchanged copy of `.env.example`: all services started, API and web page answered |
+
+### Deferred & known limitations
+- **`ml.registry.setup` has not been run on a fresh clone**, so a filled Model health page there is not proven.
+- **Demo steps 3 to 17 and their Playwright test have not been run** as one sequence ([DEMO_SCRIPT.md](DEMO_SCRIPT.md)).
+- The other Playwright tests were not run again.

@@ -13,26 +13,40 @@
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)
 ![License](https://img.shields.io/badge/license-All%20Rights%20Reserved-red)
 
-## Run it
+## How to run
 
-You need Docker with Docker Compose, and about 3.5 GB of disk for the images.
+You need Docker with Docker Compose and about 3.5 GB of disk for the images, plus several GB for the build cache and the training data.
 
-1. Create `.env`, then generate a signing key and put it in `.env` as `JWT_SECRET_KEY`, in place of the placeholder:
+1. **Create `.env`.** Generate a signing key and put it in `.env` as `JWT_SECRET_KEY`, in place of the placeholder:
 
    ```bash
    cp .env.example .env
    python -c "import secrets; print(secrets.token_urlsafe(48))"    # or: openssl rand -base64 48
    ```
 
-2. Start everything:
+2. **Start everything.** The first start builds the images, which takes several minutes or more on a slow connection.
 
    ```bash
    docker compose --profile web up --build -d
    ```
 
-Open `http://localhost:5173`, create an account and a wallet, then choose **Settings → Simulate 90 days** to fill it with transactions. API docs are at `http://localhost:8000/docs` and the MLflow UI at `http://localhost:5000`. The first start builds the images and takes several minutes.
+3. **Build the categoriser.** Model files are not in Git. This one command downloads the public training data, trains the model, registers it in MLflow and writes the evaluation files that the Model health page reads. Running it again is safe.
 
-A fresh clone has no trained models, so categorisation uses a small set of merchant rules until you [build one](#ml-artifacts).
+   ```bash
+   docker compose run --rm trainer python -m ml.registry.setup
+   ```
+
+   Until it has run, categorisation uses a small set of merchant rules. One of the three datasets (`mitulshah/transaction-categorization`) needs a free Hugging Face account: accept its terms there and set `HF_TOKEN` in `.env`. Without it the command trains on the other two, says so, and gives a different model from the one measured here.
+
+4. **Fill the demo account.**
+
+   ```bash
+   docker compose exec api python -m lumen_api.cli seed-demo --replay-days 60
+   ```
+
+Open `http://localhost:5173` and choose **Enter demo**. API docs are at `http://localhost:8000/docs` and the MLflow UI at `http://localhost:5000`. The whole tour, step by step, is in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
+
+**Checked on a fresh clone (2026-12-14):** with `.env` copied from `.env.example`, steps 1 and 2 gave a working app: all services started, the migrations ran, and the API and the web page answered. Steps 3 and 4 have not been run on a fresh clone yet.
 
 ## The data
 
@@ -42,12 +56,18 @@ The demo can replay transaction text that the categoriser never saw in training.
 
 ## Known limitations
 
-Every figure here was re-measured on 2026-12-13, except where it says otherwise.
+Every figure here was measured on 2026-12-13, except where it says otherwise.
 
 - **New merchants are hard for the categoriser.** On 50 **simulated merchants** it had never seen, macro-F1 is **0.60** (95% CI 0.44–0.66), and 85% of the categories it applied by itself were right. On the main sealed test set macro-F1 is 0.99, but 47% of those rows are simulated too ([report](ml/reports/categorizer_v3_eval.md)).
+- **The app is right less often than the offline test suggests.** On replayed rows, 50.8% of first predictions were right (High 78.6%, Medium 63.5%, Low 0%), because every replayed merchant is new to the model. Offline, about 99.7% of automatic predictions are right, mostly on merchants it knows ([why](#why-the-app-is-less-accurate-than-the-offline-test)).
 - **Anomaly detection is validated on synthetic data only.** On 90 simulated users it finds 57% of the injected events (95% CI 49–64%) with 0.40 false alarms per user per month. It finds 0% of odd-hour payments, 29% of large payments to new merchants and 50% of duplicate charges ([report](ml/reports/anomaly_comparison.md)).
 - **Forecasts are validated on synthetic data only.** On three simulated households: sMAPE 62%, MASE 0.66, and 79.5% of days inside the 80% range. A SARIMA model scored slightly better on the point forecast (62%, 0.65), but its range was too wide ([report](ml/reports/forecaster_comparison.md)).
 - **Recurring payments are validated on synthetic data only.** Precision and recall are 100% on 30 simulated users, which mostly shows that the simulated subscriptions are easy ([report](ml/reports/recurring_evaluation.md)).
+- **No real bank connection.** Transactions come from manual entry, CSV files, the simulator or the replay.
+- **Not built in the web app:** a CSV import wizard (the API can import CSV files), data export, and screens to edit or delete transactions, budgets and goals.
+- **Model health covers only the categoriser in depth.** The forecaster, anomaly and recurring models have a card with stored test results, but no drift or live accuracy.
+- **Drift does not mean worse accuracy.** The demo shows "Drifting" because every replayed merchant is new to the model.
+- **Trained models are not in Git.** The model file and `evaluations/*.json` must be built with `docker compose run --rm trainer python -m ml.registry.setup`. This command has not been proven on a fresh clone yet. Until it has run, the app uses merchant rules and Model health has no test results.
 - **The demo is single-tenant.** Everyone who enters it shares one account, and registration is closed in production by default. The schema and the API are multi-user.
 - **Not deployed.** There is no hosted version.
 - **Not in CI:** the Playwright tests, the ML tests that need trained models, and linting of `ml/`.
@@ -77,6 +97,9 @@ On top of the ledger, Lumen forecasts spending per category with prediction inte
 | **9f · Wallets** | Add, edit, archive and transfer with a live preview; overdrawn, near-limit and over-limit states; balance history; a simulated household that tops up its wallets and pays its card ([ADR-0017](docs/adr/ADR-0017-wallet-semantics-and-household-transfers.md)) |
 | **9g · Hardening** | Separate rate limits for sign-in and session refresh, one refresh shared across tabs, wallet locks that stop concurrent overdrafts, automatic migrations, and CI for the ML tests and secrets ([ADR-0018](docs/adr/ADR-0018-hardening-sessions-and-wallet-locks.md)) |
 | **9h · Model health** | A read-only page for the demo account: live versions, retrain decisions, drift from the training data, calibration, per-category scores and accuracy on replayed rows ([ADR-0019](docs/adr/ADR-0019-model-health-monitoring.md)) |
+| **9i · Evidence** | An append-only audit log, a retrain gate that always decides the same corrections the same way, a drift reference built from comparable data, and one command that builds the model on a fresh clone ([ADR-0020](docs/adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md)) |
+
+## Screenshots
 
 | Transactions | Analytics |
 |---|---|
@@ -85,6 +108,10 @@ On top of the ledger, Lumen forecasts spending per category with prediction inte
 | Budgets | Insights |
 |---|---|
 | ![Budgets](docs/screenshots/readme/budgets.png) | ![Insights](docs/screenshots/readme/insights.png) |
+
+| Model health |
+|---|
+| ![Model health: live versions, retrain decisions, drift and accuracy on replayed rows](docs/screenshots/model-health/page-dark-1440.png) |
 
 Light-theme and mobile (390 px) versions of every page are in [docs/screenshots/phase9/](docs/screenshots/phase9/). They were taken before the wallets redesign; the current wallets pages are in [docs/screenshots/wallets/](docs/screenshots/wallets/), and the Model health page is in [docs/screenshots/model-health/](docs/screenshots/model-health/).
 
@@ -219,13 +246,15 @@ docker compose exec api python -m lumen_api.cli seed-demo
 
 `seed-demo` and `reset-demo` only touch an account flagged as the demo account, and refuse any other account that has that email. Before deleting anything they show the row counts, ask for confirmation (`--yes` in scripts) and write a database backup to `backups/` ([ADR-0016](docs/adr/ADR-0016-demo-seed-safety-and-feedback-gate.md)).
 
-Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The text comes from two evaluation splits: `final_test` (public datasets and simulator output) and `merchant_heldout` (simulator output only). A row is used only if its text and merchant appear in no training or validation file. The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy. Build the pool once with `python -m ml.data.replay build` (needs the processed datasets).
+Settings → *Replay held-out data* imports N days at once or runs a paced live feed. Amounts, dates, accounts and direction come from the simulator. The text comes from two evaluation splits: `final_test` (public datasets and simulator output) and `merchant_heldout` (simulator output only). A row is used only if its text and merchant appear in no training or validation file. The rows' true categories are stored in a separate evaluation table and only ever come back as online accuracy. `ml.registry.setup` builds this pool.
 
 ### Model health
 
 Signed in to the demo account, open **Model health** in the sidebar. It shows which models are in use, every retrain decision, whether recent transactions still look like the training data, and how often the categoriser was right on replayed rows. Accuracy needs a replay first. The page opens for the demo account only; the same endpoints under `/api/v1/admin/models` also accept `X-Admin-Token`.
 
-**The demo is expected to say "Drifting".** The replay uses merchants and amounts that the model never saw in training.
+**The demo is expected to say "Drifting".** Every replayed merchant is new to the model, so its categories and confidence differ from training. Amounts and text length are within the normal range. The alert means that the data is different, not that the model got worse ([ADR-0020](docs/adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md)).
+
+The page also shows the **audit log**: sign-in failures, corrections, retrain decisions, rollbacks, demo resets and wallet changes, each with a request ID. Entries cannot be changed or deleted.
 
 The `beat` service asks the worker to check for drift every 15 minutes (`MODEL_MONITOR_INTERVAL_SECONDS`); imports also trigger a check. Run only one `beat`. If you registered a model before this page existed, write its stored predictions once:
 
@@ -235,24 +264,40 @@ docker compose run --rm trainer python -m ml.registry.lifecycle export-evaluatio
 
 ### ML artifacts
 
-Trained models (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. Without them the API still runs: categorisation falls back to the rules layer. To build the categoriser that the API serves, from the repository root with Python 3.11:
+Trained models (`*.joblib`, `*.pkl`) and experiment stores are **not** kept in the repository. `ml.registry.setup` builds them ([How to run](#how-to-run), step 3) and writes `ml/artifacts/categorizer/production.manifest.json`. The API loads the model from there after checking its SHA-256; `GET /health` shows the served version. Without a manifest, the API loads `ML_MODEL_ARTIFACT_PATH`, and without a model it uses the merchant rules.
+
+## How to reproduce results
+
+The evaluation scripts run outside Docker, with Python 3.11, from the repository root:
 
 ```bash
 python -m venv ml/.venv                  # on Windows use ml/.venv/Scripts/ instead of ml/.venv/bin/
 ml/.venv/bin/pip install "./ml[train,evaluate,embeddings,download,dev]"
 for d in mitulshah expense_tracker arunagirinathan; do ml/.venv/bin/python -m ml.data.download --dataset $d; done
 make data
-make train-categorizer
+make train-categorizer                   # about 6 minutes; skip it if step 3 above has built the model
 ```
 
-- The downloads come from Hugging Face. It can ask you to accept a dataset's terms and sign in; the script says so when it happens.
-- `embeddings` installs PyTorch. Training uses it only to compare the served model with an embedding model.
-- `make train-categorizer` runs `finalize_v3`, which took about 6 minutes on the development machine. It writes to `ml/artifacts/_scratch/` and installs the model only if `ml/artifacts/categorizer/model_a_v3.joblib` does not exist yet.
+| Result | Command (`python` = `ml/.venv/bin/python`) | Report |
+|---|---|---|
+| Categoriser | `python -m ml.models.categorizer.eval_v3` | [categorizer_v3_eval.md](ml/reports/categorizer_v3_eval.md) |
+| Forecaster | `python -m ml.models.forecaster.evaluate` | [forecaster_comparison.md](ml/reports/forecaster_comparison.md) |
+| Anomaly detection (about 17 minutes) | `python -m ml.models.anomaly.evaluate` | [anomaly_comparison.md](ml/reports/anomaly_comparison.md) |
+| Recurring payments | `python -m ml.models.recurring.evaluate` | [recurring_evaluation.md](ml/reports/recurring_evaluation.md) |
+| Accuracy in the running app | Replay 60 days, then open **Model health** | [PHASE_STATUS.md](docs/PHASE_STATUS.md), phase 9h |
+
+- The scripts write to `ml/artifacts/_scratch/`. They change committed configs and reports only with `--promote`.
+- Every run is logged to the local MLflow store (`ml/mlflow/`, ignored by Git) with its parameters, metrics, input-file hashes and Git commit.
+- `embeddings` installs PyTorch. It is only used to compare the served model with an embedding model.
 - Training is seeded, but a rebuild is not byte-identical. One on 2026-12-13 scored macro-F1 0.9900 on the sealed test and 0.6003 on unseen simulated merchants; the shipped model scores 0.9900 and 0.5990.
 
-Evaluation scripts also write to `ml/artifacts/_scratch/` and update committed configs and reports only with `--promote`. Every run is logged to the local MLflow store (`ml/mlflow/`, gitignored) with its params, metrics, input-file hashes and git commit.
+What each result proves is explained in [docs/ML_EVIDENCE.md](docs/ML_EVIDENCE.md). The figures that may be quoted are in [docs/RESUME_NUMBERS.md](docs/RESUME_NUMBERS.md).
 
-To serve the model through the registry, register it once: `docker compose run --rm trainer python -m ml.registry.lifecycle bootstrap`. This writes `ml/artifacts/categorizer/production.manifest.json`, which the API loads after checking the artifact's SHA-256 (`GET /health` shows the served version). Without a manifest, the API loads `ML_MODEL_ARTIFACT_PATH`.
+### Why the app is less accurate than the offline test
+
+On replayed rows, 50.8% of first predictions were right, against 98.7% on the sealed test. For the predictions applied automatically it was 78.6% against 99.7%. **The reason is that every replayed merchant is new to the model**, while the sealed test consists mostly of merchants it knows. The fair comparison is the offline test on 50 unseen merchants, where 85.0% of the automatic predictions were right.
+
+All 27 wrong automatic predictions in that replay came from unseen merchants. The rule that sends unfamiliar merchants to review fired for none of them. Most were misspellings such as "LICIOUS FRESH", where exactly half of the words are known, and the rule needs more than half to be unknown. The rule was not changed, because tuning it on these rows would use up the test data ([details](docs/ML_EVIDENCE.md#7-online-against-offline-accuracy)).
 
 ## Running tests
 
@@ -315,8 +360,9 @@ CI runs on every push to `main` and on pull requests into it: API lint, types an
 | [0017](docs/adr/ADR-0017-wallet-semantics-and-household-transfers.md) | Wallet semantics, overdrafts and net worth; transfers in the simulator |
 | [0018](docs/adr/ADR-0018-hardening-sessions-and-wallet-locks.md) | Auth limits, session refresh, wallet locks, automatic migrations, CI |
 | [0019](docs/adr/ADR-0019-model-health-monitoring.md) | Model health: exported evaluations, drift, replay accuracy and who may see them |
+| [0020](docs/adr/ADR-0020-audit-log-stable-gate-and-fresh-clone.md) | Append-only audit log, a stable retrain gate, a comparable drift reference, and the fresh-clone setup command |
 
-Verification notes from Phase 8 on are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md).
+Verification notes from Phase 8 on are in [docs/PHASE_STATUS.md](docs/PHASE_STATUS.md). The demo's replay → review → retrain → gate loop, with a measured run, is in [docs/DEMO_WORKFLOW.md](docs/DEMO_WORKFLOW.md), and the recording script with its results in [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md).
 
 ## Roadmap
 

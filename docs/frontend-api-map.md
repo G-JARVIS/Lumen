@@ -123,6 +123,7 @@ All endpoints are under `/api/v1/admin/models` and read-only (ADR-0019). `{name}
 | OnlineAccuracyPanel | `GET /admin/models/{name}/online-accuracy` | `useOnlineAccuracy` | Labelled "Replayed demo data" |
 | ReliabilityCurve | `GET /admin/models/{name}/calibration?version` | `useModelCalibration` | |
 | ClassTable, ConfusionMatrix | `GET /admin/models/{name}/evaluation?version&split` | `useModelEvaluation` | |
+| AuditLogPanel | `GET /admin/audit?action&before&limit` | `useAuditLog` | Not under `/admin/models`; newest first, older entries through `next_before` (ADR-0020) |
 
 ## Settings (`/settings`), development builds only
 
